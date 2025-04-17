@@ -1051,7 +1051,7 @@ void aml_set_he_capa(struct aml_hw *aml_hw, struct wiphy *wiphy)
 #ifdef CONFIG_AML_WFA_CERT_MODE
     /* WFA CERT:
      * Disabled by default, should enable it when doing WFA test.
-     * Cause the WFA brcm98 STA will inspect these two fields to determine
+     * Cause the WFA brcm98 STA will inspect these two fileds to determine
      * whether carry HE capabilities IE in ASSOC request frame or not.
      * */
     he_cap->he_cap_elem.mac_cap_info[0] |= IEEE80211_HE_MAC_CAP0_HTC_HE;

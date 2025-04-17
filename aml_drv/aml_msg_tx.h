@@ -14,6 +14,7 @@
 #define _AML_MSG_TX_H_
 
 #include "aml_defs.h"
+#include "aml_mdns_offload.h"
 
 #define TRACE_ENABLE_BIT_FLAG               BIT(0)
 #define TRACE_TIMEOUT_TIMER_INIT_BIT_FLAG   BIT(1)
@@ -57,6 +58,7 @@ int aml_send_tdls_cancel_chan_switch_req(struct aml_hw *aml_hw,
                                           struct aml_vif *aml_vif,
                                           struct aml_sta *aml_sta,
                                           struct tdls_cancel_chan_switch_cfm *cfm);
+int aml_send_set_csi_data_done(struct aml_hw *aml_hw);
 
 #ifdef CONFIG_AML_P2P_DEBUGFS
 int aml_send_p2p_oppps_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
@@ -129,7 +131,7 @@ int aml_send_me_rc_stats(struct aml_hw *aml_hw, u8 sta_idx,
 int aml_send_me_rc_set_rate(struct aml_hw *aml_hw,
                              u8 sta_idx,
                              u16 rate_idx);
-int aml_send_me_set_ps_mode(struct aml_hw *aml_hw, u8 ps_mode);
+int aml_send_me_set_ps_mode(struct aml_hw *aml_hw, u8 ps_mode, bool is_suspend_resume);
 int aml_send_sm_connect_req(struct aml_hw *aml_hw,
                              struct aml_vif *aml_vif,
                              struct cfg80211_connect_params *sme,
@@ -205,8 +207,6 @@ int aml_pcie_ul_malloc_test(struct aml_hw *aml_hw, int start_addr, int len, u32_
 #endif
 int aml_rf_reg_write(struct net_device *dev, int addr, int value);
 int aml_rf_reg_read(struct net_device *dev, int addr);
-int aml_csi_status_sp_read(struct net_device *dev, int csi_mode, struct csi_sp_status_get_ind *ind);
-int aml_csi_status_com_read(struct net_device *dev, struct csi_com_status_get_ind *ind);
 unsigned int aml_efuse_read(struct aml_hw *aml_hw, u32 addr);
 int aml_scan_hang(struct aml_vif *aml_vif, int scan_hang);
 int aml_send_suspend_req(struct aml_hw *aml_hw, u16_l filter, enum wifi_suspend_state state);
@@ -239,7 +239,6 @@ int aml_send_notify_ip(struct aml_vif *aml_vif,u8_l ip_ver,u8_l*ip_addr);
 int _aml_enable_wf(struct aml_vif *aml_vif, u32 addr);
 int aml_send_fwlog_cmd(struct aml_hw *aml_hw, int mode);
 int aml_send_scc_conflict_notify(struct aml_vif *ap_vif, u8 sta_vif_idx, struct mm_scc_cfm *scc_cfm);
-int aml_send_sync_trace(struct aml_hw *aml_hw);
 int aml_send_dhcp_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif, uint8_t work);
 int aml_send_extcapab_req(struct aml_hw *aml_hw);
 
@@ -256,22 +255,22 @@ int _aml_set_la_capture(struct aml_vif *aml_vif, u32 bus1, u32 bus2);
 int _aml_fix_txpwr(struct aml_vif *aml_vif, int pwr);
 int _aml_set_usb_trace_enable(struct aml_hw *aml_hw, int value);
 int _aml_set_cca_timer(struct aml_vif *aml_vif, int timer1, int timer2, int cycle);
+int _aml_set_aggregation(struct aml_vif *aml_vif, int dir, int agg_num);
 int _aml_set_la_enable(struct aml_hw *aml_hw, int value);
-int aml_mdns_reset_all(struct aml_hw *aml_hw);
-int aml_set_mcc_ratio(struct aml_vif *aml_vif, int ratio);
-int aml_mdns_get_reset_miss_counter(struct aml_hw *aml_hw);
-int aml_mdns_add_passthrough_list(struct aml_hw *aml_hw, uint8_t *qname, int length);
-int aml_mdns_remove_passthrough_list(struct aml_hw *aml_hw, uint8_t *qname, int length);
 int aml_mdns_set_offload_state(struct aml_hw *aml_hw, int enable);
+int aml_mdns_reset_all(struct aml_hw *aml_hw);
 int aml_coex_get_status(struct net_device *dev);
-int aml_mdns_add_protocol_data_status(struct aml_hw *aml_hw, void *list_param, uint8_t list_len, uint16_t data_len);
+int aml_mdns_add_protocol_data_status(struct aml_hw *aml_hw, void *list_param, mdnsProtocolData *offloadData, int *index);
+int aml_mdns_add_protocol_data(struct aml_hw *aml_hw, uint8_t *raw_data, uint8_t index, uint16_t data_len);
 int aml_mdns_remove_protocol_data(struct aml_hw *aml_hw, int index);
 int aml_mdns_get_reset_hit_counter(struct aml_hw *aml_hw, int index);
 int aml_mdns_get_reset_miss_counter(struct aml_hw *aml_hw);
 int aml_mdns_add_passthrough_list(struct aml_hw *aml_hw, uint8_t *qname, int length);
 int aml_mdns_remove_passthrough_list(struct aml_hw *aml_hw, uint8_t *qname, int length);
 int aml_mdns_set_passthrough_behavior(struct aml_hw *aml_hw, int behavior);
-int aml_mdns_add_protocol_data(struct aml_hw *aml_hw, void *list_param, uint8_t *raw_data, uint8_t index, uint16_t data_len);
+int aml_set_mcc_ratio(struct aml_vif *aml_vif, int ratio);
+int aml_set_suspend_tx_flush(struct aml_hw *aml_hw, int tx_flush_enable);
+int aml_send_action(struct aml_vif *aml_vif, int type);
 int aml_send_me_set_enable_suspend_fw_trace(struct aml_hw *aml_hw, int trace_enable);
 int aml_set_wfa_agg_tx_cnt_thres(struct aml_vif *aml_vif, int enable);
 int aml_reset_edca(struct aml_vif *aml_vif, int enable);
@@ -280,11 +279,23 @@ int aml_set_custom_ver_req(struct aml_hw *aml_hw, u8 version);
 int aml_send_cfg_req(struct aml_hw *aml_hw, bool_l vht_bfee, bool_l vht_mubfee, uint8_t bw, uint8_t retry_cnt);
 int aml_csi_set(struct net_device *dev, struct csi_set_req *req);
 int aml_send_get_rxfail_cnt(struct aml_hw *aml_hw, int vif_index);
-int aml_csi_runtime_set(struct net_device *dev, struct csi_set_req *req);
+int aml_csi_runtime_set(struct net_device *dev, struct csi_set_runtime_req *req);
 int aml_send_early_beacon_mode(struct aml_hw *aml_hw, struct early_bcn *early_bcn_set);
 int aml_set_wfa_rts_based_txop(struct aml_vif *aml_vif, int enable);
 int aml_set_wmm_ie(struct aml_vif *aml_vif, int enable);
-int aml_set_suspend_tx_flush(struct aml_hw *aml_hw, int tx_flush_enable);
 int aml_suspend_form_fw_dynamic_check(struct aml_hw *aml_hw, int check);
-
+#ifdef SDIO_MODE_ON
+int aml_sdio_fw_alive_detect(struct aml_hw *aml_hw);
+#endif
+int aml_send_sync_trace(struct aml_hw *aml_hw);
+#ifdef CONFIG_AML_APF
+int aml_apf_get_capabilities(struct aml_hw *aml_hw);
+int aml_apf_add_filter(struct aml_hw *aml_hw, u8_l * program, uint32_t program_len);
+int aml_apf_delete_filter(struct aml_hw *aml_hw, struct apf_pgm_status * apf_pgm_status);
+void aml_apf_read_filter_data(struct aml_hw *aml_hw, u8_l * buf, uint32_t buf_len);
+int aml_apf_set_mode(struct aml_hw *aml_hw, bool apf_mode);
+int aml_apf_get_status(struct aml_hw *aml_hw);
+int aml_set_early_suspend_mode(struct aml_hw *aml_hw, bool early_suspend_mode);
+int aml_apf_set_mac_addr(struct net_device *dev, u8 mac_addr3, u8 mac_addr4, u8 mac_addr5);
+#endif /* APF */
 #endif /* _AML_MSG_TX_H_ */

@@ -20,6 +20,7 @@
 #define TRACE_LEVEL_READ         1
 #define TRACE_LEVEL_WRITE        0
 
+#define MAX_PARAM_LEN (1824)
 /**
  * struct aml_fw_trace_desc - Trace buffer info as provided by fw in ipc
  *
@@ -181,7 +182,6 @@ int aml_fw_trace_restore_filters(struct aml_fw_trace *trace);
 int aml_log_file_info_init(int mode);
 int aml_trace_log_to_file(uint16_t *trace, uint16_t *trace_limit);
 void aml_send_err_info_to_diag(char *pbuf, int len);
-int aml_send_log_to_user(char *pbuf, uint16_t len, int msg_type);
 int aml_trace_buf_init(void);
 
 /**
@@ -195,5 +195,6 @@ static inline bool aml_fw_trace_empty(struct aml_fw_trace_buf *shared_buf)
 }
 int aml_log_nl_init(void);
 void aml_log_nl_destroy(void);
+int aml_send_log_to_user(char *pbuf, uint16_t len, int msg_type);
 
 #endif /* _AML_FW_TRACE_H_ */

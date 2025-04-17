@@ -135,15 +135,30 @@ static const u8 *aml_cfg_find_tag(const u8 *file_data, unsigned int file_size,
 
 static void aml_cfg_store_tag(struct file *fp, const char *tag_name, const char *tag_value)
 {
-    unsigned char lbuf[AML_CFG_LBUF_MAXLEN];
-    unsigned char fbuf[AML_CFG_FBUF_MAXLEN];
+    unsigned char *lbuf;
+    unsigned char *fbuf;
 
-    if (!fp || !tag_name || !tag_value)
+    if (!fp || !tag_name || !tag_value) {
+        AML_ERR("fp:%x or tag_name:%s or tag_value:%s err\n", fp, tag_name, tag_value);
         return;
+    }
+
+    lbuf = kzalloc(AML_CFG_LBUF_MAXLEN, GFP_KERNEL);
+    if (!lbuf) {
+        AML_ERR("kzalloc lbuf fail\n");
+        return;
+    }
+
+    fbuf = kzalloc(AML_CFG_FBUF_MAXLEN, GFP_KERNEL);
+    if (!fbuf) {
+        AML_ERR("kzalloc fbuf fail\n");
+        kfree(lbuf);
+        return;
+    }
 
     if (strlen(tag_name) + strlen(tag_value) > AML_CFG_LBUF_MAXLEN) {
-        AML_INFO("store tag name exceed max line len(%d)", AML_CFG_LBUF_MAXLEN);
-        return;
+        AML_ERR("store tag name exceed max line len(%d)", AML_CFG_LBUF_MAXLEN);
+        goto out;
     }
 
     sprintf(lbuf, "%s=%s\n", tag_name, tag_value);
@@ -151,13 +166,15 @@ static void aml_cfg_store_tag(struct file *fp, const char *tag_name, const char 
 
     aml_cfg_read(fp, fbuf, AML_CFG_FBUF_MAXLEN);
     if (strlen(fbuf) + strlen(lbuf) > AML_CFG_FBUF_MAXLEN) {
-        AML_INFO("store tag name exceed max file len(%d)", AML_CFG_FBUF_MAXLEN);
+        AML_ERR("store tag name exceed max file len(%d)", AML_CFG_FBUF_MAXLEN);
         goto out;
     }
     sprintf(fbuf, "%s", lbuf);
     aml_cfg_write(fp, fbuf, strlen(fbuf));
 
 out:
+    kfree(lbuf);
+    kfree(fbuf);
     return;
 }
 
@@ -167,7 +184,7 @@ static void aml_cfg_get_chipid(struct aml_hw *aml_hw, struct aml_cfg *cfg)
     cfg->chipid_h = aml_efuse_read(aml_hw, AML_EFUSE_CHIPID_HIGH);
 
     AML_INFO("get_chipid from efuse:%04x%08x",
-        cfg->chipid_h & 0xffff, cfg->chipid_l);
+            cfg->chipid_h & 0xffff, cfg->chipid_l);
 }
 
 static int aml_cfg_get_macaddr(struct aml_hw *aml_hw, u8 *mac_addr)
@@ -242,6 +259,9 @@ static void aml_cfg_check_macaddr(u8 *mac_addr, bool use_aml_oui)
     mac_addr[0] &= 0xfc;
 }
 
+#define IS_BCST_MAC(mac) (memcmp(mac, bcst_mac, ETH_ALEN) == 0)
+#define IS_ZERO_MAC(mac) (memcmp(mac, zero_mac, ETH_ALEN) == 0)
+
 static int aml_cfg_to_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct file *fp)
 {
     u8 vif0_mac[ETH_ALEN] = { 0x1c, 0xa4, 0x10, 0x11, 0x22, 0x33 };
@@ -250,6 +270,7 @@ static int aml_cfg_to_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct fi
 #ifdef CONFIG_AML_NAN_SUPPORT
     u8 vif3_mac[ETH_ALEN] = { 0x1e, 0xa4, 0x10, 0x11, 0x22, 0x32 };
 #endif
+    u8 zero_mac[ETH_ALEN] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
     u8 bcst_mac[ETH_ALEN] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
     int ret = -1;
 
@@ -262,15 +283,15 @@ static int aml_cfg_to_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct fi
     /* mac address rule:
      * - wifi_conf.txt only for efuse/local
      * - priority:
-     *     efuse > local random
+     *      efuse > local random
      * - use aml oui:
-     *     efuse (no), local (yes)
+     *      efuse (no), local (yes)
      * */
     do {
 #ifdef CONFIG_AML_PLATFORM_ANDROID
         /* get mac address from android (emmc) */
         memcpy(vif0_mac, wifi_get_mac(), ETH_ALEN);
-        if (!fp && memcmp(vif0_mac, bcst_mac, ETH_ALEN) != 0) {
+        if (!fp && !IS_BCST_MAC(vif0_mac)) {
             aml_cfg_check_macaddr(vif0_mac, 0);
             AML_INFO("get mac address from emmc is:%pM", vif0_mac);
             break;
@@ -278,7 +299,7 @@ static int aml_cfg_to_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct fi
 #endif
         /* get mac address from efuse */
         ret = aml_cfg_get_macaddr(aml_hw, vif0_mac);
-        if (ret == 0) {
+        if (ret == 0 && !IS_BCST_MAC(vif0_mac) && !IS_ZERO_MAC(vif0_mac)) {
             aml_cfg_check_macaddr(vif0_mac, 0);
             AML_INFO("get mac address from efuse is:%pM", vif0_mac);
             break;
@@ -286,7 +307,7 @@ static int aml_cfg_to_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct fi
 #ifdef CONFIG_AML_PLATFORM_RANDOM_MAC
         /* get mac address from android (random) */
         memcpy(vif0_mac, wifi_get_mac_random(), ETH_ALEN);
-        if (!fp && memcmp(vif0_mac, bcst_mac, ETH_ALEN) != 0) {
+        if (!fp && !IS_BCST_MAC(vif0_mac)) {
             aml_cfg_check_macaddr(vif0_mac, 0);
             AML_INFO("get mac address from platform random is:%pM", vif0_mac);
             break;
@@ -327,21 +348,31 @@ static int aml_cfg_to_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct fi
     return 0;
 }
 
-static int aml_cfg_from_file(struct aml_cfg *cfg, struct file *fp)
+static int aml_cfg_from_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct file *fp)
 {
-    u8 fbuf[AML_CFG_FBUF_MAXLEN] = {0};
+    u8 *fbuf;
     const u8 *tag_ptr = NULL;
+    u8 zero_mac[ETH_ALEN] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
     u8 bcst_mac[ETH_ALEN] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    u8 emmc_mac[ETH_ALEN] = {0};
     u8 chipid_h[5];
     int ret = -1;
 
-    if (!cfg || !fp)
+    if (!cfg || !fp) {
+        AML_ERR("cfg:%x or fp:%x err\n", cfg, fp);
+        return 0;
+    }
+
+    fbuf = kzalloc(AML_CFG_FBUF_MAXLEN, GFP_KERNEL);
+    if (!fbuf) {
+        AML_ERR("kzalloc fbuf fail\n");
         return -1;
+    }
 
     ret = aml_cfg_read(fp, fbuf, AML_CFG_FBUF_MAXLEN);
     if (ret >= AML_CFG_FBUF_MAXLEN) {
-        AML_INFO("read file data error");
-        return -1;
+        AML_ERR("read file data error");
+        goto out;
     }
 
     /* get chip id from file */
@@ -361,10 +392,11 @@ static int aml_cfg_from_file(struct aml_cfg *cfg, struct file *fp)
      * - get mac from wifi_conf.txt (avoid efuse read fail)
      * */
 #ifdef CONFIG_AML_PLATFORM_ANDROID
-    /* get mac address from amlogic android(emmc) */
-    memcpy(cfg->vif0_mac, wifi_get_mac(), ETH_ALEN);
-    if (memcmp(cfg->vif0_mac, bcst_mac, ETH_ALEN) != 0)
+    memcpy(emmc_mac, wifi_get_mac(), ETH_ALEN);
+    if (memcmp(emmc_mac, bcst_mac, ETH_ALEN) != 0)
     {
+        /* get mac address from amlogic android(emmc) */
+        memcpy(cfg->vif0_mac, emmc_mac, ETH_ALEN);
         aml_cfg_check_macaddr(cfg->vif0_mac, 0);
         /* locally administered for vif1_mac and vif2_mac */
         memcpy(cfg->vif1_mac, cfg->vif0_mac, ETH_ALEN);
@@ -430,8 +462,41 @@ static int aml_cfg_from_file(struct aml_cfg *cfg, struct file *fp)
             AML_INFO("get vif3 mac:"MACFMT, MACARG(cfg->vif3_mac));
         }
 #endif
+
+        /* and protect for wifi_conf.txt invalid or malformed mac address */
+        if (IS_BCST_MAC(cfg->vif0_mac) || IS_ZERO_MAC(cfg->vif0_mac) ||
+            IS_BCST_MAC(cfg->vif1_mac) || IS_ZERO_MAC(cfg->vif1_mac) ||
+            IS_BCST_MAC(cfg->vif2_mac) || IS_ZERO_MAC(cfg->vif2_mac)
+#ifdef CONFIG_AML_NAN_SUPPORT
+            || IS_BCST_MAC(cfg->vif3_mac) || IS_ZERO_MAC(cfg->vif3_mac)
+#endif
+           ) {
+            /* get mac address from efuse */
+            ret = aml_cfg_get_macaddr(aml_hw, cfg->vif0_mac);
+            if (ret == 0 && !IS_BCST_MAC(cfg->vif0_mac) && !IS_ZERO_MAC(cfg->vif0_mac)) {
+                aml_cfg_check_macaddr(cfg->vif0_mac, 0);
+                AML_INFO("get mac address from efuse is:%pM\n", cfg->vif0_mac);
+            } else {
+                get_random_bytes(cfg->vif0_mac, ETH_ALEN);
+                aml_cfg_check_macaddr(cfg->vif0_mac, 1);
+            }
+
+            /* locally administered for vif1_mac and vif2_mac */
+            memcpy(cfg->vif1_mac, cfg->vif0_mac, ETH_ALEN);
+            cfg->vif1_mac[0] |= BIT(1);
+            memcpy(cfg->vif2_mac, cfg->vif1_mac, ETH_ALEN);
+            cfg->vif2_mac[5] ^= BIT(0);
+#ifdef CONFIG_AML_NAN_SUPPORT
+            memcpy(cfg->vif3_mac, cfg->vif2_mac, ETH_ALEN);
+            cfg->vif3_mac[5] ^= BIT(1);
+#endif
+            AML_INFO("renew vif0 mac:%pM, vif1 mac:%pM, vif2 mac:%pM\n",
+                    cfg->vif0_mac, cfg->vif1_mac, cfg->vif2_mac);
+        }
     }
 
+out:
+    kfree(fbuf);
     return 0;
 }
 
@@ -444,12 +509,12 @@ int aml_cfg_parse(struct aml_hw *aml_hw, struct aml_cfg *cfg)
     status = aml_cfg_create(path, &fp);
     switch (status) {
         case AML_CFG_EXIST:
-            aml_cfg_from_file(cfg, fp);
+            aml_cfg_from_file(aml_hw, cfg, fp);
             break;
         case AML_CFG_CREATE:
             aml_cfg_to_file(aml_hw, cfg, fp);
             fp->f_pos = 0;
-            aml_cfg_from_file(cfg, fp);
+            aml_cfg_from_file(aml_hw, cfg, fp);
             break;
         case AML_CFG_ERROR:
             /* when fp == NULL, just update */
@@ -469,13 +534,19 @@ int aml_get_mac_addr_from_conftxt(unsigned int *efuse_data_l, unsigned int *efus
 {
     int ret = -1;
     const u8 *tag_ptr;
-    u8 fbuf[AML_CFG_FBUF_MAXLEN] = {0};
+    uint8_t *fbuf;
     const char *path = AML_CFG_DEFAULT_PATH;
+
+    fbuf = kzalloc(AML_CFG_FBUF_MAXLEN, GFP_KERNEL);
+    if (!fbuf) {
+        AML_ERR("kzalloc fbuf err\n");
+        return -ENOMEM;
+    }
 
     ret = aml_cfg_retrieve(path, fbuf, AML_CFG_FBUF_MAXLEN);
     if (ret >= AML_CFG_FBUF_MAXLEN) {
-        AML_INFO("retrieve file data error\n");
-        return -1;
+        AML_ERR("retrieve file data error\n");
+        goto out;
     }
 
     tag_ptr = aml_cfg_find_tag(fbuf, strlen(fbuf),
@@ -491,6 +562,8 @@ int aml_get_mac_addr_from_conftxt(unsigned int *efuse_data_l, unsigned int *efus
                         | (simple_strtoul(tag_ptr + 3, NULL, 16));
     }
 
+out:
+    kfree(fbuf);
     return 0;
 }
 

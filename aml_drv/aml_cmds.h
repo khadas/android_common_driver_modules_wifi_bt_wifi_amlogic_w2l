@@ -27,7 +27,7 @@
 #ifdef CONFIG_PT_MODE
     #define AML_80211_CMD_TIMEOUT_MS    1000
 #else
-    #define AML_80211_CMD_TIMEOUT_MS    9000
+    #define AML_80211_CMD_TIMEOUT_MS    3000
 #endif
 #endif
 
@@ -109,5 +109,6 @@ struct aml_cmd_mgr {
 
 void aml_cmd_mgr_init(struct aml_cmd_mgr *cmd_mgr);
 void aml_cmd_mgr_deinit(struct aml_cmd_mgr *cmd_mgr);
+int aml_cmd_print_subid_filter(u16_l mm_sub_id);
 
 #endif /* _AML_CMDS_H_ */

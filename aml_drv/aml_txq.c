@@ -45,7 +45,6 @@ struct aml_txq *aml_txq_sta_get(struct aml_sta *aml_sta, u8 tid)
     return (struct aml_txq *)mac_txq->drv_priv;
 }
 
-
 struct aml_txq *aml_txq_vif_get(struct aml_vif *aml_vif, u8 ac)
 {
     struct ieee80211_vif *vif = aml_to_ieee80211_vif(aml_vif);
@@ -125,10 +124,8 @@ struct aml_txq *aml_txq_sta_get(struct aml_sta *sta, u8 tid, struct aml_hw *aml_
         AML_INFO("aml txq is null");
         return NULL;
     }
-    return aml_hw->txq + aml_txq_sta_idx(sta, tid);
-#else
-    return &aml_hw->txq[aml_txq_sta_idx(sta, tid)];
 #endif
+    return &aml_hw->txq[aml_txq_sta_idx(sta, tid)];
 }
 
 struct aml_txq *aml_txq_vif_get(struct aml_vif *vif, u8 type)
@@ -136,11 +133,7 @@ struct aml_txq *aml_txq_vif_get(struct aml_vif *vif, u8 type)
     if (type > NX_UNK_TXQ_TYPE)
         type = NX_BCMC_TXQ_TYPE;
 
-#ifdef CONFIG_AML_PREALLOC_BUF_STATIC
-    return vif->aml_hw->txq + aml_txq_vif_idx(vif, type);
-#else
     return &vif->aml_hw->txq[aml_txq_vif_idx(vif, type)];
-#endif
 }
 
 static inline struct aml_sta *aml_txq_2_sta(struct aml_txq *txq)
@@ -320,7 +313,7 @@ void aml_txq_flush(struct aml_hw *aml_hw, struct aml_txq *txq)
     }
 
     if (pushed)
-        PRINT("warning TXQ[%d]: %d skb still pushed to the FW",
+        AML_INFO("Warning TXQ[%d]: %d skb still pushed to the FW",
                  txq->idx, pushed);
 }
 
@@ -339,7 +332,7 @@ static void aml_txq_deinit(struct aml_hw *aml_hw, struct aml_txq *txq)
         spin_unlock_bh(&aml_hw->tx_lock);
         return;
     }
-    AML_INFO("txq deinit, txq idx=%d, vif_idx=%d",
+    AML_INFO("txq deinit, txq idx=%d, vif_idx=%d\n",
             txq->idx, txq->sta == NULL ? 0xff : txq->sta->vif_idx);
     aml_txq_del_from_hw_list(txq);
     aml_txq_flush(aml_hw, txq);
@@ -352,7 +345,7 @@ static void aml_txq_deinit(struct aml_hw *aml_hw, struct aml_txq *txq)
  *
  * @aml_hw: main driver data
  * @aml_vif: Pointer on VIF
- * @status: initial txq status
+ * @status: Intial txq status
  *
  * Softmac : 1 VIF TXQ per HWQ
  *
@@ -433,7 +426,7 @@ void aml_txq_vif_deinit(struct aml_hw * aml_hw, struct aml_vif *aml_vif)
  *
  * @aml_hw: Main driver data
  * @aml_sta: STA for which tx queues need to be initialized
- * @status: initial txq status
+ * @status: Intial txq status
  *
  * This function initialize all the TXQ associated to a STA.
  * Softmac : 1 TXQ per TID
@@ -530,13 +523,8 @@ void aml_txq_unk_vif_deinit(struct aml_vif *aml_vif)
 void aml_txq_offchan_init(struct aml_vif *aml_vif)
 {
     struct aml_hw *aml_hw = aml_vif->aml_hw;
-    struct aml_txq *txq;
+    struct aml_txq *txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
 
-#ifdef CONFIG_AML_PREALLOC_BUF_STATIC
-    txq = aml_hw->txq + NX_OFF_CHAN_TXQ_IDX;
-#else
-    txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
-#endif
     aml_txq_init(txq, NX_OFF_CHAN_TXQ_IDX, AML_TXQ_STOP_CHAN,
                   &aml_hw->hwq[AML_HWQ_VO], TID_MGT, NULL, aml_vif->ndev);
 }
@@ -546,19 +534,14 @@ void aml_txq_offchan_init(struct aml_vif *aml_vif)
  *
  * @vif: Interface that manages the STA
  *
- * This function deinitialize txq for one STA.
+ * This function deintialize txq for one STA.
  * Any buffer stuck in a queue will be freed.
  */
 void aml_txq_offchan_deinit(struct aml_vif *aml_vif)
 {
-    struct aml_txq *txq;
+    struct aml_hw *aml_hw = aml_vif->aml_hw;
 
-#ifdef CONFIG_AML_PREALLOC_BUF_STATIC
-    txq = aml_vif->aml_hw->txq + NX_OFF_CHAN_TXQ_IDX;
-#else
-    txq = &aml_vif->aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
-#endif
-    aml_txq_deinit(aml_vif->aml_hw, txq);
+    aml_txq_deinit(aml_hw, &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX]);
 }
 
 
@@ -598,7 +581,7 @@ void aml_txq_tdls_vif_deinit(struct aml_vif *aml_vif)
  * @txq: TXQ to process
  * @aml_hw: Driver main data
  * @skb_timeout: Max queue duration, in jiffies, for this queue
- * @dropped: Updated to indicate if at least one skb was dropped
+ * @dropped: Updated to inidicate if at least one skb was dropped
  *
  * @return Whether there is still pkt queued in this queue.
  */
@@ -681,27 +664,48 @@ static bool aml_txq_drop_old_traffic(struct aml_txq *txq, struct aml_hw *aml_hw,
  * @vif: Vif to process
  * @return Whether there is still pkt queued in any TXQ.
  */
-
-void aml_show_tx_msg(struct aml_hw *aml_hw,struct aml_wq *aml_wq)
+static int aml_vif_txqs_dump(struct aml_hw *aml_hw, void *ptr)
 {
-    struct aml_vif *vif = (struct aml_vif *)aml_wq->data;
-    AML_INFO("vif:%d",vif->vif_index);
+    struct aml_vif *vif = ptr;
+
     aml_get_txq(vif->ndev);
     aml_txq_unexpection(vif->ndev);
+
+    return 0;
 }
+
+static void aml_txq_drop_dump(struct aml_vif *vif, const char *txq_name)
+{
+    struct aml_txq *txq;
+    int tid;
+    bool csa_stop = false;
+    AML_ERR("VIF%d/%s: Dropped packet(s) in %s TXQ(s)\n",
+            vif->vif_index, vif->ndev->name, txq_name);
+
+    aml_wq_do_ptr(aml_vif_txqs_dump, vif->aml_hw, vif);
+
 #ifdef CONFIG_AML_RECOVERY
-extern struct aml_recy *aml_recy;
+    if (AML_VIF_TYPE(vif) ==  NL80211_IFTYPE_STATION) {
+        if (vif->sta.ap) {
+            foreach_sta_txq_safe(vif->sta.ap, txq, tid, vif->aml_hw) {
+                if ((txq) && (txq->status & AML_TXQ_STOP_CSA)) {
+                    csa_stop = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (!csa_stop)
+        aml_recy_trigger(vif->aml_hw, RECY_REASON_CODE_TX_TIMEOUT);
 #endif
+}
+
 static bool aml_txq_drop_ap_vif_old_traffic(struct aml_vif *vif)
 {
     struct aml_sta *sta, *tmp;
     unsigned long timeout = (((unsigned long)vif->ap.bcn_interval) * HZ * 3) >> 10;
     bool pkt_queued = false;
     bool pkt_dropped = false;
-#ifdef CONFIG_AML_RECOVERY
-    struct aml_wq *aml_wq;
-    enum aml_wq_type type = AML_WQ_RECY;
-#endif
 
     // Should never be needed but still check VIF queues
     aml_txq_drop_old_traffic(aml_txq_vif_get(vif, NX_BCMC_TXQ_TYPE),
@@ -709,38 +713,8 @@ static bool aml_txq_drop_ap_vif_old_traffic(struct aml_vif *vif)
     aml_txq_drop_old_traffic(aml_txq_vif_get(vif, NX_UNK_TXQ_TYPE),
                               vif->aml_hw, AML_TXQ_MAX_QUEUE_JIFFIES, &pkt_dropped);
 
-    if (pkt_dropped) {
-        struct aml_wq *aml_wq;
-        netdev_warn(vif->ndev, "Dropped packet in BCMC/UNK queue");
-        aml_wq = aml_wq_alloc(sizeof(struct aml_vif));
-        if (!aml_wq) {
-            AML_INFO("alloc workqueue out of memory");
-        }
-        else
-        {
-            aml_wq->id = AML_WQ_SHOW_TX_MSG;
-            memcpy(aml_wq->data, vif, sizeof(struct aml_vif));
-            aml_wq_add(vif->aml_hw, aml_wq);
-        }
-
-#ifdef CONFIG_AML_RECOVERY
-        spin_lock_bh(&aml_recy->aml_hw->cmd_mgr.lock);
-        if (aml_bus_type != USB_MODE) {
-            if (!aml_recy->reason) {
-                aml_wq = aml_wq_alloc(1);
-                if (!aml_wq) {
-                    AML_INFO("alloc wq out of memory");
-                } else {
-                    aml_recy->reason = RECY_REASON_CODE_TX_TIMEOUT;
-                    aml_wq->id = AML_WQ_RECY;
-                    memcpy(aml_wq->data, &type, 1);
-                    aml_wq_add(aml_recy->aml_hw, aml_wq);
-               }
-            }
-        }
-        spin_unlock_bh(&aml_recy->aml_hw->cmd_mgr.lock);
-#endif
-    }
+    if (pkt_dropped)
+        aml_txq_drop_dump(vif, "BCMC/UNK");
 
     /* protect union struct vif->ap.sta_list was overwritten
      * by vif->sta.ap = NULL when aml_cfg80211_change_iface
@@ -758,6 +732,7 @@ static bool aml_txq_drop_ap_vif_old_traffic(struct aml_vif *vif)
         }
     }
     spin_unlock_bh(&vif->vif_lock);
+
     return pkt_queued;
 }
 
@@ -774,10 +749,6 @@ static bool aml_txq_drop_sta_vif_old_traffic(struct aml_vif *vif)
     struct aml_txq *txq;
     bool pkt_queued = false, pkt_dropped = false;
     int tid;
-#ifdef CONFIG_AML_RECOVERY
-    struct aml_wq *aml_wq;
-    enum aml_wq_type type = AML_WQ_RECY;
-#endif
 
     if (vif->tdls_status == TDLS_LINK_ACTIVE) {
         txq = aml_txq_vif_get(vif, NX_UNK_TXQ_TYPE);
@@ -801,37 +772,9 @@ static bool aml_txq_drop_sta_vif_old_traffic(struct aml_vif *vif)
     }
     spin_unlock_bh(&vif->vif_lock);
 
-    if (pkt_dropped) {
-        struct aml_wq *aml_wq;
-        netdev_warn(vif->ndev, "Dropped packet in STA interface TXQs");
-        aml_wq = aml_wq_alloc(sizeof(struct aml_vif));
-        if (!aml_wq) {
-            AML_INFO("alloc workqueue out of memory");
-        }
-        else
-        {
-            aml_wq->id = AML_WQ_SHOW_TX_MSG;
-            memcpy(aml_wq->data, vif, sizeof(struct aml_vif));
-            aml_wq_add(vif->aml_hw, aml_wq);
-        }
-#ifdef CONFIG_AML_RECOVERY
-        spin_lock_bh(&aml_recy->aml_hw->cmd_mgr.lock);
-        if (aml_bus_type != USB_MODE) {
-            if (!aml_recy->reason) {
-                aml_wq = aml_wq_alloc(1);
-                if (!aml_wq) {
-                    AML_INFO("alloc wq out of memory");
-                } else {
-                    aml_recy->reason = RECY_REASON_CODE_TX_TIMEOUT;
-                    aml_wq->id = AML_WQ_RECY;
-                    memcpy(aml_wq->data, &type, 1);
-                    aml_wq_add(aml_recy->aml_hw, aml_wq);
-               }
-            }
-        }
-        spin_unlock_bh(&aml_recy->aml_hw->cmd_mgr.lock);
-#endif
-    }
+    if (pkt_dropped)
+        aml_txq_drop_dump(vif, "STA interface");
+
     return pkt_queued;
 }
 
@@ -899,11 +842,7 @@ void aml_txq_prepare(struct aml_hw *aml_hw)
     int i;
 
     for (i = 0; i < NX_NB_TXQ; i++) {
-#ifdef CONFIG_AML_PREALLOC_BUF_STATIC
-        (aml_hw->txq + i)->idx = TXQ_INACTIVE;
-#else
         aml_hw->txq[i].idx = TXQ_INACTIVE;
-#endif
     }
 
     timer_setup(&aml_hw->txq_cleanup, aml_txq_cleanup_timer_cb, 0);
@@ -1303,12 +1242,8 @@ end:
  */
 void aml_txq_offchan_start(struct aml_hw *aml_hw)
 {
-    struct aml_txq *txq;
-#ifdef CONFIG_AML_PREALLOC_BUF_STATIC
-    txq = aml_hw->txq + NX_OFF_CHAN_TXQ_IDX;
-#else
-    txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
-#endif
+    struct aml_txq *txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
+
     spin_lock_bh(&aml_hw->tx_lock);
     aml_txq_start(txq, AML_TXQ_STOP_CHAN);
     spin_unlock_bh(&aml_hw->tx_lock);
@@ -1624,7 +1559,7 @@ static bool aml_txq_mac80211_dequeue(struct aml_hw *aml_hw,
  * aml_txq_get_skb_to_push() - Get list of buffer to push for one txq
  *
  * @aml_hw: main driver data
- * @hwq: HWQ on which buffers will be pushed
+ * @hwq: HWQ on wich buffers will be pushed
  * @txq: TXQ to get buffers from
  * @user: user postion to use
  * @sk_list_push: list to update

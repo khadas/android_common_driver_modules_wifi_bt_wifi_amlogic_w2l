@@ -572,7 +572,7 @@ typedef struct NDPAnncmntCmd
 
 ///TxBA_TYPE
 #define  BA_DELAY  0
-#define  BA_IMMEDIATE  1
+#define  BA_IMMIDIATE  1
 
 ///AuthRole
 #define BA_INITIATOR  0

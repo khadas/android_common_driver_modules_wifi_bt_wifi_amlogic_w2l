@@ -252,9 +252,9 @@ void aml_pcie_speed_check(struct pci_dev *dev)
 {
     u32 lnksta;
     enum pci_bus_speed pci_speed;
-
+#ifndef CONFIG_ROKU
     pcie_capability_read_word(dev, PCI_EXP_LNKSTA, &lnksta);
-
+#endif
     pci_speed = lnksta & PCI_EXP_LNKSTA_CLS;
     AML_INFO(" pcie link speed is %s\n",
         (pci_speed == PCI_EXP_LNKSTA_CLS_2_5GB) ? "PCI_EXP_LNKSTA_CLS_2_5GB" :

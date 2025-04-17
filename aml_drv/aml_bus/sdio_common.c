@@ -1,7 +1,19 @@
 
 #define AML_MODULE  COMMON
 
+#include <linux/version.h>
 #include <linux/mutex.h>
+#include <linux/delay.h>
+#include <linux/firmware.h>
+
+#ifdef CONFIG_AML_PLATFORM_ANDROID
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
+#include <linux/amlogic/aml_sd.h>   /* for sdio_reinit() */
+#else
+void sdio_reinit(void);
+#endif
+#endif
+
 #include "chip_ana_reg.h"
 #include "chip_pmu_reg.h"
 #include "chip_intf_reg.h"
@@ -9,6 +21,7 @@
 #include "wifi_top_addr.h"
 #include "wifi_sdio_cfg_addr.h"
 #include "wifi_w2_shared_mem_cfg.h"
+#include "aml_log.h"
 #include "sdio_common.h"
 #include "sg_common.h"
 #include "aml_interface.h"
@@ -44,9 +57,13 @@ static DEFINE_MUTEX(wifi_ipc_mutex);
 unsigned char (*host_wake_req)(void);
 int (*host_suspend_req)(struct device *device);
 int (*host_resume_req)(struct device *device);
-extern void extern_wifi_set_enable(int is_on);
 extern void aml_sdio_random_word_write(unsigned int addr, unsigned int data);
 extern unsigned int aml_sdio_random_word_read(unsigned int addr);
+#if defined(CONFIG_AML_PLATFORM_ANDROID) && \
+    !defined(CONFIG_AML_SDIO_IRQ_VIA_GPIO) && \
+    LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0)
+extern void sdio_clk_always_on(bool clk_aws_on);
+#endif
 extern struct aml_pm_type g_wifi_pm;
 
 void chip_function_select_sdio(struct sdio_func *func) {
@@ -66,12 +83,12 @@ void chip_function_select_sdio(struct sdio_func *func) {
             break;
     }
 
-    PRINT("sdio pid is %04x, function ctrl:%02x\n", func->device, g_chip_function_ctrl);
+    AML_INFO("sdio pid is %04x, function ctrl:%02x\n", func->device, g_chip_function_ctrl);
 }
 
 struct sdio_func *aml_priv_to_func(int func_n)
 {
-    ASSERT(func_n >= 0 &&  func_n < SDIO_FUNCNUM_MAX);
+    BUG_ON(func_n < 0 ||  func_n >= SDIO_FUNCNUM_MAX);
     return g_hwif_sdio.sdio_func_if[func_n];
 }
 
@@ -79,12 +96,12 @@ bool aml_sdio_block_bus_opt(unsigned char func_num, int addr)
 {
     if ((atomic_read(&g_wifi_pm.is_shut_down) == 1) || ((atomic_read(&g_wifi_pm.bus_suspend_cnt)) == 1))
     {
-        ERROR_DEBUG_OUT("fw shutdown(%d),bus suspend(%d) , do not read/write now!\n",
+        AML_ERR("fw shutdown(%d),bus suspend(%d) , do not read/write now!\n",
             atomic_read(&g_wifi_pm.is_shut_down),atomic_read(&g_wifi_pm.bus_suspend_cnt));
-        ERROR_DEBUG_OUT("func_num(%d),addr(%d) \n",func_num, addr);
+        AML_ERR("func_num(%d),addr(%d) \n",func_num, addr);
         return true;
     } else if (bus_state_detect.bus_err == 1) {
-        ERROR_DEBUG_OUT("sdio bus error, wait to recovery\n");
+        AML_ERR("sdio bus error, wait to recovery\n");
         return true;
     }
     else
@@ -157,9 +174,10 @@ int _aml_sdio_request_buffer(unsigned char func_num,
         return -1;
     }
 
-    ASSERT(fix_incr == SDIO_OPMODE_FIXED|| fix_incr == SDIO_OPMODE_INCREMENT);
-    ASSERT(func->num == func_num);
+    BUG_ON(fix_incr != SDIO_OPMODE_FIXED && fix_incr != SDIO_OPMODE_INCREMENT);
+    BUG_ON(func->num != func_num);
 
+    AML_PROF_CNT(cmd53, nbytes);
     /* Claim host controller */
     sdio_claim_host(func);
 
@@ -188,6 +206,7 @@ int _aml_sdio_request_buffer(unsigned char func_num,
 
     /* Release host controller */
     sdio_release_host(func);
+    AML_PROF_CNT(cmd53, 0);
 
     return (err_ret == 0) ? SDIOH_API_RC_SUCCESS : SDIOH_API_RC_FAIL;
 }
@@ -317,7 +336,7 @@ static void  aml_sdio_remove(struct sdio_func *func)
     if (host_resume_req != NULL)
         ret = host_resume_req(device);
     atomic_set(&g_wifi_pm.bus_suspend_cnt, 0);
-    AML_INFO("sdio resume %d \n",g_wifi_pm.bus_suspend_cnt );
+    AML_INFO("sdio resuem %d \n",g_wifi_pm.bus_suspend_cnt );
 
     return ret;
 }
@@ -355,7 +374,7 @@ void aml_sdio_shutdown(struct device *device)
     //notify bt wifi will go shutdown
     aml_sdio_random_word_write(RG_AON_A16, aml_sdio_random_word_read(RG_AON_A16) | BIT(28));
 
-    //prevent msg_send & reg read_write
+    //prevrnt msg_send & reg read_write
     atomic_set(&g_wifi_pm.is_shut_down, 1);
 }
 
@@ -393,6 +412,13 @@ int  aml_sdio_init(void)
 
     //amlwifi_set_sdio_host_clk(200000000);//200MHZ
 
+#if defined(CONFIG_AML_PLATFORM_ANDROID) && \
+    !defined(CONFIG_AML_SDIO_IRQ_VIA_GPIO) && \
+    LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0)
+    /* kernel-4.9 needs to set sdio clock always on for data1 interrupt */
+    sdio_clk_always_on(1);
+#endif
+
     err = sdio_register_driver(&aml_sdio_driver);
     g_sdio_driver_insmoded = 1;
     g_wifi_in_insmod = 0;
@@ -429,25 +455,21 @@ void aml_sdio_reset(void)
     int try_count = 0;
 
     AML_INFO(" ******* sdio reset begin *******\n");
-Try_again:
-#ifndef CONFIG_PT_MODE
-#ifndef CONFIG_LINUXPC_VERSION
-    extern_wifi_set_enable(0);
-#endif
-#endif
+try_again:
+    aml_wifi_power_on(0);
     aml_sdio_exit();
     bus_state_detect.bus_err = 0;
 
     while (g_sdio_driver_insmoded == 1) {
         msleep(5);
     }
-#ifndef CONFIG_PT_MODE
-#ifndef CONFIG_LINUXPC_VERSION
-    extern_wifi_set_enable(1);
+    aml_wifi_power_on(1);
+
+#ifdef CONFIG_AML_PLATFORM_ANDROID
     msleep(100);
-    sdio_reinit();
+    sdio_reinit();  /* exported by meson-gx-mmx.c */
 #endif
-#endif
+
     aml_sdio_init();
 
     while (g_sdio_driver_insmoded == 0) {
@@ -459,7 +481,7 @@ Try_again:
         if ((bus_state_detect.bus_err) && try_count <= 3) {
             try_count++;
             AML_ERR(" *******sdio reset failed, try again(%d)", try_count);
-            goto Try_again;
+            goto try_again;
         }
         bus_state_detect.bus_reset_ongoing = 0;
     }

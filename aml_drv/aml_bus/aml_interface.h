@@ -31,8 +31,10 @@ enum custom_version {
     ROKU_VER
 };
 
+//bt should synchronous editing
 struct aml_bus_state_detect {
   unsigned char bus_err;
+  unsigned char usb_disconnect;
   unsigned char is_drv_load_finished;
   unsigned char bus_reset_ongoing;
   unsigned char is_load_by_timer;
@@ -40,7 +42,10 @@ struct aml_bus_state_detect {
   struct timer_list timer;
   struct work_struct detect_work;
   int (*insmod_drv)(void);
+  unsigned char usb_suspend;
 };
+
+extern struct aml_bus_state_detect bus_state_detect;
 
 struct aml_pm_type {
     atomic_t bus_suspend_cnt;
@@ -49,6 +54,11 @@ struct aml_pm_type {
     atomic_t wifi_enable;
 };
 
+extern struct aml_pm_type g_wifi_pm;
+
 typedef void (*bt_shutdown_func)(void);
 typedef void (*lp_shutdown_func)(void);
+
+void aml_wifi_power_on(int on);
+
 #endif

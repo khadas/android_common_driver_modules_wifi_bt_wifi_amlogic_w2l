@@ -126,6 +126,8 @@ int aml_scc_change_beacon(struct aml_hw *aml_hw,struct aml_vif *vif)
         }
         memcpy(scc_bcn_buf,bcn_save,bcn->len);
         bcn_ie_addr = aml_get_beacon_ie_addr(scc_bcn_buf,bcn->len,WLAN_EID_SSID);
+        if (bcn_ie_addr == NULL)
+            return -1;
         *(bcn_ie_addr - 1 ) = 0;
         offset = bcn_ie_addr - scc_bcn_buf;
         while (offset < bcn->len) {
@@ -290,27 +292,16 @@ int aml_scc_change_beacon_ht_ie(struct wiphy *wiphy, struct net_device *dev, str
     return error;
 }
 
-void aml_scc_sync_bcn(struct aml_hw *aml_hw, struct aml_wq *aml_wq)
+static int aml_scc_sync_bcn(struct aml_hw *aml_hw, void *ptr)
 {
+    struct aml_vif *vif = ptr;
+
     if (AML_SCC_BEACON_WAIT_DOWNLOAD()) {
-        if (!aml_scc_change_beacon(aml_hw, (struct aml_vif *)aml_wq->data)) {
+        if (!aml_scc_change_beacon(aml_hw, vif)) {
             AML_SCC_CLEAR_BEACON_UPDATE();
         }
     }
-}
-
-void aml_scc_sync_bcn_wq(struct aml_hw *aml_hw, struct aml_vif *vif)
-{
-    struct aml_wq *aml_wq;
-
-    aml_wq = aml_wq_alloc(sizeof(struct aml_vif));
-    if (!aml_wq) {
-        AML_INFO("alloc workqueue out of memory");
-        return;
-    }
-    aml_wq->id = AML_WQ_SYNC_BEACON;
-    memcpy(aml_wq->data, vif, (sizeof(struct aml_vif)));
-    aml_wq_add(aml_hw, aml_wq);
+    return 0;
 }
 
 void aml_scc_save_probe_rsp(struct aml_vif *vif, u8 *buf, u32 buf_len)
@@ -322,7 +313,7 @@ void aml_scc_save_probe_rsp(struct aml_vif *vif, u8 *buf, u32 buf_len)
         }
         memcpy(probe_rsp_save, buf, buf_len);
         AML_SCC_BEACON_SET_STATUS(BEACON_UPDATE_WAIT_DOWNLOAD);
-        aml_scc_sync_bcn_wq(vif->aml_hw, vif);
+        aml_wq_do_ptr(aml_scc_sync_bcn, vif->aml_hw, vif);
     }
 }
 
@@ -381,116 +372,6 @@ void aml_scc_csa_finish(struct work_struct *ws)
     vif->ap.csa = NULL;
 }
 
-u8 aml_get_operation_class(struct cfg80211_chan_def chandef)
-{
-    u8 vht_opclass = 0;
-    u32 freq = chandef.center_freq1;
-    u8 ret = 0;
-
-    if (freq >= 2412 && freq <= 2472) {
-        if (chandef.width > NL80211_CHAN_WIDTH_40)
-            return ret;
-
-        /* 2.407 GHz, channels 1..13 */
-        if (chandef.width == NL80211_CHAN_WIDTH_40) {
-            if (freq > chandef.chan->center_freq)
-                ret = 83; /* HT40+ */
-            else
-                ret = 84; /* HT40- */
-        } else {
-            ret = 81;
-        }
-
-        return ret;
-    }
-
-    if (freq == 2484) {
-        /* channel 14 is only for IEEE 802.11b */
-        if (chandef.width != NL80211_CHAN_WIDTH_20_NOHT)
-            return ret;
-        ret = 82; /* channel 14 */
-        return ret;
-    }
-
-    /* 5 GHz, channels 36..48 */
-    if (freq >= 5180 && freq <= 5240) {
-        if (vht_opclass) {
-            ret = vht_opclass;
-        } else if (chandef.width == NL80211_CHAN_WIDTH_40) {
-            if (freq > chandef.chan->center_freq)
-                ret = 116;
-            else
-                ret = 117;
-        } else {
-            ret = 115;
-        }
-
-        return ret;
-    }
-
-    /* 5 GHz, channels 52..64 */
-    if (freq >= 5260 && freq <= 5320) {
-        if (vht_opclass) {
-            ret = vht_opclass;
-        } else if (chandef.width == NL80211_CHAN_WIDTH_40) {
-            if (freq > chandef.chan->center_freq)
-                ret = 119;
-            else
-                ret = 120;
-        } else {
-            ret = 118;
-        }
-
-        return ret;
-    }
-
-    /* 5 GHz, channels 100..144 */
-    if (freq >= 5500 && freq <= 5720) {
-        if (vht_opclass) {
-            ret = vht_opclass;
-        } else if (chandef.width == NL80211_CHAN_WIDTH_40) {
-            if (freq > chandef.chan->center_freq)
-                ret = 122;
-            else
-                ret = 123;
-        } else {
-            ret = 121;
-        }
-
-        return ret;
-    }
-
-    /* 5 GHz, channels 149..169 */
-    if (freq >= 5745 && freq <= 5845) {
-        if (vht_opclass) {
-            ret = vht_opclass;
-        } else if (chandef.width == NL80211_CHAN_WIDTH_40) {
-            if (freq > chandef.chan->center_freq)
-                ret = 126;
-            else
-                ret = 127;
-        } else if (freq <= 5805) {
-            ret = 124;
-        } else {
-            ret = 125;
-        }
-
-        return ret;
-    }
-
-    /* 56.16 GHz, channel 1..4 */
-    if (freq >= 56160 + 2160 * 1 && freq <= 56160 + 2160 * 6) {
-        if (chandef.width >= NL80211_CHAN_WIDTH_40)
-            return ret;
-
-        ret = 180;
-        return ret;
-    }
-
-    /* not supported yet */
-    return ret;
-}
-
 int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_vif *aml_vif, struct aml_sta *sta, struct cfg80211_chan_def chan_def)
 {
     struct sk_buff *skb;
@@ -498,8 +379,10 @@ int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_vif *aml_vif, struct a
     const u8 *peer = sta->mac_addr;
     struct aml_csa_data* csa_data_p = NULL;
     u64 cookie;
-    struct cfg80211_mgmt_tx_params params;
+    struct cfg80211_mgmt_tx_params params = {0,};
+    u8 operating_class = 0;
 
+    ieee80211_chandef_to_operating_class(&chan_def, &operating_class);
     skb = netdev_alloc_skb(aml_vif->ndev,sizeof(struct aml_csa_data));
     csa_data_p = (struct aml_csa_data*)skb_put(skb, sizeof(struct aml_csa_data));
     csa_data_p->mac_header.frame_ctl = IEEE80211_STYPE_ACTION;
@@ -510,7 +393,7 @@ int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_vif *aml_vif, struct a
     csa_data_p->extend_csa.category = WLAN_CATEGORY_PUBLIC;
     csa_data_p->extend_csa.action_code = WLAN_PUB_ACTION_EXT_CHANSW_ANN; //ACT_PUBLIC_EXT_CHL_SWITCH
     csa_data_p->extend_csa.info[0] = CSA_BLOCK_TX;
-    csa_data_p->extend_csa.info[1] = aml_get_operation_class(chan_def);
+    csa_data_p->extend_csa.info[1] = operating_class;
     csa_data_p->extend_csa.info[2] = ieee80211_frequency_to_channel(chan_def.chan->center_freq);
     csa_data_p->extend_csa.info[3] = CSA_COUNT;
     csa_data_p->csa_wrapper.ie = WLAN_EID_WIDE_BW_CHANNEL_SWITCH;
@@ -560,6 +443,7 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
     unsigned int addr;
     u32 idx = 0;
     u8 *pos = NULL;
+    u8 operating_class = 0;
 
     AML_DBG(AML_FN_ENTRY_STR);
     if (vif->ap.csa) {
@@ -587,7 +471,8 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
     *(pos + idx++) = WLAN_EID_EXT_CHANSWITCH_ANN; //ie
     *(pos + idx++) = 4; //len
     *(pos + idx++) = CSA_BLOCK_TX;//block tx
-    *(pos + idx++) = aml_get_operation_class(chan_def);//new operating class
+    ieee80211_chandef_to_operating_class(&chan_def, &operating_class);
+    *(pos + idx++) = operating_class;//new operating class
     *(pos + idx++) = ieee80211_frequency_to_channel(chan_def.chan->center_freq);//chan no
     *(pos + idx++) = CSA_COUNT;//count
     /*add second channel offset ie for 40M width*/
@@ -682,7 +567,7 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
  * This function is called when start softap or sta_mode get ip success
  *
  */
-void aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
+int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
 {
     struct aml_vif *vif;
 
@@ -727,10 +612,12 @@ void aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
                     break;
                 }
 
+#ifndef CONFIG_ROKU
                 if (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO) {
                     AML_INFO("GO mode do not switch scc\n");
                     break;
                 }
+#endif
 
                 if (target_chdef.chan->flags & IEEE80211_CHAN_RADAR) {
                     AML_INFO("target is radar chan");
@@ -798,6 +685,7 @@ void aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
                 break;
         }
     }
+    return 0;
 }
 
 void aml_scc_init(void)
@@ -822,20 +710,7 @@ void aml_scc_deinit(void)
 void aml_check_scc(void)
 {
 #ifdef CONFIG_AML_RECOVERY
-    if (aml_recy_flags_chk(AML_RECY_CHECK_SCC)) {
-        struct aml_wq *aml_wq;
-        enum aml_wq_type type = AML_WQ_CHECK_SCC;
-
-        aml_recy_flags_clr(AML_RECY_CHECK_SCC);
-        aml_wq = aml_wq_alloc(1);
-        if (!aml_wq) {
-            AML_INFO("alloc wq out of memory");
-            return;
-        }
-        aml_wq->id = AML_WQ_CHECK_SCC;
-        memcpy(aml_wq->data, &type, 1);
-        aml_wq_add(aml_recy->aml_hw, aml_wq);
-    }
+    aml_wq_do(aml_scc_check_chan_conflict, aml_recy->aml_hw);
 #endif
 }
 

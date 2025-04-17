@@ -24,6 +24,11 @@
 #include <linux/version.h>
 #include <net/cfg80211.h>
 #include <linux/fs.h>
+#include <linux/sched.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
+#include <linux/sched/clock.h>
+#include <uapi/linux/sched/types.h>     /* for struct sched_attr */
+#endif
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 41) && defined (CONFIG_AMLOGIC_KERNEL_VERSION))
 #include <linux/upstream_version.h>
@@ -53,6 +58,11 @@
 #include <linux/bitfield.h>
 #endif // 4.9
 
+/* NAPI */
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 19, 0)
+#define netif_napi_add_weight netif_napi_add
+#endif
+
 /******************************************************************************
  * CFG80211
  *****************************************************************************/
@@ -63,12 +73,13 @@
 static inline void aml_cfg80211_ch_switch_notify(struct net_device *dev,
     struct cfg80211_chan_def *chandef, unsigned int link_id)
 {
-#if ((defined (CONFIG_AMLOGIC_KERNEL_VERSION) && defined (AML_KERNEL_VERSION)) && (\
+#if (!defined (CONFIG_LINUX_UPSTREAM) && \
+    (defined (CONFIG_AMLOGIC_KERNEL_VERSION) && defined (AML_KERNEL_VERSION)) && (\
     (CONFIG_AMLOGIC_KERNEL_VERSION == 13515 && AML_KERNEL_VERSION >= 15)\
     || (CONFIG_AMLOGIC_KERNEL_VERSION == 14515 && AML_KERNEL_VERSION >= 12) ) )\
     || (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 9, 0))
     return cfg80211_ch_switch_notify(dev, chandef, link_id, 0);
-#elif defined (CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)
+#elif (defined (CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)) || (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 2))
     return cfg80211_ch_switch_notify(dev, chandef, link_id);
 #else
     return cfg80211_ch_switch_notify(dev, chandef);
@@ -78,13 +89,16 @@ static inline void aml_cfg80211_ch_switch_notify(struct net_device *dev,
 static inline void aml_cfg80211_ch_switch_started_notify(struct net_device *dev,
     struct cfg80211_chan_def *chandef, unsigned int link_id, u8 count, bool quiet)
 {
-#if ((defined (CONFIG_AMLOGIC_KERNEL_VERSION) && defined (AML_KERNEL_VERSION)) && (\
+#if (!defined (CONFIG_LINUX_UPSTREAM) && \
+    (defined (CONFIG_AMLOGIC_KERNEL_VERSION) && defined (AML_KERNEL_VERSION)) && (\
     (CONFIG_AMLOGIC_KERNEL_VERSION == 13515 && AML_KERNEL_VERSION >= 15)\
     || (CONFIG_AMLOGIC_KERNEL_VERSION == 14515 && AML_KERNEL_VERSION >= 12) ) )\
     || (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 9, 0))
     return cfg80211_ch_switch_started_notify(dev, chandef, link_id, count, quiet, 0);
-#elif defined (CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)
+#elif (defined (CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)) || (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0))
     return cfg80211_ch_switch_started_notify(dev, chandef, link_id, count, quiet);
+#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0))
+    return cfg80211_ch_switch_started_notify(dev, chandef, count, quiet);
 #else
     return cfg80211_ch_switch_started_notify(dev, chandef, count);
 #endif
@@ -175,6 +189,7 @@ static inline void aml_cfg80211_ch_switch_started_notify(struct net_device *dev,
 #define IEEE80211_HE_PHY_CAP9_NOMIMAL_PKT_PADDING_MASK          0xc0
 
 #if CFG80211_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
+#define WLAN_EID_EXTENSION      255
 struct element {
 	u8 id;
 	u8 datalen;
@@ -213,7 +228,9 @@ cfg80211_find_elem(u8 eid, const u8 *ies, int len)
 #endif // 5.0
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 20, 0)
+#ifndef IEEE80211_HE_MAC_CAP3_MAX_AMPDU_LEN_EXP_MASK
 #define IEEE80211_HE_MAC_CAP3_MAX_AMPDU_LEN_EXP_MASK IEEE80211_HE_MAC_CAP3_MAX_A_AMPDU_LEN_EXP_MASK
+#endif
 #endif // 4.20
 
 #if CFG80211_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
@@ -565,6 +582,52 @@ static inline void SKB_APPEND(struct sk_buff *old, struct sk_buff *newsk, struct
 #else
 	skb_append(old, newsk, list);
 #endif
+}
+
+/******************************************************************************
+ * Scheduler
+ *****************************************************************************/
+static inline int __aml_sched_rt_set(struct task_struct *p, int policy, int prio)
+{
+    /* convert prio of /proc/xxx/sched to rt_priority */
+    int rt_priority = MAX_RT_PRIO - 1 - prio;
+
+    BUG_ON(policy != SCHED_FIFO && policy != SCHED_RR);
+    BUG_ON(rt_priority < 0);
+
+    if (p->policy != policy || p->rt_priority != rt_priority) {
+#if 0
+        /* NB: call sched_setattr instead of a non-exported API sched_setscheduler() */
+        struct sched_param sch_param = { .sched_priority = prio, };
+
+        return sched_setscheduler(p, policy, &sch_param);
+#else
+        struct sched_attr attr = {
+            .size           = sizeof(struct sched_attr),
+            .sched_policy   = policy,
+            .sched_flags    = 0,
+            .sched_nice     = 0,
+            .sched_priority = rt_priority,
+        };
+
+        pr_notice("%15s: policy %d ==> %d, rt_priority %d ==> %d (%d)\n",
+                  p->comm, p->policy, policy, p->rt_priority, rt_priority, prio);
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0)
+        return sched_setattr_nocheck(p, &attr);
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)
+#error "FIXME: no exported API sched_setattr/_nocheck()."
+#else
+        return sched_setattr(p, &attr);
+#endif
+#endif
+    }
+    return 0;
+}
+
+static inline int aml_sched_rt_set(int policy, int prio)
+{
+    return __aml_sched_rt_set(current, policy, prio);
 }
 
 /******************************************************************************

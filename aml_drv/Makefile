@@ -1,5 +1,5 @@
-AML_VERS_NUM=v1.0.0_2025-03.24-w2l driver:594bac61
-#KERNELDIR=/usr/lib/modules/5.8.0-63-generic/build
+AML_VERS_NUM=v1.0.0_2025-04.17-w2l driver:I2d89176
+# KERNELDIR ?= /usr/lib/modules/$(shell uname -r)/build
 PWD=$(shell pwd)
 ifeq ($(ARCH),)
 ARCH ?= arm64
@@ -14,10 +14,14 @@ CROSS_COMPILE ?= aarch64-linux-gnu-
 EXTRA_CFLAGS += -DSYSTEM64
 endif
 ifeq ($(ROKU_PROJECT), y)
-SDIO_MODE_ON = n
+CUSTOM_LOG_PREFIX = wlan
 -include $(BACKPORTS_VERSIONS)
 ifneq ($(BACKPORTED_KERNEL_VERSION),)
 export CFG_CFG80211_VERSION ?= $(BACKPORTED_KERNEL_VERSION)
+endif
+
+ifeq ($(ROKU_TV_PROJECT), y)
+SDIO_MODE_ON = n
 endif
 
 ifneq ($(BACKPORTS_VERSIONS),)
@@ -123,8 +127,13 @@ CONFIG_AML_P2P_DEBUGFS ?= y
 # Need open it when use FPGA pcie version
 CONFIG_AML_FPGA_PCIE ?= n
 
+# Product test mode
+CONFIG_PT_MODE ?= n
+
 # Amlogic specified android(/w Kernel) platform depends
 CONFIG_AML_PLATFORM_ANDROID ?= y
+
+CONFIG_AML_SDIO_IRQ_VIA_GPIO ?= y
 
 # Use platform random mac
 CONFIG_AML_PLATFORM_RANDOM_MAC ?= n
@@ -140,6 +149,12 @@ CONFIG_AML_WFA_CERT_MODE ?= n
 
 # Config to enable Power_Save mode
 CONFIG_AML_POWER_SAVE_MODE ?= n
+
+# Config to enable GOOGLE_CAST wake host
+CONFIG_AML_WOW_GOOGLE_CAST_EN ?= n
+
+# Config to enable MAGIC_PKT wake host
+CONFIG_AML_WOW_MAGIC_PACKET_EN ?= y
 
 # Support to use tasks to process IRQ Handlers
 CONFIG_AML_USE_TASK ?= y
@@ -159,7 +174,10 @@ CONFIG_AML_RX_BIGSIZE ?= n
 CONFIG_AML_NAPI ?= y
 
 # support MDNS_OFFLOAD featrue
-CONFIG_MDNS_OFFLOAD_FEATRUE ?= y
+CONFIG_MDNS_OFFLOAD_FEATURE ?= y
+
+# support rf low power feature
+CONFIG_RF_POWER_OPTI ?= n
 
 # Support 4.9 ax
 ifeq ($(CONFIG_AML_KERNEL_4_9),y)
@@ -170,18 +188,32 @@ endif
 # compile sdio in driver
 SDIO_MODE_ON ?= y
 export SDIO_MODE_ON
+CUSTOM_LOG_PREFIX ?= n
+export CUSTOM_LOG_PREFIX
 #CONFIG_SDIO_TX_ENH ?= y
+
+ifeq ($(CONFIG_GOOGLE_CAST_EN),y)
+CONFIG_AML_WOW_GOOGLE_CAST_EN = y
+endif
+
+ifeq ($(CONFIG_MAGIC_PACKET_EN),y)
+CONFIG_AML_WOW_MAGIC_PACKET_EN = y
+endif
 
 # Support sdio rx atuo interrupt function
 #CONFIG_SDIO_RX_AUTO_INT ?= y
 
 CONFIG_CUSTOMER_11D_FORBIDDEN ?= y
 
+# optimize the debug mem if driver donot need it
+CONFIG_LIGHT_WEIGHT_MEM ?=y
+
+subdir-ccflags-$(CONFIG_PT_MODE) += -DCONFIG_PT_MODE
+subdir-ccflags-$(CONFIG_AML_PLATFORM_ANDROID) += -DCONFIG_AML_PLATFORM_ANDROID
 subdir-ccflags-$(CONFIG_DEBUG_FS) += -DCONFIG_AML_DEBUGFS
 subdir-ccflags-$(CONFIG_DEBUG_FS) += -DCONFIG_AML_UM_HELPER_DFLT=\"$(CONFIG_AML_UM_HELPER_DFLT)\"
 subdir-ccflags-$(CONFIG_AML_P2P_DEBUGFS) += -DCONFIG_AML_P2P_DEBUGFS
 subdir-ccflags-$(CONFIG_AML_FPGA_PCIE) += -DCONFIG_AML_FPGA_PCIE
-subdir-ccflags-$(CONFIG_AML_PLATFORM_ANDROID) += -DCONFIG_AML_PLATFORM_ANDROID
 subdir-ccflags-$(CONFIG_AML_PREALLOC_BUF_STATIC) += -DCONFIG_AML_PREALLOC_BUF_STATIC
 subdir-ccflags-$(CONFIG_AML_PREALLOC_BUF_SKB) += -DCONFIG_AML_PREALLOC_BUF_SKB
 subdir-ccflags-$(CONFIG_AML_WFA_CERT_MODE) += -DCONFIG_AML_WFA_CERT_MODE
@@ -194,8 +226,14 @@ subdir-ccflags-$(CONFIG_AML_NAPI) += -DCONFIG_AML_NAPI
 subdir-ccflags-$(CONFIG_KERNEL_AX_PATCH) += -DCONFIG_KERNEL_AX_PATCH
 subdir-ccflags-$(CONFIG_SDIO_RX_AUTO_INT) += -DCONFIG_SDIO_RX_AUTO_INT
 #subdir-ccflags-$(CONFIG_SDIO_TX_ENH) += -DCONFIG_SDIO_TX_ENH
-subdir-ccflags-$(CONFIG_MDNS_OFFLOAD_FEATRUE) += -DMDNS_OFFLOAD_FEATRUE
+subdir-ccflags-$(CONFIG_MDNS_OFFLOAD_FEATURE) += -DMDNS_OFFLOAD_FEATURE
+subdir-ccflags-$(CONFIG_RF_POWER_OPTI) += -DRF_POWER_OPTI
 subdir-ccflags-$(SDIO_MODE_ON) += -DSDIO_MODE_ON
+subdir-ccflags-$(CONFIG_AML_WOW_GOOGLE_CAST_EN) += -DAML_WOW_GOOGLE_CAST_EN
+subdir-ccflags-$(CONFIG_AML_WOW_MAGIC_PACKET_EN) += -DAML_WOW_MAGIC_PACKET_EN
+subdir-ccflags-$(LINUX_UPSTREAM) += -DCONFIG_LINUX_UPSTREAM
+subdir-ccflags-$(CONFIG_LIGHT_WEIGHT_MEM) += -DLIGHT_WEIGHT_MEM
+
 # FW VARS
 subdir-ccflags-y += -DNX_VIRT_DEV_MAX=4
 subdir-ccflags-y += -DNX_REMOTE_STA_MAX=16
@@ -208,12 +246,13 @@ subdir-ccflags-$(CONFIG_AML_SDM) += -DCONFIG_AML_SDM
 subdir-ccflags-$(CONFIG_AML_TL4) += -DCONFIG_AML_TL4
 subdir-ccflags-$(CONFIG_AML_OLD_IPC) += -DCONFIG_AML_OLD_IPC
 
-ifeq ($(CONFIG_ANDROID_GKI),y)
-subdir-ccflags-y += -DCONFIG_ANDROID_GKI
-endif
+ifeq ($(CONFIG_AML_PLATFORM_ANDROID),y)
+subdir-ccflags-$(CONFIG_AML_SDIO_IRQ_VIA_GPIO) += -DCONFIG_AML_SDIO_IRQ_VIA_GPIO
+subdir-ccflags-$(CONFIG_ANDROID_GKI) += -DCONFIG_ANDROID_GKI
 
-ifeq ($(CONFIG_AML_ANDROID),14)
+ifneq ($(CONFIG_AML_ANDROID),)
 subdir-ccflags-y += -DCONFIG_AML_ANDROID=$(CONFIG_AML_ANDROID)
+endif
 endif
 
 ifeq ($(CONFIG_CUSTOMER_11D_FORBIDDEN),y)
@@ -226,7 +265,7 @@ all: modules
 
 modules clean:
 	@$(PWD)/mklink.sh
-	$(MAKE)  CUR_DIR=$(CUR_DIR) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) -C $(KERNEL_SRC) M=$(M) $@
+	$(MAKE) CUR_DIR=$(CUR_DIR) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) -C $(KERNEL_SRC) M=$(M) $@
 	@$(PWD)/mklink.sh clean
 #ifneq (${OUT_DIR},)
 #	$(CROSS_COMPILE)strip --strip-unneeded ${OUT_DIR}/$(M)/$(TARGET).ko

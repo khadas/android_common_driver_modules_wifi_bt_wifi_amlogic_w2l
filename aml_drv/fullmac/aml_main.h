@@ -21,8 +21,8 @@
 #define PMU_SLEEP_MODE    (0x8)
 #define AML_MIN_ROC_DUR   102
 #define EP4_INIT_FLAG_ADDR (0xd2e778)//fw set init flag 0,host no need to set
-#define SUSPEND_TX_REQ_FLUSH_TO   2000
-#define SUSPEND_TX_FLUSH_TO       4000
+#define SUSPEND_TX_REQ_FLUSH_TO   5000000000 //5s
+#define SUSPEND_TX_FLUSH_TO       10000000000 //10s
 
 int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data);
 void aml_cfg80211_deinit(struct aml_hw *aml_hw);
@@ -40,7 +40,8 @@ int aml_config_cali_param(struct aml_hw *aml_hw);
 void aml_set_scan_hang(struct aml_vif *aml_vif, int scan_hang, u8* func, u32 line);
 u32 aml_pci_readl(u8* addr);
 void aml_pci_writel(u32 data, u8* addr);
-void aml_do_set_regdom(struct aml_hw *aml_hw, struct aml_wq *aml_wq);
 int aml_change_he_mcs(struct aml_hw *aml_hw, u8 *var_pos, u8 len);
+int aml_sta_rate_info(struct aml_vif *vif, struct aml_sta *sta, u8_l* temp_mcs ,u8_l* temp_nss);
+int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err);
 
 #endif /* _AML_MAIN_H_ */

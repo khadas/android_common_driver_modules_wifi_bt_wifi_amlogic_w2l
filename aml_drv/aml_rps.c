@@ -43,7 +43,7 @@ static int aml_rps_map_set(struct netdev_rx_queue *queue, uint32_t cpu_mask)
     static DEFINE_MUTEX(rps_map_mutex);
     char buf[32];
 
-    AML_INFO("set rps_cpus as [%0x]\n", cpu_mask);
+    AML_INFO("%s: set rps_cpus as [%x]\n", netdev_name(queue->dev), cpu_mask);
 
     if (!alloc_cpumask_var(&mask, GFP_KERNEL)) {
         AML_INFO("alloc_cpumask_var fail.\n");
@@ -332,27 +332,3 @@ int aml_rps_sock_flow_sysctl_enable(void)
 
     return 0;
 }
-
-// template solution for S905L3A
-void aml_rps_switch_check(struct aml_hw *aml_hw, u8 flag)
-{
-    struct aml_vif *aml_vif;
-
-    list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
-        if (!aml_vif->up || aml_vif->ndev == NULL) {
-            continue;
-        }
-        if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION ||
-            AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_P2P_CLIENT) {
-            printk("%s:%d, flag %d\n", __func__, __LINE__, flag);
-#ifndef CONFIG_LINUXPC_VERSION
-            if (flag == RPS_ON) {
-                aml_rps_cpus_enable(aml_vif->ndev);
-            } else {
-                aml_rps_cpus_disable(aml_vif->ndev);
-            }
-#endif
-        }
-    }
-}
-

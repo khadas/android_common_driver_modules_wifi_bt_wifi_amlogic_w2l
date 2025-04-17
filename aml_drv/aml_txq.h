@@ -126,7 +126,7 @@
 
 /**
  * Each data TXQ is a netdev queue. TXQ to send MGT are not data TXQ as
- * they did not received buffer from netdev interface.
+ * they did not recieved buffer from netdev interface.
  * Need to allocate the maximum case.
  * AP : all STAs + 1 BC/MC
  */
@@ -205,7 +205,7 @@ enum aml_push_flags {
  * @AML_TXQ_IN_HWQ_LIST: The queue is scheduled for transmission
  * @AML_TXQ_STOP_FULL: No more credits for the queue
  * @AML_TXQ_STOP_CSA: CSA is in progress
- * @AML_TXQ_STOP_STA_PS: Destination sta is currently in power save mode
+ * @AML_TXQ_STOP_STA_PS: Destiniation sta is currently in power save mode
  * @AML_TXQ_STOP_VIF_PS: Vif owning this queue is currently in power save mode
  * @AML_TXQ_STOP_CHAN: Channel of this queue is not the current active channel
  * @AML_TXQ_STOP_MU_POS: TXQ is stopped waiting for all the buffers pushed to

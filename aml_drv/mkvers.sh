@@ -46,7 +46,7 @@ then
 	    elif [ $idx -gt 0 ] || (git status -uno --porcelain | grep -q '^ M')
 	    then
 		# If this is not the HEAD, or working copy is not clean then we're
-		# not at a committed svn revision so add 'M'
+		# not at a commited svn revision so add 'M'
 		svnrev=$svnrev"M"
 	    fi
 	done

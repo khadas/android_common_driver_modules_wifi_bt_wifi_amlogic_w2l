@@ -73,14 +73,8 @@ void ipc_host_rxdesc_handler(struct ipc_host_env_tag *env)
     // For profiling
     REG_SW_SET_PROFILING(env->pthis, SW_PROF_IRQ_E2A_RXDESC);
 
-#ifdef CONFIG_AML_RECOVERY
-    if (aml_recy_flags_chk(AML_RECY_FW_ONGOING)) {
-        /* recovery fw is ongoing, do nothing */
-        return;
-    }
-#endif
-    if (aml_bus_type == PCIE_MODE)
-        ipc_host_disable_irq(env, IPC_IRQ_E2A_RXDESC);
+    /* NB: this function is for PCIe only */
+    ipc_host_disable_irq(env, IPC_IRQ_E2A_RXDESC);
 
     // LMAC has triggered an IT saying that a reception has occurred.
     // Then we first need to check the validity of the current hostbuf, and the validity
@@ -89,10 +83,10 @@ void ipc_host_rxdesc_handler(struct ipc_host_env_tag *env)
     while (1) {
         #ifdef CONFIG_AML_FULLMAC
         // call the external function to indicate that a RX descriptor is received
-        if (env->cb.recv_data_ind(env->pthis, env->rxdesc[env->rxdesc_idx]) != 0)
+        if (aml_pci_rxdataind(env->pthis, env->rxdesc[env->rxdesc_idx]) != 0)
         #else
         // call the external function to indicate that a RX packet is received
-        if (env->cb.recv_data_ind(env->pthis, env->rxbuf[env->rxbuf_idx]) != 0)
+        if (aml_pci_rxdataind(env->pthis, env->rxbuf[env->rxbuf_idx]) != 0)
         #endif //(CONFIG_AML_FULLMAC)
             break;
     }
@@ -105,13 +99,11 @@ void ipc_host_rxdesc_handler(struct ipc_host_env_tag *env)
         napi_schedule(&aml_hw->napi);
     }
 #endif
-    if (aml_bus_type == PCIE_MODE) {
-        ipc_host_enable_irq(env,IPC_IRQ_E2A_RXDESC);
-        // Signal to the embedded CPU that at least one buffer is available
-        ipc_app2emb_trigger_set(env->pthis, IPC_IRQ_A2E_RXBUF_BACK);
-        // Signal to the embedded CPU that at least one descriptor is available
-        ipc_app2emb_trigger_set(env->pthis, IPC_IRQ_A2E_RXDESC_BACK);
-    }
+    ipc_host_enable_irq(env,IPC_IRQ_E2A_RXDESC);
+    // Signal to the embedded CPU that at least one buffer is available
+    ipc_app2emb_trigger_set(env->pthis, IPC_IRQ_A2E_RXBUF_BACK);
+    // Signal to the embedded CPU that at least one descriptor is available
+    ipc_app2emb_trigger_set(env->pthis, IPC_IRQ_A2E_RXDESC_BACK);
 
     // For profiling
     REG_SW_CLEAR_PROFILING(env->pthis, SW_PROF_IRQ_E2A_RXDESC);
@@ -269,7 +261,7 @@ static void ipc_sdio_host_msgack_handler(struct ipc_host_env_tag *env)
 }
 
 /**
- * ipc_host_msgack_handler() - Handle the reception of message acknowledgment
+ * ipc_host_msgack_handler() - Handle the reception of message acknowledgement
  *
  * @env: pointer to the IPC Host environment
  *
@@ -964,7 +956,6 @@ void ipc_host_irq_ext(struct ipc_host_env_tag *env, uint32_t status)
 {
     struct aml_hw *aml_hw = (struct aml_hw *)env->pthis;
 
-    ipc_emb2app_ack_clear(env->pthis, status);
     ipc_emb2app_status_get(env->shared);
 
     if (status & IPC_IRQ_E2A_RXDESC)
@@ -1017,23 +1008,36 @@ void ipc_host_irq_ext(struct ipc_host_env_tag *env, uint32_t status)
 
 extern struct aml_pm_type g_wifi_pm;
 
-void aml_get_dbg_info(struct aml_hw *aml_hw)
+uint8_t aml_get_dbg_info(struct aml_hw *aml_hw)
 {
-    uint8_t dbg_info[DBG_INFO_LEN] = {0};
-    uint8_t fbuf[2 * DBG_INFO_LEN] = {0};
-    uint32_t sp_ctx[64] = {0};
-    int size = sizeof(fbuf);
+    uint8_t ret = 0;
+    uint8_t *dbg_info;
+    uint8_t *fbuf;
+    int size = 2 * DBG_INFO_LEN;
     int res = 0;
-    int i = 0;
+    uint32_t len = DBG_INFO_LEN;
     struct assert_info *assert_dbg = NULL;
     struct exception_info *excep_dbg = NULL;
+
+    dbg_info = kzalloc(len, GFP_KERNEL);
+    if (!dbg_info) {
+        AML_ERR("kzalloc dbg_info fail\n");
+        return ret;
+    }
+
+    fbuf = kzalloc(2 * len, GFP_KERNEL);
+    if (!fbuf) {
+        AML_ERR("kzalloc fbuf fail\n");
+        kfree(dbg_info);
+        return ret;
+    }
 
     AML_DBG(AML_FN_ENTRY_STR);
 
     if (atomic_read(&g_wifi_pm.bus_suspend_cnt) || atomic_read(&g_wifi_pm.is_shut_down)
         || bus_state_detect.bus_err) {
         AML_ERR("bus no ready!");
-        return;
+        goto out;
     }
 
 #ifdef SDIO_MODE_ON
@@ -1056,6 +1060,7 @@ void aml_get_dbg_info(struct aml_hw *aml_hw)
         (AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, AML_FW_PC_POINTER) / 0x40));
 
     if (assert_dbg->pattern == DBG_ASSERT_PATTERN) {
+        ret = 1;
         AML_ERR("firmware ASSERT!\n");
 
         res = scnprintf(fbuf, size,
@@ -1070,18 +1075,8 @@ void aml_get_dbg_info(struct aml_hw *aml_hw)
     }
 
     if (excep_dbg->pattern == DBG_EXCEPTION_PATTERN) {
+        ret = 1;
         AML_ERR("firmware EXCEPTION!\n");
-
-#ifdef SDIO_MODE_ON
-        if (aml_bus_type == SDIO_MODE) {
-            aml_hw->plat->hif_sdio_ops->hi_sram_read((unsigned char *)sp_ctx,
-                (unsigned char *)excep_dbg->sp, sizeof(sp_ctx));
-        } else
-#endif
-        {
-            aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)sp_ctx,
-                (unsigned char *)excep_dbg->sp, sizeof(sp_ctx), USB_EP2);
-        }
 
         res += scnprintf(&fbuf[res], size - res,
             "exception info:\n"
@@ -1091,14 +1086,9 @@ void aml_get_dbg_info(struct aml_hw *aml_hw)
             "mtval               %08x\n"
             "mcause              %08x\n"
             "sp                  %08x\n"
-            "fw_pc               %08x\n"
-            "Stack trace:\n",
+            "fw_pc               %08x\n",
             excep_dbg->type, excep_dbg->mstatus_mps_bits, excep_dbg->mepc, excep_dbg->mtval,
             excep_dbg->mcause, excep_dbg->sp, AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, AML_FW_PC_POINTER));
-
-        for (i = 0; i < 64; i++) {
-            res += scnprintf(&fbuf[res], size - res, "0x%08x\n", sp_ctx[i]);
-        }
     }
 
     if (assert_dbg->pattern == DBG_ASSERT_PATTERN || excep_dbg->pattern == DBG_EXCEPTION_PATTERN) {
@@ -1108,17 +1098,12 @@ void aml_get_dbg_info(struct aml_hw *aml_hw)
 
         /* reset dbg_info in DCCM */
         memset(dbg_info, 0, DBG_INFO_LEN);
-#ifdef SDIO_MODE_ON
-        if (aml_bus_type == SDIO_MODE) {
-            aml_hw->plat->hif_sdio_ops->hi_random_ram_write((unsigned char *)dbg_info,
-                (unsigned char *)ASSERT_INFO_HOST_ADDR, DBG_INFO_LEN);
-        } else
-#endif
-        {
-            aml_hw->plat->hif_ops->hi_write_sram((unsigned char *)dbg_info,
-                (unsigned char *)ASSERT_INFO_HOST_ADDR, DBG_INFO_LEN, USB_EP2);
-        }
     }
+
+out:
+    kfree(dbg_info);
+    kfree(fbuf);
+    return ret;
 }
 
 void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
@@ -1127,15 +1112,17 @@ void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
     switch (status)
     {
         case DYNAMIC_BUF_HOST_TX_STOP:
+            AML_INFO("DYNAMIC_BUF_HOST_TX_STOP!\n");
             aml_hw->dynabuf_stop_tx = DYNAMIC_BUF_HOST_TX_STOP;
             aml_hw->send_tx_stop_to_fw = 1;
             up(&aml_hw->aml_tx_sem);
             break;
         case DYNAMIC_BUF_HOST_TX_START:
+            AML_INFO("DYNAMIC_BUF_HOST_TX_START!\n");
             aml_hw->dynabuf_stop_tx = 0;
             up(&aml_hw->aml_tx_sem);
             break;
-        case DYNAMIC_BUF_LA_SWITCH_FINSH:
+        case DYNAMIC_BUF_LA_SWITCH_FINISH:
             AML_INFO("la page had been released completely!\n");
             break;
         case DYNAMIC_BUF_TRACE_EXPEND_FINISH:
@@ -1147,8 +1134,23 @@ void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
             aml_hw->trace_malloc_success = 0;
             break;
         case DBG_REPORT_IRQ:
+            AML_INFO("FW CRASH IRQ!\n");
+            aml_hw->fw_rst_stop_tx = 1;
+            AML_REG_WRITE(0, aml_hw->plat, 0, SDIO_USB_EXTEND_E2A_IRQ_STATUS);
             aml_get_dbg_info(aml_hw);
             break;
+#ifdef SDIO_MODE_ON
+        case SDIO_DETECT_IRQ:
+            aml_sdio_fw_alive_detect(aml_hw);
+            break;
+        case SDIO_FW_RST_IRQ: {
+            uint8_t reason = RECY_REASON_CODE_BUS_ERR;
+            AML_INFO("SDIO FW RST IRQ!\n");
+            aml_recy_trigger(aml_hw, reason);
+            aml_wq_do_data(aml_recy_doit, aml_hw, &reason, sizeof(reason));
+            break;
+        }
+#endif
         default:
             break;
     }
@@ -1157,26 +1159,20 @@ void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
 /**
  ******************************************************************************
  */
-extern int update_rxptr;
 void ipc_host_irq(struct ipc_host_env_tag *env, uint32_t status)
 {
+    struct aml_hw *aml_hw = (struct aml_hw *)env->pthis;
+
     // Acknowledge the pending interrupts
     if (aml_bus_type == PCIE_MODE)
         ipc_emb2app_ack_clear(env->pthis, status);
 
+    AML_PROF_HI(ipc);
     // Optimized for only one IRQ at a time
-    if (status & IPC_IRQ_E2A_RXDESC)
-    {
-        //sdio&usb resume update rxbuf ptr first
-        if ((aml_bus_type != PCIE_MODE) && (update_rxptr != RXBUF_PTR_UPDATE_NONE))
-        {
-            AML_INFO("buf ptr need update \n");
-        }
-        else
-        {
+    if (status & IPC_IRQ_E2A_RXDESC) {
+        BUG_ON(aml_bus_type != PCIE_MODE);
             // handle the RX descriptor reception
             ipc_host_rxdesc_handler(env);
-        }
     }
     if (status & IPC_IRQ_E2A_MSG_ACK)
     {
@@ -1195,7 +1191,7 @@ void ipc_host_irq(struct ipc_host_env_tag *env, uint32_t status)
             aml_update_tx_cfm(env->pthis);
         } else {
             // handle the TX confirmation reception
-            aml_spin_lock(&((struct aml_hw *)env->pthis)->tx_lock);
+            aml_spin_lock(&aml_hw->tx_lock);
             for (i = 0; i < IPC_TXQUEUE_CNT; i++) {
                 int j = 0;
                 #ifdef CONFIG_AML_MUMIMO_TX
@@ -1209,9 +1205,9 @@ void ipc_host_irq(struct ipc_host_env_tag *env, uint32_t status)
                     }
                 }
             }
-            aml_spin_unlock(&((struct aml_hw *)env->pthis)->tx_lock);
+            aml_spin_unlock(&aml_hw->tx_lock);
 #ifdef CONFIG_AML_POWER_SAVE_MODE
-            aml_allow_fw_sleep(((struct aml_hw *)env->pthis)->plat, PS_TX_START);
+            aml_allow_fw_sleep(aml_hw->plat, PS_TX_START);
 #endif
         }
     }
@@ -1244,9 +1240,12 @@ void ipc_host_irq(struct ipc_host_env_tag *env, uint32_t status)
     }
     if ((status & SDIO_USB_EXTEND_E2A_IRQ) && (aml_bus_type != PCIE_MODE))
     {
-        aml_sdio_usb_extend_irq_handle((struct aml_hw *)env->pthis);
+        aml_sdio_usb_extend_irq_handle(aml_hw);
     }
+    AML_PROF_LO(ipc);
 }
+
+extern unsigned char aml_download_cmd_fw(struct aml_hw *aml_hw, unsigned char msg_type);
 
 /**
  ******************************************************************************
@@ -1273,10 +1272,14 @@ int ipc_host_msg_push(struct ipc_host_env_tag *env, void *msg_buf, uint16_t len)
 
     // Copy the message in the IPC queue
     if (aml_bus_type == USB_MODE) {
+        if (((struct aml_cmd *)msg_buf)->id == MM_OTHER_REQ)
+            aml_download_cmd_fw(aml_hw, ((struct aml_cmd *)msg_buf)->mm_sub_id);
+
         aml_hw->plat->hif_ops->hi_write_sram((unsigned char *)src, (unsigned char *)&(env->shared->msg_a2e_buf.msg), len, USB_EP4);
 #ifdef SDIO_MODE_ON
     } else if (aml_bus_type == SDIO_MODE) {
-        AML_INFO("sub id %d, fw_pc:%08x", ((struct aml_cmd *)msg_buf)->mm_sub_id, AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, AML_FW_PC_POINTER) / 0x40);
+        if (((struct aml_cmd *)msg_buf)->id == MM_OTHER_REQ)
+            aml_download_cmd_fw(aml_hw, ((struct aml_cmd *)msg_buf)->mm_sub_id);
         aml_hw->plat->hif_sdio_ops->hi_random_ram_write((unsigned char *)src, (unsigned char *)&(env->shared->msg_a2e_buf.msg), len);
 #endif
     } else {
@@ -1288,7 +1291,8 @@ int ipc_host_msg_push(struct ipc_host_env_tag *env, void *msg_buf, uint16_t len)
     env->msga2e_hostid = msg_buf;
 
     // Trigger the irq to send the message to EMB
-    ipc_app2emb_trigger_set(env->pthis, IPC_IRQ_A2E_MSG);
+    if (!aml_recy->recy_test.cmd_timeout_test)
+        ipc_app2emb_trigger_set(env->pthis, IPC_IRQ_A2E_MSG);
 
     REG_SW_CLEAR_PROFILING(env->pthis, SW_PROF_IPC_MSGPUSH);
 

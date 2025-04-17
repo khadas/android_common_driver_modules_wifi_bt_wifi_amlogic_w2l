@@ -321,7 +321,40 @@ void aml_tx_push(struct aml_hw *aml_hw, struct aml_txhdr *txhdr, int flags);
 int aml_update_tx_cfm(void *pthis);
 
 int aml_sdio_tx_task(void *data);
-bool aml_filter_sp_data_frame(struct sk_buff *skb, struct aml_vif *aml_vif, AML_SP_STATUS_E sp_status);
+
+enum aml_pkt_type {
+    AML_PKT_80211 = 0,      /* reserved for 802.11 (management) frame */
+
+    /* Ethernet protocol = ETH_P_PAE */
+    AML_PKT_EAPOL,
+
+    /* Ethernet protocol = ETH_P_ARP */
+    AML_PKT_ARP,
+    AML_PKT_ARP_REQ,
+    AML_PKT_ARP_REPLY,
+
+    /* Ethernet protocol = ETH_P_IP or ETH_P_IPV6 */
+    AML_PKT_IP,
+    AML_PKT_IPV6,
+    AML_PKT_ICMP,
+    AML_PKT_TCP,
+    AML_PKT_UDP,
+    AML_PKT_DHCP,
+    AML_PKT_DHCP_V6,
+    AML_PKT_RTSP,
+
+    AML_PKT_LAST,
+};
+
+#define AML_PKT_SP_TX   (BIT(AML_PKT_EAPOL) | \
+                         BIT(AML_PKT_ARP) | \
+                         BIT(AML_PKT_DHCP) | BIT(AML_PKT_DHCP_V6) | \
+                         BIT(AML_PKT_RTSP))
+
+#define AML_PKT_SP_RX   (AML_PKT_SP_TX | BIT(AML_PKT_ICMP))
+
+u32 aml_filter_sp_data_frame(const u8 *frame, int len, const struct aml_vif *aml_vif,
+                             AML_SP_STATUS_E sp_status);
 
 
 int aml_prep_dma_tx(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txhdr, void *frame_start);
@@ -329,4 +362,5 @@ void sdio_checksum_process(struct aml_hw *aml_hw, struct sk_buff *skb, u8 *hw_ca
 
 void aml_tx_cfm_wait_rsp(struct aml_hw *aml_hw, bool ack, u8* func, u32 line);
 uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E sp_status, u32 frame_len, u32* len_diff, u64 cookie);
+
 #endif /* _AML_TX_H_ */

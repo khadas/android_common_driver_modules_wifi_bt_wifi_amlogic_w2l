@@ -38,13 +38,12 @@
 #include "aml_platform.h"
 #endif
 #include "aml_scc.h"
-#include "aml_p2p.h"
 
-char sp_frame_status_trace[][25] = {
-    "[SP FRAME TX] ",
-    "[SP FRAME RX] ",
-    "[SP FRAME TX SUC] ",
-    "[SP FRAME TX FAIL] "
+static const char *sp_frame_status_trace[] = {
+    [SP_STATUS_TX_START] = "[SP FRAME TX]",
+    [SP_STATUS_RX] = "[SP FRAME RX]",
+    [SP_STATUS_TX_SUC] = "[SP FRAME TX SUC]",
+    [SP_STATUS_TX_FAIL] = "[SP FRAME TX FAIL]",
 };
 
 /*Table 31-DPP Public Action Frame Type [easy connect v2.0]*/
@@ -161,6 +160,8 @@ void aml_ps_bh_enable(struct aml_hw *aml_hw, struct aml_sta *sta,
 
         if (is_multicast_sta(sta->sta_idx)) {
             txq = aml_txq_sta_get(sta, 0, aml_hw);
+            if (txq == NULL)
+                return;
             txq->hwq = &aml_hw->hwq[AML_HWQ_BE];
             txq->push_limit = 0;
         } else {
@@ -275,7 +276,7 @@ void aml_ps_bh_traffic_req(struct aml_hw *aml_hw, struct aml_sta *sta,
                 sta->ps.sp_cnt[ps_id] += txq_len;
                 aml_txq_add_to_hw_list(txq);
             } else {
-                /* Enough pkt in this txq to complete the request
+                /* Enough pkt in this txq to comlete the request
                    add this txq to hwq list and stop processing txq */
                 txq->push_limit = pkt_req;
                 sta->ps.sp_cnt[ps_id] += pkt_req;
@@ -402,7 +403,7 @@ u16 aml_select_txq(struct aml_vif *aml_vif, struct sk_buff *skb)
     {
         struct ethhdr *eth = (struct ethhdr *)skb->data;
 
-        if (!aml_vif->is_resending) {
+        if (!aml_vif->is_re_sending) {
             /*
              * If ethernet source address is not the address of a mesh wireless interface, we are proxy for
              * this address and have to inform the HW
@@ -471,6 +472,10 @@ u16 aml_select_txq(struct aml_vif *aml_vif, struct sk_buff *skb)
         }
 
         txq = aml_txq_sta_get(sta, skb->priority, aml_hw);
+        if (txq == NULL) {
+            AML_RLMT_ERR("get txq fail!\n");
+            return NDEV_NO_TXQ;
+        }
         netdev_queue = txq->ndev_idx;
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0) && LINUX_VERSION_CODE <= KERNEL_VERSION(5, 10, 0))
         queue_index = netdev_queue;
@@ -827,7 +832,7 @@ static void aml_amsdu_del_subframe_header(struct aml_amsdu_txhdr *amsdu_txhdr)
  * @skb Buffer to aggregate
  * @sw_txhdr Tx descriptor for the first A-MSDU subframe
  *
- * return 0 on success, -1 otherwise
+ * return 0 on sucess, -1 otherwise
  *
  * This functions Add A-MSDU header and LLC/SNAP header in the buffer
  * and update sw_txhdr of the first subframe to link this buffer.
@@ -965,7 +970,7 @@ static int aml_amsdu_add_subframe_header(struct aml_hw *aml_hw,
  *
  */
 static bool aml_amsdu_add_subframe(struct aml_hw *aml_hw, struct sk_buff *skb,
-                                    struct aml_sta *sta, struct aml_txq *txq)
+                                    struct aml_sta *sta, struct aml_txq *txq, bool sp_frame)
 {
     bool res = false;
     struct ethhdr *eth;
@@ -985,9 +990,10 @@ static bool aml_amsdu_add_subframe(struct aml_hw *aml_hw, struct sk_buff *skb,
        )
         return false;
 
+    AML_PROF_CNT(amsdu, 2);
     spin_lock_bh(&aml_hw->tx_lock);
     if (txq->amsdu) {
-        /* aggregation already in progress, add this buffer if enough space
+        /* aggreagation already in progress, add this buffer if enough space
            available, otherwise end the current amsdu */
         struct aml_sw_txhdr *sw_txhdr = txq->amsdu;
         eth = (struct ethhdr *)(skb->data);
@@ -999,7 +1005,7 @@ static bool aml_amsdu_add_subframe(struct aml_hw *aml_hw, struct sk_buff *skb,
             goto end;
         }
 
-        if ((sw_txhdr->desc.api.host.flags & TXU_CNTRL_SP_FRAME) ||
+        if (sp_frame || (sw_txhdr->desc.api.host.flags & TXU_CNTRL_SP_FRAME) ||
             ((sw_txhdr->amsdu.len + sw_txhdr->amsdu.pad +
               aml_amsdu_subframe_length(eth, skb->len)) > txq->amsdu_len) ||
             aml_amsdu_add_subframe_header(aml_hw, skb, sw_txhdr)) {
@@ -1026,7 +1032,7 @@ static bool aml_amsdu_add_subframe(struct aml_hw *aml_hw, struct sk_buff *skb,
         txhdr = (struct aml_txhdr *)skb_prev->data;
         sw_txhdr = txhdr->sw_hdr;
         if ((sw_txhdr->amsdu.len) ||
-            (sw_txhdr->desc.api.host.flags & TXU_CNTRL_RETRY) || (sw_txhdr->desc.api.host.flags & TXU_CNTRL_SP_FRAME))
+            (sw_txhdr->desc.api.host.flags & TXU_CNTRL_RETRY) || (sw_txhdr->desc.api.host.flags & TXU_CNTRL_SP_FRAME) || sp_frame)
             /* previous buffer is already a complete amsdu or a retry or special frame */
             goto end;
 
@@ -1069,6 +1075,7 @@ static bool aml_amsdu_add_subframe(struct aml_hw *aml_hw, struct sk_buff *skb,
 
   end:
     spin_unlock_bh(&aml_hw->tx_lock);
+    AML_PROF_CNT(amsdu, res ? 1 : 0);
     return res;
 }
 
@@ -1261,91 +1268,105 @@ static void aml_amsdu_update_len(struct aml_hw *aml_hw, struct aml_txq *txq,
 }
 #endif /* CONFIG_AML_AMSDUS_TX */
 
-bool aml_filter_sp_data_frame(struct sk_buff *skb, struct aml_vif *aml_vif, AML_SP_STATUS_E sp_status)
+u32 aml_filter_sp_data_frame(const u8 *frame, int len, const struct aml_vif *aml_vif,
+                             AML_SP_STATUS_E sp_status)
 {
-    struct ethhdr *ethhdr = (struct ethhdr *)skb->data;
-    struct udphdr *udphdr;
-    unsigned char iphdrlen = 0;
-    struct iphdr *iphdr;
-    struct ipv6hdr *ipv6hdr;
-    bool is_dhcpv4;
-    bool is_dhcpv6;
-    u8 str[200];
-    u32 offset = 0;
-    u8 *p = str;
+    static const struct aml_vif vif_dummy = { .vif_index = 0x1f /* magic vif index */ };
+
+    const struct ethhdr *ethhdr = (const struct ethhdr *)frame;
+    const void *nethdr;
+    u8 net_prot = 0;
+    u32 pkt_types = 0;
+
+    if (!aml_vif)
+        aml_vif = &vif_dummy;
 
     //filter eapol
     if (ethhdr->h_proto == htons(ETH_P_PAE)) {
-        offset += sprintf(p + offset, sp_frame_status_trace[sp_status]);
-        offset += sprintf(p + offset, "eapol,vif_idx:%d",aml_vif->vif_index);
-        AML_INFO("%s\n", p);
-        return true;
+        AML_WARN("%s[%d] EAPOL\n", sp_frame_status_trace[sp_status], aml_vif->vif_index);
+        return BIT(AML_PKT_EAPOL);
     }
 
     //filter arp
     if (ethhdr->h_proto == htons(ETH_P_ARP)) {
-        u16 op = (*(skb->data + ETH_HDR_LEN + 6) << 8) | (*(skb->data + ETH_HDR_LEN + 7));
-        u8 *sender_mac = skb->data + ETH_HDR_LEN + 8;
-        u8 *sender_ip = skb->data + ETH_HDR_LEN + 14;
-        u8 *target_mac = skb->data + ETH_HDR_LEN + 18;
-        u8 *target_ip = skb->data + ETH_HDR_LEN + 24;
+        const struct arphdr *arphdr = (const void *)(ethhdr + 1);
+        const struct {  /* Ethernet ARP payload */
+            unsigned char sha[ETH_ALEN]; /* sender hardware address  */
+            unsigned char sip[4];        /* sender IP address        */
+            unsigned char tha[ETH_ALEN]; /* target hardware address  */
+            unsigned char tip[4];        /* target IP address        */
+        } *ar = (const void *)(arphdr + 1);
 
-        offset += sprintf(p + offset, sp_frame_status_trace[sp_status]);
+        const u16 op = ntohs(arphdr->ar_op);
+        const char *op_name = "???";
 
-        if (op == 1) {
-            offset += sprintf(p + offset, "arp req,vif_idx:%d ", aml_vif->vif_index);
-        }
-        else if (op == 2) {
-            offset += sprintf(p + offset, "arp rsp,vif_idx:%d ", aml_vif->vif_index);
-        }
-        else {
-            offset += sprintf(p + offset, "arp unknown:%x,vif_idx:%d ", op, aml_vif->vif_index);
+        pkt_types |= BIT(AML_PKT_ARP);
+        switch (op) {
+        case ARPOP_REQUEST:
+            pkt_types |= BIT(AML_PKT_ARP_REQ);
+            op_name = "req";
+            break;
+        case ARPOP_REPLY:
+            pkt_types |= BIT(AML_PKT_ARP_REPLY);
+            op_name = "rsp";
+            break;
+        default:
+            op_name = "???";
+            break;
         }
 
-        offset += sprintf(p + offset, "sender:[%pM %pI4] receiver:[%pM %pI4]", sender_mac, sender_ip, target_mac, target_ip);
-
-        if (((sp_status == SP_STATUS_RX) && (!memcmp(target_ip, &aml_vif->ipv4_addr, IPV4_ADDR_LEN)))
-            || (sp_status != SP_STATUS_RX))
-            AML_INFO("%s\n", p);
-
-        if (aml_vif->wdev.iftype == NL80211_IFTYPE_AP) {
-            return false; // Solving the compatibility problem between w2 softap and mtk
+        if (aml_vif == &vif_dummy || sp_status != SP_STATUS_RX ||
+            memcmp(ar->tip, &aml_vif->ipv4_addr, IPV4_ADDR_LEN)==0) {
+            AML_WARN("%s[%d] ARP %s(0x%x) sender:[%pM %pI4] receiver:[%pM %pI4]\n",
+                    sp_frame_status_trace[sp_status], aml_vif->vif_index, op_name, op,
+                    ar->sha, ar->sip, ar->tha, ar->tip);
         }
-        else {
-            return true;
-        }
+        return pkt_types;
     }
 
     //filter dhcp
     if (ethhdr->h_proto == htons(ETH_P_IPV6)) {
-        ipv6hdr = (struct ipv6hdr *)(skb->data + ETH_HDR_LEN);
-        /* check for udp header */
-        if (ipv6hdr->nexthdr != IPPROTO_UDP)
-            return false;
-        iphdrlen = sizeof(*ipv6hdr);
+        const struct ipv6hdr *ipv6hdr = (const struct ipv6hdr *)(ethhdr + 1);
+
+        pkt_types |= BIT(AML_PKT_IPV6);
+        net_prot = ipv6hdr->nexthdr;
+        nethdr = (const void *)(ipv6hdr + 1);
     } else if (ethhdr->h_proto == htons(ETH_P_IP)) {
-        iphdr = (struct iphdr *)(skb->data + ETH_HDR_LEN);
-        /* check for udp header */
-        if (iphdr->protocol != IPPROTO_UDP)
-            return false;
-        iphdrlen = iphdr->ihl * 4;
+        const struct iphdr *iphdr = (const struct iphdr *)(ethhdr + 1);
+
+        pkt_types |= BIT(AML_PKT_IP);
+        net_prot = iphdr->protocol;
+        nethdr = (const void *)iphdr + (iphdr->ihl << 2);
     } else {
-        return false;
+        return pkt_types;
     }
-    udphdr = (struct udphdr *)(skb->data + ETH_HDR_LEN + iphdrlen);
-    if (ethhdr->h_proto == htons(ETH_P_IP) || ethhdr->h_proto == htons(ETH_P_IPV6)) {
-        is_dhcpv4 = ((ethhdr->h_proto == htons(ETH_P_IP)) &&
-                     ((udphdr->source == htons(DHCP_SP_V4)) || (udphdr->source == htons(DHCP_CP_V4))));
-        is_dhcpv6 = ((ethhdr->h_proto == htons(ETH_P_IPV6)) &&
-                     ((udphdr->source == htons(DHCP_SP_V6)) || (udphdr->source == htons(DHCP_CP_V6))));
-        if (is_dhcpv4 || is_dhcpv6) {
-            offset += sprintf(p + offset, sp_frame_status_trace[sp_status]);
-            offset += sprintf(p + offset, "DHCP[%d %d], vif_idx:%d", is_dhcpv4,is_dhcpv6, aml_vif->vif_index);
-            AML_INFO("%s\n", p);
-            return true;
-        }
+
+    switch (net_prot) {
+    case IPPROTO_ICMP:
+        pkt_types |= BIT(AML_PKT_ICMP);
+        break;
+    case IPPROTO_TCP:
+        pkt_types |= BIT(AML_PKT_TCP);
+        if (aml_filter_rtsp_frame(aml_vif, len, frame, sp_status))
+            pkt_types |= BIT(AML_PKT_RTSP);
+        break;
+    case IPPROTO_UDP: {
+        u16 sport = ntohs(((const struct udphdr *)nethdr)->source);
+
+        pkt_types |= BIT(AML_PKT_UDP);
+        if ((pkt_types & BIT(AML_PKT_IP)) && (sport == DHCP_SP_V4 || sport == DHCP_CP_V4))
+            pkt_types |= BIT(AML_PKT_DHCP);
+        if ((pkt_types & BIT(AML_PKT_IPV6)) && (sport == DHCP_SP_V6 || sport == DHCP_CP_V6))
+            pkt_types |= BIT(AML_PKT_DHCP_V6);
+        if (pkt_types & (BIT(AML_PKT_DHCP) | BIT(AML_PKT_DHCP_V6)))
+            AML_WARN("%s[%d] DHCP%s\n", sp_frame_status_trace[sp_status], aml_vif->vif_index,
+                     (pkt_types & BIT(AML_PKT_DHCP_V6)) ? "v6" : "");
+        break;
     }
-    return false;
+    default:
+        break;
+    }
+    return pkt_types;
 }
 
 uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E sp_status, u32 frame_len, u32* len_diff, u64 cookie)
@@ -1375,15 +1396,20 @@ uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E 
                     && (*(buf + OUI_OFFSET + 2) == 0x9a))
                 {
                     if (oui_type == OUI_TYPE_P2P) {
-                        offset += sprintf(p + offset, "PUB ACT->%s ", p2p_pub_action_trace[oui_subtype]);
+                        offset += snprintf(p + offset, sizeof(str) - offset, "PUB ACT->%s ", p2p_pub_action_trace[oui_subtype]);
 
                         if (cookie) {
-                            offset += sprintf(p + offset, " 0x%llx ", cookie);
+                            offset += snprintf(p + offset, sizeof(str) - offset, " 0x%llx ", cookie);
                         }
 
                         ret |= AML_P2P_ACTION_FRAME;
+
                         //P2P_ACTION_GO_NEG_RSP & P2P_ACTION_GO_NEG_CFM & P2P_ACTION_INVIT_RSP:need sw retry
-                        if ((oui_subtype == P2P_ACTION_GO_NEG_RSP) || (oui_subtype == P2P_ACTION_GO_NEG_CFM) || (oui_subtype == P2P_ACTION_INVIT_RSP)) {
+                        if ((oui_subtype == P2P_ACTION_GO_NEG_RSP)
+                            || (oui_subtype == P2P_ACTION_GO_NEG_CFM)
+                            || (oui_subtype == P2P_ACTION_INVIT_RSP)
+                            || (oui_subtype == P2P_ACTION_INVIT_REQ)
+                            || (oui_subtype == P2P_ACTION_GO_NEG_REQ)) {
                             ret |= AML_SP_FRAME;
                             if ((oui_subtype == P2P_ACTION_GO_NEG_CFM) || (oui_subtype == P2P_ACTION_INVIT_RSP)) {
                                 ret |= AML_MUST_TX_SUC;
@@ -1408,7 +1434,7 @@ uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E 
                             if ((oui_subtype == P2P_ACTION_GO_NEG_REQ) || (oui_subtype == P2P_ACTION_INVIT_REQ))
                                 AML_SCC_SET_P2P_PEER_5G_SUPPORT(false); //rest 5g support flag
 
-                            if ((oui_subtype == P2P_ACTION_GO_NEG_REQ) || (oui_subtype == P2P_ACTION_GO_NEG_RSP) || (oui_subtype == P2P_ACTION_INVIT_REQ) || (oui_subtype == P2P_ACTION_INVIT_RSP)) {
+                            if ((oui_subtype == P2P_ACTION_GO_NEG_REQ) || (oui_subtype == P2P_ACTION_GO_NEG_RSP) || (oui_subtype == P2P_ACTION_INVIT_REQ)) {
                                 struct aml_vif *sta_vif ;
                                 sta_vif = vif->aml_hw->vif_table[0];
                                 if (sta_vif && sta_vif->sta.ap && (sta_vif->sta.ap->valid)) {
@@ -1484,10 +1510,10 @@ uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E 
                 }
                 else if (action_code == WLAN_PUB_ACTION_EXT_CHANSW_ANN) {
                     ret |= AML_CSA_ACTION_FRAME;
-                    offset += sprintf(p + offset, "CSA ACTION", action_code);
+                    offset += snprintf(p + offset,sizeof(str) - offset, "CSA ACTION:%d", action_code);
                 }
                 else {
-                    offset += sprintf(p + offset, "action code:%d ", action_code);
+                    offset += snprintf(p + offset,sizeof(str) - offset, "action code:%d ", action_code);
                 }
                 p[offset] = '\0';
                 AML_INFO("%s\n", p);
@@ -1513,7 +1539,7 @@ uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E 
             if ((AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION) && (vif->sta.flags & AML_STA_EXT_AUTH)) {
                 u8 *data = buf + AUTH_ALGO_OFFSET;
                 vif->sta.auth_status = (*(data + 4) | *(data + 5) << 8);
-                printk("auth status %d\n", vif->sta.auth_status);
+                AML_INFO("auth status %d\n", vif->sta.auth_status);
             }
             return ret;
         }
@@ -1527,6 +1553,12 @@ uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E 
         case PROBE_RSP_TYPE: {
             if (sp_status == SP_STATUS_TX_START) {
                 aml_scc_save_probe_rsp(vif, (u8*)buf, frame_len);
+            }
+
+            if ((vif->vif_index == AML_P2P_DEVICE_VIF_IDX) && (sp_status == SP_STATUS_TX_START)) {
+                if (aml_get_p2p_ie_offset(buf, frame_len, MAC_SHORT_MAC_HDR_LEN + PROBE_RSP_HDR_LEN)) {
+                    vif->aml_hw->wfd_present = true;
+                }
             }
             return ret;
         }
@@ -1611,7 +1643,7 @@ void sdio_checksum_process(struct aml_hw *aml_hw, struct sk_buff *skb, u8 *hw_ca
  *	Must return NETDEV_TX_OK , NETDEV_TX_BUSY.
  *        (can also return NETDEV_TX_LOCKED if NETIF_F_LLTX)
  *
- *  - Initialize the descriptor for this pkt (stored in skb before data)
+ *  - Initialize the desciptor for this pkt (stored in skb before data)
  *  - Push the pkt in the corresponding Txq
  *  - If possible (i.e. credit available and not in PS) the pkt is pushed
  *    to fw
@@ -1633,7 +1665,7 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
     struct aml_plat *aml_plat = aml_hw->plat;
 #endif
     struct aml_usb_txhdr *usb_txhdr;
-    bool sp_frame = false;
+    u32 sp_frame = 0;
     u8 hw_calc = 0;
     u8 is_frag = 0;
 
@@ -1659,7 +1691,7 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
     }
 #endif
     // If buffer is shared (or may be used by another interface) need to make a
-    // copy as TX information is stored inside buffer's headroom
+    // copy as TX infomration is stored inside buffer's headroom
     if (skb_shared(skb) || (skb_headroom(skb) < tx_max_headroom) ||
         (skb_cloned(skb) && (dev->priv_flags & IFF_BRIDGE_PORT))) {
         struct sk_buff *newskb = skb_copy_expand(skb, tx_max_headroom, 0, GFP_ATOMIC);
@@ -1687,20 +1719,29 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
      * filer special frame,reuse TXU_CNTRL_MESH_FWD
      * TBD,use own flag in next rom version
      */
-    if (aml_filter_sp_data_frame(skb, aml_vif, SP_STATUS_TX_START)) {
-        sp_frame = true;
-        txq = aml_txq_sta_get(sta, tid, aml_hw);
-        tid = 0xff;
-    } else {
-        txq = aml_txq_sta_get(sta, tid, aml_hw);
+    sp_frame = aml_filter_sp_data_frame(skb->data, skb->len, aml_vif, SP_STATUS_TX_START)
+                      & AML_PKT_SP_TX;
+    if (sp_frame & BIT(AML_PKT_ARP)) {
+        // Solving the compatibility problem between w2 softap and mtk
+        if (aml_vif->wdev.iftype == NL80211_IFTYPE_AP)
+            sp_frame = 0;
+    } else if (sp_frame & BIT(AML_PKT_ICMP)) {
+        extern bool pt_mode;
+
+        if (pt_mode)
+            sp_frame = 0;   /* skip if product test mode */
     }
+
+    txq = aml_txq_sta_get(sta, tid, aml_hw);
+    if (txq == NULL)
+        goto free;
 
     if (txq->idx == TXQ_INACTIVE)
         goto free;
 
 
 #ifdef CONFIG_AML_AMSDUS_TX
-    if (aml_amsdu_add_subframe(aml_hw, skb, sta, txq))
+    if (aml_amsdu_add_subframe(aml_hw, skb, sta, txq, sp_frame))
         return NETDEV_TX_OK;
 #endif
 
@@ -1749,7 +1790,7 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
     }
 
     if ((aml_vif->wdev.iftype == NL80211_IFTYPE_MESH_POINT) &&
-        (aml_vif->is_resending)) {
+        (aml_vif->is_re_sending)) {
         desc->host.flags |= TXU_CNTRL_MESH_FWD;
     }
 
@@ -1792,6 +1833,7 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
     }
 
     /* queue the buffer */
+    AML_PROF_CNT(xmit, skb->len);
     spin_lock_bh(&aml_hw->tx_lock);
 
     if (txq->idx == TXQ_INACTIVE ) {
@@ -1807,6 +1849,7 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
         aml_hwq_process(aml_hw, txq->hwq);
     }
     spin_unlock_bh(&aml_hw->tx_lock);
+    AML_PROF_CNT(xmit, 0);
 
     return NETDEV_TX_OK;
 
@@ -1822,7 +1865,7 @@ free:
  * aml_start_mgmt_xmit - Transmit a management frame
  *
  * @vif: Vif that send the frame
- * @sta: Destination of the frame. May be NULL if the destination is unknown
+ * @sta: Destination of the frame. May be NULL if the destiantion is unknown
  *       to the AP.
  * @params: Mgmt frame parameters
  * @offchan: Indicate whether the frame must be send via the offchan TXQ.
@@ -1850,16 +1893,21 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
     u32 sp_mgmt_ret;
     frame_len = params->len;
 
+#ifdef CONFIG_AML_RECOVERY
+    if (aml_recy != NULL && aml_recy_flags_chk(AML_RECY_IPC_ONGOING | AML_RECY_DROP_XMIT_PKT)
+        || (aml_hw->state != WIFI_SUSPEND_STATE_NONE)) {
+        return -ENOMEM;
+    }
+#endif
+
     /* Set TID and Queues indexes */
     if (sta) {
         txq = aml_txq_sta_get(sta, 8, aml_hw);
+        if (txq == NULL)
+            return -EBUSY;
     } else {
         if (offchan) {
-#ifdef CONFIG_AML_PREALLOC_BUF_STATIC
-            txq = aml_hw->txq + NX_OFF_CHAN_TXQ_IDX;
-#else
             txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
-#endif
         } else {
             txq = aml_txq_vif_get(vif, NX_UNK_TXQ_TYPE);
         }
@@ -1879,17 +1927,11 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
         return -ENOMEM;
     *cookie = (unsigned long)skb;
 
-    sw_txhdr = kmem_cache_alloc(aml_hw->sw_txhdr_cache, GFP_ATOMIC);
+    sw_txhdr = kmem_cache_zalloc(aml_hw->sw_txhdr_cache, GFP_ATOMIC);
     if (unlikely(sw_txhdr == NULL)) {
         dev_kfree_skb(skb);
         return -ENOMEM;
     }
-#ifdef CONFIG_AML_RECOVERY
-    if (aml_recy != NULL && aml_recy_flags_chk(AML_RECY_IPC_ONGOING | AML_RECY_DROP_XMIT_PKT)) {
-        dev_kfree_skb(skb);
-        return -ENOMEM;
-    }
-#endif
 
     /* Reserve headroom in skb. Do this so that we can easily re-use ieee80211
        functions that take skb with 802.11 frame as parameter */
@@ -1901,11 +1943,7 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
     memcpy(data, params->buf, frame_len);
     sp_mgmt_ret = aml_filter_sp_mgmt_frame(vif, data, SP_STATUS_TX_START, frame_len, &len_diff, (u64)skb);
     if ((sp_mgmt_ret & AML_DPP_ACTION_FRAME) && offchan) {
-#ifdef CONFIG_AML_PREALLOC_BUF_STATIC
-        txq = aml_hw->txq + NX_OFF_CHAN_TXQ_IDX;
-#else
         txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
-#endif
         AML_INFO("DPP change txq ---> off chan");
     }
     if (len_diff) {
@@ -1947,6 +1985,7 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
                 g_scc_p2p_len_before = 0;
 #endif
             cfg80211_mgmt_tx_status(&(vif->wdev), *cookie, params->buf, params->len, 0, GFP_ATOMIC);
+            /* coverity[leaked_storage] - variable "sw_txhdr" was free in kmem_cache_free */
             return 0;
         }
         /* coverity[leaked_storage] - variable "sw_txhdr" was free in kmem_cache_free */
@@ -1987,13 +2026,6 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
             sdio_txhdr->cksum_flag = 0;
             memset(&sdio_txhdr->desc, 0, sizeof(struct txdesc_host)/*8 byte alignment*/);
         }
-    }
-
-    /* In order to avoid neg cfm timeout. When the rest of roc time is less than 10ms, sending neg rsp next time.*/
-    if (aml_hw->roc && (aml_hw->roc->duration - jiffies_to_msecs(jiffies - aml_hw->roc->start_time) <= P2P_NEG_RSP_DROP_TIME) && vif->p2p_negotiation_state == P2P_NEG_SEND_NEG_RSP) {
-        AML_INFO("The rest of roc time is less than 10ms, drop the neg rsp frame!\n");
-        cfg80211_mgmt_tx_status(&(vif->wdev), *cookie, params->buf, params->len, 0, GFP_ATOMIC);
-        return 0;
     }
 
     /* queue the buffer */
@@ -2187,14 +2219,11 @@ int aml_tx_cfm_task(void *data)
     unsigned int frame_tot_len = 0;
     struct txdesc_host *txdesc_host = NULL;
     unsigned char  page_num = 0;
-    struct sched_param sch_param;
     uint32_t sp_ret = 0;
     struct aml_sdio_txhdr *sdio_txhdr;
 
-    sch_param.sched_priority = 91;
-#ifndef CONFIG_PT_MODE
-    sched_setscheduler(current, SCHED_FIFO, &sch_param);
-#endif
+    memset(&cfm, 0, sizeof(struct tx_cfm_tag));
+    aml_sched_rt_set(SCHED_FIFO, AML_TASK_PRI);
     while (!aml_hw->aml_txcfm_task_quit) {
         /* wait for work */
         if (down_interruptible(&aml_hw->aml_txcfm_sem) != 0) {
@@ -2206,6 +2235,7 @@ int aml_tx_cfm_task(void *data)
             break;
         }
 
+        AML_PROF_HI(tx_cfm_task);
         spin_lock_bh(&aml_hw->tx_lock);
         read_cfm = aml_hw->read_cfm;
 
@@ -2283,9 +2313,9 @@ int aml_tx_cfm_task(void *data)
             spin_lock_bh(&aml_hw->tx_buf_lock);
             aml_hw->g_tx_param.tx_page_free_num += page_num;
             if (aml_bus_type == SDIO_MODE) {
-                if (aml_hw->rx_buf_state & FW_BUFFER_EXPAND) {
+                if (aml_shared_mem_layout_get(&aml_hw->rx) == AML_RX_BUF_EXPAND) {
                     if (aml_hw->g_tx_param.tx_page_free_num > SDIO_TX_PAGE_NUM_SMALL) {
-                        printk("%s, %d, page_free=%d, tot_page=%d, page_num=%d\n", __func__, __LINE__, aml_hw->g_tx_param.tx_page_free_num, aml_hw->g_tx_param.tx_page_tot_num, page_num);
+                        AML_INFO("page_free=%d, tot_page=%d, page_num=%d\n", aml_hw->g_tx_param.tx_page_free_num, aml_hw->g_tx_param.tx_page_tot_num, page_num);
                     }
                 }
             }
@@ -2295,7 +2325,7 @@ int aml_tx_cfm_task(void *data)
 #endif
 #endif
             spin_unlock_bh(&aml_hw->tx_buf_lock);
-            AML_RLMT_WARN("tx_page_free_num=%d, credit=%d, pagenum=%d, skb=%p, cfm.credits=%d, drv_txcfm_idx=%d\n", aml_hw->g_tx_param.tx_page_free_num, txq->credits, page_num, skb, cfm.credits, drv_txcfm_idx);
+            AML_RLMT_DBG("tx_page_free_num=%d, credit=%d, pagenum=%d, skb=%p, cfm.credits=%d, drv_txcfm_idx=%d\n", aml_hw->g_tx_param.tx_page_free_num, txq->credits, page_num, skb, cfm.credits, drv_txcfm_idx);
             if (aml_hw->g_tx_param.tx_page_free_num >= aml_hw->g_tx_param.txcfm_trigger_tx_thr) {
                 up(&aml_hw->aml_tx_sem);
             }
@@ -2316,12 +2346,17 @@ int aml_tx_cfm_task(void *data)
                     mgmt = (struct ieee80211_mgmt *)(skb->data + AML_USB_TX_HEADROOM);
                 else if (aml_bus_type == SDIO_MODE)
                     mgmt = (struct ieee80211_mgmt *)(skb->data + AML_SDIO_TX_HEADROOM - AMSDU_LLC_LEN);
+                if (mgmt == NULL)
+                    continue;
                 if ((ieee80211_is_deauth(mgmt->frame_control)) && (sw_txhdr->aml_vif->is_disconnect == 1)) {
                     sw_txhdr->aml_vif->is_disconnect = 0;
                 }
 
                 if (ieee80211_is_action(mgmt->frame_control)) {
-                    sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm.status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &(sw_txhdr->frame_len), (u64)skb);
+                    u32 len_diff = sw_txhdr->frame_len;
+
+                    sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm.status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (u64)skb);
+                    sw_txhdr->frame_len = len_diff;
                     if (sp_ret & AML_CSA_ACTION_FRAME) {
                         AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
                             cfm.status.acknowledged, (sw_txhdr->aml_sta) ? sw_txhdr->aml_sta->sta_idx : 0xFF);
@@ -2336,21 +2371,25 @@ int aml_tx_cfm_task(void *data)
 
                 if (!cfm.status.acknowledged
                     && ((sp_ret & AML_GAS_ACTION_FRAME) || (sp_ret & AML_MUST_TX_SUC))
-                    && aml_hw->roc
                     && (txq->idx != TXQ_INACTIVE)) {
-                    AML_INFO("retry frame during roc:0x%x", sp_ret);
-                    aml_tx_retry(aml_hw, skb, sw_txhdr, cfm.status);
-                    continue;
+                    spin_lock_bh(&aml_hw->roc_lock);
+                    if (aml_hw->roc && (jiffies_to_msecs(jiffies - aml_hw->roc->start_time) <= aml_hw->roc->duration)) {
+                        spin_unlock_bh(&aml_hw->roc_lock);
+                        AML_INFO("retry frame during roc:0x%x", sp_ret);
+                        aml_tx_retry(aml_hw, skb, sw_txhdr, cfm.status);
+                        continue;
+                    }
+                    spin_unlock_bh(&aml_hw->roc_lock);
                 }
 
                 if (cfm.status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME)) {
                     sw_txhdr->aml_vif->tx_cfm_wait.skb = skb_copy(skb, GFP_ATOMIC);
                     if (sw_txhdr->aml_vif->tx_cfm_wait.skb) {
-                        sw_txhdr->aml_vif->tx_cfm_wait.cookie = (unsigned long)skb;
+                        sw_txhdr->aml_vif->tx_cfm_wait.cookie = (u64)skb;
                         sw_txhdr->aml_vif->tx_cfm_wait.len = sw_txhdr->frame_len;
                         sw_txhdr->aml_vif->tx_cfm_wait.wdev = &sw_txhdr->aml_vif->wdev;
                         cfm_tx_status = false;
-                        AML_INFO("gas init frame tx cfm delay, wait for rsp");
+                        AML_INFO("gas init frame tx cfm delay, wait for rsp:%llx", sw_txhdr->aml_vif->tx_cfm_wait.cookie);
                     }
                 }
 
@@ -2450,6 +2489,7 @@ int aml_tx_cfm_task(void *data)
             consume_skb(skb);
         }
         spin_unlock_bh(&aml_hw->tx_lock);
+        AML_PROF_LO(tx_cfm_task);
     }
     if (aml_hw->aml_txcfm_completion_init) {
         aml_hw->aml_txcfm_completion_init = 0;
@@ -2470,7 +2510,7 @@ int aml_tx_cfm_task(void *data)
  *         (points to struct aml_hw is this case)
  * @arg: IPC buffer with the TX confirmation
  *
- * This function is called for each confirmation of transmission by the fw.
+ * This function is called for each confimration of transmission by the fw.
  * Called with tx_lock hold
  *
  */
@@ -2487,6 +2527,8 @@ int aml_txdatacfm(void *pthis, void *arg)
     skb = aml_ipc_get_skb_from_cfm(aml_hw, ipc_cfm);
     if (!skb)
         return -1;
+
+    BUG_ON(aml_bus_type != PCIE_MODE);
 
     sw_txhdr = ((struct aml_txhdr *)skb->data)->sw_hdr;
     txq = sw_txhdr->txq;
@@ -2508,7 +2550,10 @@ int aml_txdatacfm(void *pthis, void *arg)
             sw_txhdr->aml_vif->is_disconnect = 0;
         }
         if (ieee80211_is_action(mgmt->frame_control)) {
-            sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm->status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &(sw_txhdr->frame_len), (u64)skb);
+            u32 len_diff = sw_txhdr->frame_len;
+
+            sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm->status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (u64)skb);
+            sw_txhdr->frame_len = len_diff;
             if (sp_ret & AML_CSA_ACTION_FRAME) {
                 AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
                     cfm->status.acknowledged, (sw_txhdr->aml_sta) ? sw_txhdr->aml_sta->sta_idx : 0xFF);
@@ -2523,21 +2568,25 @@ int aml_txdatacfm(void *pthis, void *arg)
 
         if (!cfm->status.acknowledged
             && ((sp_ret & AML_GAS_ACTION_FRAME) || (sp_ret & AML_MUST_TX_SUC))
-            && aml_hw->roc
             && (txq->idx != TXQ_INACTIVE)) {
-            AML_INFO("retry frame during roc:0x%x", sp_ret);
-            aml_tx_retry(aml_hw, skb, sw_txhdr, cfm->status);
-            return 0;
+            spin_lock_bh(&aml_hw->roc_lock);
+            if (aml_hw->roc && (jiffies_to_msecs(jiffies - aml_hw->roc->start_time) <= aml_hw->roc->duration)) {
+                spin_unlock_bh(&aml_hw->roc_lock);
+                AML_INFO("retry frame during roc:0x%x", sp_ret);
+                aml_tx_retry(aml_hw, skb, sw_txhdr, cfm->status);
+                return 0;
+            }
+            spin_unlock_bh(&aml_hw->roc_lock);
         }
 
         if (cfm->status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME)) {
             sw_txhdr->aml_vif->tx_cfm_wait.skb = skb_copy(skb, GFP_ATOMIC);
             if (sw_txhdr->aml_vif->tx_cfm_wait.skb) {
-                sw_txhdr->aml_vif->tx_cfm_wait.cookie = (unsigned long)skb;
+                sw_txhdr->aml_vif->tx_cfm_wait.cookie = (u64)skb;
                 sw_txhdr->aml_vif->tx_cfm_wait.len = sw_txhdr->frame_len;
                 sw_txhdr->aml_vif->tx_cfm_wait.wdev = &sw_txhdr->aml_vif->wdev;
                 cfm_tx_status = false;
-                AML_INFO("gas init frame tx cfm delay, wait for rsp");
+                AML_INFO("gas init frame tx cfm delay, wait for rsp:%llx", sw_txhdr->aml_vif->tx_cfm_wait.cookie);
             }
         }
 
@@ -2692,20 +2741,26 @@ void aml_tx_cfm_wait_rsp(struct aml_hw *aml_hw, bool ack, u8* func, u32 line)
 {
     struct aml_vif *vif;
     struct aml_roc *roc = aml_hw->roc;
+
     if (!roc)
         return;
 
+    spin_lock_bh(&aml_hw->tx_wait_cfm_lock);
     vif = roc->vif;
-    if (vif->tx_cfm_wait.cookie == 0)
-        return;
 
-    cfg80211_mgmt_tx_status(vif->tx_cfm_wait.wdev,
-                        vif->tx_cfm_wait.cookie, skb_mac_header(vif->tx_cfm_wait.skb),
-                        vif->tx_cfm_wait.len,
-                        ack,
-                        GFP_ATOMIC);
+    if (vif->tx_cfm_wait.cookie != 0) {
+        AML_INFO("ack:%d, [%s %d], cookie:%llx", ack, func, line, vif->tx_cfm_wait.cookie);
 
-    consume_skb(vif->tx_cfm_wait.skb);
-    vif->tx_cfm_wait.cookie = 0;
-    AML_INFO("ack:%d, [%s %d]", ack, func, line);
+        cfg80211_mgmt_tx_status(vif->tx_cfm_wait.wdev,
+                            vif->tx_cfm_wait.cookie, skb_mac_header(vif->tx_cfm_wait.skb),
+                            vif->tx_cfm_wait.len,
+                            ack,
+                            GFP_ATOMIC);
+
+        vif->tx_cfm_wait.cookie = 0;
+        consume_skb(vif->tx_cfm_wait.skb);
+    }
+
+    spin_unlock_bh(&aml_hw->tx_wait_cfm_lock);
 }
+

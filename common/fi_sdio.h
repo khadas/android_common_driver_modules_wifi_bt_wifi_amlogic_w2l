@@ -42,7 +42,7 @@
 #define WF2BT_ICCM_RAM      (0x00300000)  //BT DCCM RAM baseAddr seen from wifi system side
 #define WF2BT_DCCM_RAM      (0x00400000)  //BT DCCM RAM baseAddr seen from wifi system side
 #define WF2BT_MAC_ARC       (WF2BT_APB_BASE + 0x0c)
-#define RW_OPERATION_SIZE    (4)
+#define RW_OPERTION_SIZE    (4)
 
 //base address
 #define   APP_CMD_PERFIFO_LEN  64
@@ -55,7 +55,6 @@
 #define   REG_OF_SYNC_TWO_RSSI    (MAC_SRAM_BASE + 0x1c)
 #define   REG_OF_SYNC_RSSI        (MAC_SRAM_BASE + 0x20)
 #define   REG_OF_SYNC_SNR         (MAC_SRAM_BASE + 0x24)
-#define   REG_OF_SYNC_P2P_RSSI    (MAC_SRAM_BASE + 0x28)
 #define   SRAM_DATA_BUF           (MAC_SRAM_BASE + 0x100)//for host trasfer err after suspend fail
 
 /*wifi operate mode */
@@ -94,7 +93,7 @@
 #define PREAMBLE_SHORT 1
 
 ///BA_TYPE
-#define immediate_BA_TYPE 1
+#define immidiate_BA_TYPE 1
 
 ///AuthRole
 #define BA_INITIATOR 0
@@ -769,7 +768,7 @@ typedef struct Fw_TxPriv
         unsigned char PageNum;
         /* such as TX_DESCRIPTOR_STATUS_SUCCESS ... */
         unsigned char txstatus;
-        /* rssi of ack responded to the txed frame, for tx rate control */
+        /* rssi of ack responsed to the txed frame, for tx rate control */
         unsigned char ackrssi;
         /* wnet_vif_id */
         unsigned char vid;

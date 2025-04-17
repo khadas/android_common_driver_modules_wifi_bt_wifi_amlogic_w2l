@@ -280,7 +280,7 @@ union aml_thd_mac_ctrl_info_1 {
  * information about the transmission
  *
  * @status: transmission status
- * @hostid: Host id to retrieve TX buffer associated to this confirmation
+ * @hostid: Host id to retrieve TX buffer associated to this confimration
  */
 struct tx_cfm_tag
 {
@@ -308,7 +308,7 @@ struct aml_hw_txhdr {
  * struct aml_hw_txstatus - Bitfield of confirmation status
  *
  * @tx_done: packet has been processed by the firmware.
- * @retry_required: packet has been transmitted but not acknowledged.
+ * @retry_required: packet has been transmitted but not acknoledged.
  * Driver must repush it.
  * @sw_retry_required: packet has not been transmitted (FW wasn't able to push
  * it when it received it: not active channel ...). Driver must repush it.
@@ -349,7 +349,7 @@ union aml_sdio_usb_hw_txstatus {
  * 1 means that the frame has been transmitted as a singleton.
  * @amsdu_size: Size, in bytes, allowed to create a-msdu.
  * @status: transmission status
- * @hostid: Host id to retrieve TX buffer associated to this confirmation
+ * @hostid: Host id to retrieve TX buffer associated to this confimration
  */
 struct tx_cfm_tag
 {
@@ -626,7 +626,7 @@ struct mpdu_status {
     u32    subtype            : 4;
 };
 
-/* Used for both Hardware type (but for NX Hardware rx_vectx and status fields
+/* Used for both Hardware type (but for NX Hardware rx_vectx and status fileds
    must be converted first using aml_xxxx_convert function).
    It is ok to use same structure for both HW type because both version
    of 'RX vectors' and 'MPDU Status' have the same size */

@@ -444,7 +444,7 @@ enum mac_sta_flags
     STA_OPMOD_NOTIF = BIT(4),
     /// Bit indicating that a STA has HE capability
     STA_HE_CAPA = BIT(5),
-    /// Bit indicating supprot for short Preamble in ERP
+    /// Bit Inidcating supprot for short Preamble in ERP
     STA_SHORT_PREAMBLE_CAPA = BIT(6),
 };
 
@@ -466,6 +466,7 @@ enum mac_connection_flags
     /// Flag indicating Connection request if part of FT over DS
     FT_OVER_DS = BIT(6),
     WPA3_SAE_IN_USE = BIT(7),
+    OPEN_IN_USE = BIT(8),
 };
 
 /// Max number of FTM responders per request

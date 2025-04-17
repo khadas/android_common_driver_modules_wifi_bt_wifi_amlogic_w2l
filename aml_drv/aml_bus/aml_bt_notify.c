@@ -1,5 +1,4 @@
-#include <linux/module.h>
-#include <linux/notifier.h>
+#include "aml_bt_notify.h"
 
 static BLOCKING_NOTIFIER_HEAD(bt_event_notifier_list);
 

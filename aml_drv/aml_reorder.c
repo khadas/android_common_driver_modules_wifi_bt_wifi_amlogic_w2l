@@ -12,6 +12,7 @@
 
 #include <linux/bitmap.h>
 #include <linux/ieee80211.h>
+#include <net/ip.h>
 
 #include "aml_defs.h"
 #include "aml_utils.h"
@@ -24,6 +25,38 @@
 #define AML_REO_DUMP_INTERVAL   usecs_to_jiffies(10 * USEC_PER_SEC)
 
 static u16 aml_reo_timeout_per_tid[IEEE80211_NUM_UPS] = AML_REO_TIMEOUT_TU_DEFAULT;
+
+static inline u32 aml_rx_ip_signature(struct iphdr *iphdr)
+{
+    u32 sign = (u32)ntohs(iphdr->id) << 16;
+    void *hdr = (void *)iphdr + (iphdr->ihl << 2);
+
+    if (iphdr->protocol == IPPROTO_UDP)
+        sign |= ntohs(((struct udphdr *)hdr)->check);
+    else if (iphdr->protocol == IPPROTO_TCP)
+        sign |= ntohs(((struct tcphdr *)hdr)->check);
+
+    return sign;
+}
+
+/* return the first TCP/UDP msdu's IPv4 identification(high 16-bit) and TCP/UDP checksum(low 16-bit) */
+static inline u32 aml_rx_skb_signature(struct sk_buff *skb)
+{
+    struct aml_skb_rxcb *rxcb = AML_SKB_RXCB(skb);
+    struct ethhdr *eth;
+
+    if (rxcb->amsdu)
+        skb = skb_peek(&rxcb->amsdu->msdus);
+
+    if (skb != NULL) {
+        eth = (struct ethhdr *)skb->data;
+
+        if (eth->h_proto == htons(ETH_P_IP)) {
+            return aml_rx_ip_signature((struct iphdr *)(eth + 1));
+        }
+    }
+    return 0;
+}
 
 static inline long aml_reo_evt_msec(struct aml_reo_evt_record *rec)
 {
@@ -123,8 +156,8 @@ static int aml_reo_dequeue(struct aml_reo_session *reo, struct sk_buff_head *fra
     BUG_ON(!frames);
     lockdep_assert_held(&reo->lock);
 
-    if (aml_reo_pn_check(reo, AML_RHD_EXT(skb->data))) {
-        dev_kfree_skb(skb);
+    if (aml_reo_pn_check(reo, AML_RHD_EXT(skb))) {
+        aml_mpdu_free(skb);
         return -1;
     }
 
@@ -168,35 +201,30 @@ static void aml_reo_shift_to(struct aml_reo_session *reo, u16 ssn, struct sk_buf
         reo->lsn = sn;
 
     if (!aml_reo_has_buffer(reo))
-        del_timer(&reo->timer);
+        list_del_init(&reo->aging_entry);
 }
 
 static inline void aml_reo_entry_aging(struct aml_reo_session *reo, struct sk_buff_head *frames)
 {
     unsigned long now = jiffies;
 
-    if (aml_reo_has_buffer(reo)) {
-        if (reo->last_aging != now) {
-            int ssn = aml_reo_entry_expired_lsn(reo, now);
+    BUG_ON(!aml_reo_has_buffer(reo));
 
-            if (ssn >= 0) {
-                BUG_ON(ssn == reo->ssn);
-                aml_reo_evt_set(&reo->last.timeout, ssn);
-                aml_reo_shift_to(reo, ssn, frames);
-            }
-            reo->last_aging = now;
+    if (reo->last_aging != now) {
+        int ssn = aml_reo_entry_expired_lsn(reo, now);
+
+        if (ssn >= 0) {
+            BUG_ON(ssn == reo->ssn);
+            aml_reo_evt_set(&reo->last.timeout, ssn);
+            aml_reo_shift_to(reo, ssn, frames);
         }
-
-        if (aml_reo_has_buffer(reo))
-            mod_timer(&reo->timer, jiffies + (reo->timeout_ticks >> 2) + 1);
+        reo->last_aging = now;
     }
-    if (time_after(now, reo->stats.next_dump))
-        aml_reo_dump(reo);
 }
 
 void aml_reo_enqueue(struct aml_reo_session *reo, struct sk_buff *skb, struct sk_buff_head *frames)
 {
-    struct aml_rhd_ext *ext = AML_RHD_EXT(skb->data);
+    struct aml_rhd_ext *ext = AML_RHD_EXT(skb);
     u16 sn = ext->sn;
     int index = aml_reo_entry_index(reo, sn);
 
@@ -238,7 +266,7 @@ void aml_reo_enqueue(struct aml_reo_session *reo, struct sk_buff *skb, struct sk
                       aml_reo_evt_msec(&reo->last.bar),
                       aml_reo_evt_msec(&reo->last.out_win),
                       aml_reo_evt_msec(&reo->last.timeout));
-        dev_kfree_skb(skb);
+        aml_mpdu_free(skb);
 
         /* don't aging for this case */
         return;
@@ -264,7 +292,7 @@ void aml_reo_enqueue(struct aml_reo_session *reo, struct sk_buff *skb, struct sk
         AML_RLMT_WARN("skb %8p(%d) already exists at sn %d, index %d, new skb %8p(%d).\n",
                       skb0, skb0->len, sn, index, skb, skb->len);
         if (reo->pn_check || ext->pn_present) {
-            struct aml_rhd_ext *ext0 = AML_RHD_EXT(skb0->data);
+            struct aml_rhd_ext *ext0 = AML_RHD_EXT(skb0);
 
             if (!ext0->pn_present || ext0->pn < ext->pn) {
                 AML_RLMT_WARN("replace original skb %8p(%d) because pn %lld < %lld.\n",
@@ -273,7 +301,7 @@ void aml_reo_enqueue(struct aml_reo_session *reo, struct sk_buff *skb, struct sk
                 skb = skb0;
             }
         }
-        dev_kfree_skb(skb);
+        aml_mpdu_free(skb);
     } else if (sn == reo->ssn) {
         if (aml_reo_dequeue(reo, frames, skb, index) == 0) {
             AML_DBG("skb %8p sn %d index %d just in order\n", skb, sn, index);
@@ -289,8 +317,9 @@ void aml_reo_enqueue(struct aml_reo_session *reo, struct sk_buff *skb, struct sk
         AML_DBG("skb %8p sn %d index %d out of order\n", skb, sn, index);
         if (ieee80211_sn_less(reo->lsn, sn))
             reo->lsn = sn;
+        if (reo->stats.in_buffer == 1)
+            aml_reo_session_add_to_aging_list(reo);
     }
-    aml_reo_entry_aging(reo, frames);
 }
 
 static void aml_reo_reset_ssn(struct aml_reo_session *reo, u16 ssn)
@@ -342,7 +371,7 @@ static void aml_reo_forward_to(struct aml_hw *aml_hw, struct aml_reo_session *re
 
 static inline void aml_reo_forward_all(struct aml_hw *aml_hw, struct aml_reo_session *reo)
 {
-    spin_lock_bh(&reo->lock);
+    spin_lock(&reo->lock);
     aml_reo_forward_to(aml_hw, reo, reo->lsn);
 }
 
@@ -360,7 +389,7 @@ int aml_reo_bar_process(struct aml_hw *aml_hw, u8 sta_id, struct sk_buff *skb)
     struct per_tid {
         __le16 tid_info;
         __le16 start_seq_num;
-    };
+    } __packed;
 
     struct ieee80211_bar *bar = (struct ieee80211_bar *)skb->data;
     int len = skb->len - offsetof(struct ieee80211_bar, start_seq_num);
@@ -416,18 +445,15 @@ malformed:
     return -1;
 }
 
-static void aml_reo_reorder_timer_expired(struct timer_list *t)
+void aml_reo_aging(struct aml_reo_aging *reo_aging, struct sk_buff_head *frames)
 {
-    struct aml_reo_session *reo = from_timer(reo, t, timer);
-    struct sk_buff_head frames;
+    struct aml_reo_session *reo, *next;
 
-    __skb_queue_head_init(&frames);
-
-    spin_lock(&reo->lock);
-    aml_reo_entry_aging(reo, &frames);
-    spin_unlock(&reo->lock);
-
-    aml_reo_forward(reo->hw, &frames);
+    list_for_each_entry_safe(reo, next, &reo_aging->list, aging_entry) {
+        spin_lock(&reo->lock);
+        aml_reo_entry_aging(reo, frames);
+        spin_unlock(&reo->lock);
+    }
 }
 
 static void aml_reo_session_release(struct aml_hw *aml_hw, struct aml_sta *sta, u8 tid)
@@ -444,7 +470,7 @@ static void aml_reo_session_release(struct aml_hw *aml_hw, struct aml_sta *sta, 
 
     sta->reos[tid] = NULL;  /* firstly detach it from station */
 
-    del_timer_sync(&reo->timer);
+    list_del_init(&reo->aging_entry);
     aml_reo_forward_all(aml_hw, reo);
     aml_reo_dump(reo);
 
@@ -466,7 +492,7 @@ struct aml_reo_session *aml_reo_session_get(struct aml_hw *aml_hw, u8 sta_id, u8
     if (!reo)
         return NULL;
 
-    spin_lock_bh(&reo->lock);
+    spin_lock(&reo->lock);
 
     return reo;
 }
@@ -512,7 +538,7 @@ int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16
     struct aml_sta *sta = aml_sta_get(aml_hw, sta_id);
     struct aml_reo_session *reo;
     u16 max_buf_sz;
-    u16 win_size = 1 << 3;
+    u16 win_size = 1;
 
     /* find the nearest cache window size */
     while (win_size < sz)
@@ -532,8 +558,8 @@ int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16
     max_buf_sz = sta->he ? IEEE80211_MAX_AMPDU_BUF : IEEE80211_MAX_AMPDU_BUF_HT;
     if (sz == 0 || WARN_ON(sz > max_buf_sz))
         sz = max_buf_sz;
-    if (WARN_ON(sz < IEEE80211_MIN_AMPDU_BUF))
-        sz = IEEE80211_MIN_AMPDU_BUF;
+    if (WARN_ON(sz < 1))
+        sz = 1;
 
     reo = sta->reos[tid];
     if (reo) {
@@ -542,7 +568,7 @@ int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16
          * then AP will "re-ADDBA" to shift SSN without DELBA prior.
          */
         if (reo->buf_size == sz) {
-            spin_lock_bh(&reo->lock);
+            spin_lock(&reo->lock);
             aml_reo_forward_to(aml_hw, reo, ssn);
             return 0;
         }
@@ -573,7 +599,7 @@ int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16
     reo->pn_check = 0;
 
     aml_reo_session_timeout_set(reo, aml_reo_timeout_per_tid[tid]);
-    timer_setup(&reo->timer, aml_reo_reorder_timer_expired, 0 /* TIMER_DEFERRABLE? */);
+    INIT_LIST_HEAD(&reo->aging_entry);
     reo->last_rx = jiffies;
     reo->last_aging = jiffies;
 

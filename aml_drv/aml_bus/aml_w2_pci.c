@@ -124,7 +124,7 @@ static int aml_pci_suspend(struct pci_dev *pdev, pm_message_t state)
 
     ret = pci_set_power_state(pdev, PCI_D3hot);
     if (ret) {
-        ERROR_DEBUG_OUT("pci_set_power_state error %d\n", ret);
+        AML_ERR("pci_set_power_state error %d\n", ret);
     }
 
     //Delay 100ms to ensure ltssm enters L1 completion, delaying PCIe PHY power-off.
@@ -145,7 +145,7 @@ static int aml_pci_resume(struct pci_dev *pdev)
     pci_set_master(pdev);
     err = pci_set_power_state(pdev, PCI_D0);
     if (err) {
-        ERROR_DEBUG_OUT("pci_set_power_state error %d \n", err);
+        AML_ERR("pci_set_power_state error %d \n", err);
         goto out;
     }
     wake_flag = aml_pci_read_for_bt(AML_ADDR_AON, RG_AON_A25);
@@ -154,7 +154,7 @@ static int aml_pci_resume(struct pci_dev *pdev)
     {
         err = pci_set_power_state(pdev, PCI_D0);
         if (err) {
-            ERROR_DEBUG_OUT("pci_set_power_state error %d \n", err);
+            AML_ERR("pci_set_power_state error %d \n", err);
             goto out;
         }
         wake_flag = aml_pci_read_for_bt(AML_ADDR_AON, RG_AON_A25);

@@ -15,8 +15,6 @@
 #include <linux/timer.h>
 #include <linux/skbuff.h>
 
-#include <fw/dp_rx.h>
-
 struct aml_hw;
 struct aml_sta;
 
@@ -57,7 +55,7 @@ struct aml_reo_session {
     u8 pn_check;
     u64 pn;
 
-    struct timer_list timer;
+    struct list_head aging_entry;
     unsigned long last_rx;      /* in jiffies */
     unsigned long last_aging;
 
@@ -89,6 +87,10 @@ struct aml_reo_session {
     struct aml_reo_entry buf[];
 };
 
+struct aml_reo_aging {
+    struct list_head list;
+};
+
 int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16 ssn);
 int aml_reo_session_delete(struct aml_hw *aml_hw, u8 sta_id, u8 tid);
 
@@ -97,7 +99,7 @@ void aml_reo_sta_deinit(struct aml_hw *aml_hw, struct aml_sta *aml_sta);
 struct aml_reo_session *aml_reo_session_get(struct aml_hw *aml_hw, u8 sta_id, u8 tid);
 static inline void aml_reo_session_put(struct aml_reo_session *reo)
 {
-    spin_unlock_bh(&reo->lock);
+    spin_unlock(&reo->lock);
 }
 
 int aml_reo_session_timeout_set(struct aml_reo_session *reo, u16 tu);
@@ -106,8 +108,10 @@ void aml_reo_sta_addkey(struct aml_sta *sta);
 int aml_reo_bar_process(struct aml_hw *aml_hw, u8 sta_id, struct sk_buff *skb);
 void aml_reo_enqueue(struct aml_reo_session *reo, struct sk_buff *skb, struct sk_buff_head *frames);
 
+void aml_reo_aging(struct aml_reo_aging *reo_aging, struct sk_buff_head *frames);
+
 /* callback API */
 void aml_reo_forward(struct aml_hw *aml_hw, struct sk_buff_head *frames);
-u32 aml_rx_skb_signature(struct sk_buff *skb);
+void aml_reo_session_add_to_aging_list(struct aml_reo_session *reo);
 
 #endif /* AML_REORDER_H_ */
