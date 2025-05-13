@@ -56,6 +56,7 @@ extern unsigned int trace_flag;
  * Return: 0 on success and <0 upon error. If error is returned any allocated
  * memory is NOT freed and aml_ipc_buf_pool_dealloc() must be called.
  */
+#if 0
 static int aml_ipc_buf_pool_alloc(struct aml_hw *aml_hw,
                                    struct aml_ipc_buf_pool *pool,
                                    int nb, size_t buf_size, char *pool_name,
@@ -71,7 +72,7 @@ static int aml_ipc_buf_pool_alloc(struct aml_hw *aml_hw,
     /* allocate buf array */
     pool->buffers = kzalloc(nb * sizeof(struct aml_ipc_buf), GFP_KERNEL);
     if (!pool->buffers) {
-        dev_err(aml_hw->dev, "Allocation of buffer array for %s failed\n",
+        AML_ERR("Allocation of buffer array for %s failed\n",
                 pool_name);
         return -ENOMEM;
     }
@@ -80,7 +81,7 @@ static int aml_ipc_buf_pool_alloc(struct aml_hw *aml_hw,
     pool->pool = dma_pool_create(pool_name, aml_hw->dev, buf_size,
                                  cache_line_size(), 0);
     if (!pool->pool) {
-        dev_err(aml_hw->dev, "Allocation of dma pool %s failed\n",
+        AML_ERR("Allocation of dma pool %s failed\n",
                 pool_name);
         return -ENOMEM;
     }
@@ -90,7 +91,7 @@ static int aml_ipc_buf_pool_alloc(struct aml_hw *aml_hw,
         buf->size = buf_size;
         buf->addr = dma_pool_alloc(pool->pool, GFP_KERNEL, &buf->dma_addr);
         if (!buf->addr) {
-            dev_err(aml_hw->dev, "Allocation of block %d/%d in %s failed\n",
+            AML_ERR("Allocation of block %d/%d in %s failed\n",
                     (i + 1), nb, pool_name);
             return -ENOMEM;
         }
@@ -112,6 +113,7 @@ static int aml_ipc_buf_pool_alloc(struct aml_hw *aml_hw,
 
     return 0;
 }
+#endif
 
 /**
  * aml_ipc_buf_pool_dealloc() - Free all memory allocated for a pool
@@ -337,7 +339,7 @@ static int aml_ipc_rxskb_alloc(struct aml_hw *aml_hw,
     }
 #else
     if (unlikely(!skb)) {
-        dev_err(aml_hw->dev, "Allocation of RX skb failed\n");
+        AML_ERR("Allocation of RX skb failed\n");
         buf->addr = NULL;
         return -ENOMEM;
     }
@@ -346,7 +348,7 @@ static int aml_ipc_rxskb_alloc(struct aml_hw *aml_hw,
     buf->dma_addr = dma_map_single(aml_hw->dev, skb->data, skb_size,
                                        DMA_FROM_DEVICE);
     if (unlikely(dma_mapping_error(aml_hw->dev, buf->dma_addr))) {
-        dev_err(aml_hw->dev, "DMA mapping of RX skb failed\n");
+        AML_ERR("DMA mapping of RX skb failed\n");
         dev_kfree_skb(skb);
         buf->addr = NULL;
         return -EIO;
@@ -443,6 +445,7 @@ void aml_ipc_unsuprxvec_repush(struct aml_hw *aml_hw, struct aml_ipc_buf *buf)
 *
 * @aml_hw: Main driver data
 */
+#if 0
 static int aml_ipc_unsuprxvecs_alloc(struct aml_hw *aml_hw)
 {
    struct aml_ipc_buf *buf;
@@ -453,13 +456,14 @@ static int aml_ipc_unsuprxvecs_alloc(struct aml_hw *aml_hw)
    for (i = 0, buf = aml_hw->unsuprxvecs; i < ARRAY_SIZE(aml_hw->unsuprxvecs); i++, buf++)
    {
        if (aml_ipc_unsuprxvec_alloc(aml_hw, buf)) {
-           dev_err(aml_hw->dev, "Failed to allocate unsuprxvec buf %d\n", i + 1);
+           AML_ERR("Failed to allocate unsuprxvec buf %d\n", i + 1);
            return -ENOMEM;
        }
    }
 
    return 0;
 }
+#endif
 
 /**
  * aml_ipc_unsuprxvecs_dealloc() - Free all unsupported RX vector buffers
@@ -502,7 +506,7 @@ int aml_ipc_rxbuf_alloc(struct aml_hw *aml_hw
         nb++;
     }
     if (nb == AML_RXBUFF_MAX) {
-        dev_err(aml_hw->dev, "No more free space for rxbuff");
+        AML_ERR("No more free space for rxbuff");
         return -ENOMEM;
     }
 
@@ -566,7 +570,7 @@ static int aml_ipc_rxbufs_alloc(struct aml_hw *aml_hw)
                                  ,aml_hw->rxbufs + i
 #endif
                                  )) {
-            dev_err(aml_hw->dev, "Failed to allocate rx buf %d/%d\n",
+            AML_ERR("Failed to allocate rx buf %d/%d\n",
                     i + 1, nb);
             return -ENOMEM;
         }
@@ -643,12 +647,17 @@ struct aml_ipc_buf *aml_ipc_rxbuf_from_hostid(struct aml_hw *aml_hw, u32 hostid)
     int rxbuf_idx = AML_RXBUFF_HOSTID_TO_IDX(hostid);
 
     if (AML_RXBUFF_VALID_IDX(rxbuf_idx)) {
-        struct aml_ipc_buf *buf = &aml_hw->rxbufs[rxbuf_idx];
+        struct aml_ipc_buf *buf = aml_hw->rxbufs + rxbuf_idx;;
+
+        if (IS_ERR_OR_NULL(buf) || IS_ERR_OR_NULL(buf->addr)) {
+            AML_ERR("Invalid Rx buff: hostid=%d\n",hostid);
+            return NULL;
+        }
 
         if (buf->addr && (AML_RXBUFF_HOSTID_GET(buf) == hostid))
             return buf;
 
-        dev_err(aml_hw->dev, "Invalid Rx buff: hostid=%d addr=%p hostid_in_buff=%d\n",
+        AML_ERR("Invalid Rx buff: hostid=%d addr=%p hostid_in_buff=%d\n",
                 hostid, buf->addr, (buf->addr) ? AML_RXBUFF_HOSTID_GET(buf): -1);
 #if 0
         if (buf->addr == NULL)
@@ -661,7 +670,7 @@ struct aml_ipc_buf *aml_ipc_rxbuf_from_hostid(struct aml_hw *aml_hw, u32 hostid)
             aml_ipc_rxbuf_dealloc(aml_hw, buf);
     }
 
-    dev_err(aml_hw->dev, "RX Buff invalid hostid [%d]\n", hostid);
+    AML_ERR("RX Buff invalid hostid [%d]\n", hostid);
     return NULL;
 }
 #endif /* CONFIG_AML_FULLMAC */
@@ -795,7 +804,7 @@ static int aml_elems_allocs(struct aml_hw *aml_hw)
     return 0;
 
 err_alloc:
-    dev_err(aml_hw->dev, "Error while allocating IPC buffers\n");
+    AML_ERR("Error while allocating IPC buffers\n");
     aml_elems_deallocs(aml_hw);
     return -ENOMEM;
 }
@@ -920,7 +929,9 @@ void aml_txbuf_list_init(struct aml_hw *aml_hw)
     struct aml_txbuf *txbuf = NULL;
     int i = 0;
 
+    /* coverity[side_effect_free] - standard kernel interface */
     spin_lock_init(&aml_hw->tx_buf_lock);
+    /* coverity[side_effect_free] - standard kernel interface */
     spin_lock_init(&aml_hw->tx_desc_lock);
 
     INIT_LIST_HEAD(&aml_hw->tx_buf_free_list);
@@ -964,6 +975,7 @@ void aml_scan_results_list_init(struct aml_hw *aml_hw)
     struct scan_results *scan_results;
 
     memset(aml_hw->scan_results, 0, sizeof(struct scan_results) * SCAN_RESULTS_MAX_CNT);
+    /* coverity[side_effect_free] - standard kernel interface */
     spin_lock_init(&aml_hw->scan_lock);
     INIT_LIST_HEAD(&aml_hw->scan_res_list);
     INIT_LIST_HEAD(&aml_hw->scan_res_available_list);
@@ -971,6 +983,7 @@ void aml_scan_results_list_init(struct aml_hw *aml_hw)
     aml_hw->scanres_payload_buf_offset = 0;
     scan_results = aml_hw->scan_results;
     for (i = 0; i < SCAN_RESULTS_MAX_CNT; i++, scan_results++) {
+        /* coverity[missing_lock] - init donot get lock */
         list_add_tail(&scan_results->list, &aml_hw->scan_res_available_list);
     }
 }
@@ -980,6 +993,7 @@ struct scan_results *aml_scan_get_scan_res_node(struct aml_hw *aml_hw)
 {
     struct scan_results *scan_res;
     spin_lock_bh(&aml_hw->scan_lock);
+    /* coverity[overrun-local] --ignore */
     scan_res = list_first_entry_or_null(&aml_hw->scan_res_available_list,
                                          struct scan_results, list);
     if (!scan_res) {
@@ -1164,6 +1178,7 @@ int aml_tx_task(void *data)
 
         if (aml_hw->dynabuf_stop_tx == DYNAMIC_BUF_HOST_TX_STOP) {
             if (aml_hw->send_tx_stop_to_fw) {
+                /* coverity[MISSING_LOCK] --miss aml_hw->tx_buf_lock ignore*/
                 if (aml_hw->g_tx_param.tx_page_free_num == aml_hw->g_tx_param.tx_page_tot_num) {
                     AML_INFO(" stop tx, free_page_num=%d\n" , aml_hw->g_tx_param.tx_page_free_num);
                     aml_hw->send_tx_stop_to_fw = 0;
@@ -1191,7 +1206,6 @@ int aml_tx_task(void *data)
             }
 #endif
         }
-
         if (aml_bus_type == SDIO_MODE) {
             if (aml_shared_mem_layout_get(&aml_hw->rx) == AML_RX_BUF_EXPAND) {
                  if (aml_hw->g_tx_param.tx_page_free_num > SDIO_TX_PAGE_NUM_SMALL) {
@@ -1261,6 +1275,7 @@ int aml_tx_task(void *data)
 #endif
 #endif
 
+#ifdef SDIO_MODE_ON
                 if (aml_bus_type == SDIO_MODE) {
 
                     if (sw_txhdr->desc.api.host.flags & TXU_CNTRL_AMSDU) {
@@ -1295,6 +1310,10 @@ int aml_tx_task(void *data)
 
                         if (frame_tot_len + SDIO_TXHEADER_LEN + SDIO_FRAME_TAIL_LEN >= 4096) {
                             txamsdu = aml_get_free_tx_amsdu_buf(aml_hw);
+                            if (!txamsdu) {
+                                AML_RLMT_ERR("*************aml_get_free_tx_amsdu_buf failed****************\n");
+                                break;
+                            }
                             memset(txamsdu->amsdu_buf, 0, AMSDU_BUF_MAX);
                             memcpy(txamsdu->amsdu_buf, frm, amsdu_len);
                             list_for_each_entry_safe(amsdu_txhdr, tmp, &sw_txhdr->amsdu.hdrs, list) {
@@ -1361,7 +1380,10 @@ int aml_tx_task(void *data)
                         aml_hw->g_tx_param.mpdu_num++;
                         dynabuf_id = (dynabuf_id + 1) % 256;
                     }
-                } else {
+                }
+                else
+#endif
+                {
 #ifdef CONFIG_AML_USB_LARGE_PAGE
                     frm = (unsigned char *)sw_txhdr->skb->data + sizeof(struct aml_txhdr);
                     memcpy(frm, txdesc_host, sizeof(*txdesc_host));
@@ -1424,6 +1446,7 @@ int aml_tx_task(void *data)
                             msdu_len = amsdu_txhdr->msdu_len + 14 + amsdu_txhdr->pad;
                             frm = (unsigned char *)amsdu_txhdr->skb->data + sizeof(*amsdu_txhdr) + sizeof(struct ethhdr);
 
+#ifdef SDIO_MODE_ON
                             if (aml_bus_type == SDIO_MODE) {
                                 page_num = howmanypage(msdu_len, SDIO_PAGE_LEN);
                                 aml_hw->g_tx_param.tot_page_num += page_num;
@@ -1432,7 +1455,9 @@ int aml_tx_task(void *data)
                                 spin_unlock_bh(&aml_hw->tx_buf_lock);
                                 aml_hw->g_tx_param.scat_req->scat_list[aml_hw->g_tx_param.mpdu_num].len = msdu_len;
                                 aml_hw->g_tx_param.scat_req->scat_list[aml_hw->g_tx_param.mpdu_num].page_num = page_num;
-                            } else {
+                            } else
+#endif
+                            {
                                 aml_hw->g_tx_param.scat_req->scat_list[aml_hw->g_tx_param.mpdu_num].len = ALIGN(msdu_len, 4);
                                 aml_hw->g_tx_param.scat_req->scat_list[aml_hw->g_tx_param.mpdu_num].page_num = 1;
                             }
@@ -1480,6 +1505,7 @@ int aml_tx_task(void *data)
 #endif
 #endif
 
+#ifdef SDIO_MODE_ON
             if (aml_bus_type == SDIO_MODE) {
                 aml_hw->plat->hif_sdio_ops->hi_send_frame(aml_hw->g_tx_param.scat_req);
                 for (i = 0; i < dynabuf_id; i++) {
@@ -1488,7 +1514,9 @@ int aml_tx_task(void *data)
                     }
                 }
                 dynabuf_id = 0;
-            } else {
+            } else
+#endif
+            {
                 aml_hw->plat->hif_ops->hi_send_frame(aml_hw->g_tx_param.scat_req);
                 #ifdef CONFIG_AML_USB_LARGE_PAGE
                 for (i = 0; i < dynabuf_id; i++) {
@@ -1501,6 +1529,7 @@ int aml_tx_task(void *data)
             }
 
             aml_set_free_tx_amsdu_buf(aml_hw);
+            /* coverity[MISSING_LOCK] --miss aml_hw->tx_buf_lock ignore*/
             aml_hw->g_tx_param.mpdu_num = 0;
             aml_hw->g_tx_param.tot_page_num = 0;
         }
@@ -1561,7 +1590,7 @@ void aml_sdio_ipc_txdesc_push(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txh
     txdesc_host->ready = 0xFFFFFFFF;
 
     if (unlikely(!txdesc_host->api.host.hostid)) {
-        dev_err(aml_hw->dev, "No more tx_hostid available \n");
+        AML_ERR("No more tx_hostid available \n");
         return;
     }
 
@@ -1582,7 +1611,7 @@ void aml_pci_ipc_txdesc_push(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txhd
     txdesc_host->ready = 0xFFFFFFFF;
 
     if (unlikely(!txdesc_host->api.host.hostid)) {
-        dev_err(aml_hw->dev, "No more tx_hostid available \n");
+        AML_ERR("No more tx_hostid available \n");
         return;
     }
 
@@ -1632,7 +1661,7 @@ struct sk_buff *aml_ipc_get_skb_from_cfm(struct aml_hw *aml_hw,
     if (cfm->hostid) {
         skb = ipc_host_tx_host_id_to_ptr(aml_hw->ipc_env, cfm->hostid);
         if (unlikely(!skb)) {
-            dev_err(aml_hw->dev, "Cannot retrieve skb from cfm=%p/0x%llx, hostid %d in confirmation\n",
+            AML_ERR("Cannot retrieve skb from cfm=%p/0x%llx, hostid %d in confirmation\n",
                     buf->addr, buf->dma_addr, cfm->hostid);
         } else {
             /* Unmap TX descriptor */
@@ -1876,7 +1905,7 @@ static u8 aml_msgind(void *pthis, void *arg)
     }
 
     if (aml_bus_type != PCIE_MODE) {
-        if (msg2->pattern == IPC_MSGE2A_VALID_PATTERN) {
+        if (msg2 && msg2->pattern == IPC_MSGE2A_VALID_PATTERN) {
             if (msg2->id != 0)
                 ret = aml_msg_process(aml_hw, msg2, buf);
         } else {
@@ -2163,7 +2192,7 @@ int aml_traceind(struct aml_hw *aml_hw)
         goto err;
 
     memset(trace_log_file_info.ptr, 0, PREALLOC_TRACE_PTR_EXPEND_SIZE);
-    ptr_flag = trace_log_file_info.ptr;
+    ptr_flag = (uint16_t *)trace_log_file_info.ptr;
 
     if (aml_bus_type == USB_MODE) {
         /* 4: read end addr in dccm*/
@@ -2205,7 +2234,7 @@ int aml_traceind(struct aml_hw *aml_hw)
             goto err;
         }
         if (loop_flag == 1) {
-            ptr_flag = trace_log_file_info.ptr;
+            ptr_flag = (uint16_t *)trace_log_file_info.ptr;
         }
     }
 
@@ -2379,10 +2408,12 @@ void aml_ipc_tx_drain(struct aml_hw *aml_hw)
         ieee80211_free_txskb(aml_hw->hw, skb);
 #else
         if (aml_bus_type == SDIO_MODE) {
+#ifdef SDIO_MODE_ON
             if (sw_txhdr->desc.api.host.flags & TXU_CNTRL_MGMT)
                 skb_pull(skb, AML_SDIO_TX_HEADROOM - AMSDU_LLC_LEN);
             else
                 skb_pull(skb, AML_SDIO_TX_HEADROOM);
+#endif
 
         } else if (aml_bus_type == USB_MODE) {
             skb_pull(skb, AML_USB_TX_HEADROOM);
@@ -2426,7 +2457,7 @@ void aml_error_ind(struct aml_hw *aml_hw)
     } else {
         dump = (struct dbg_debug_dump_tag *)buf->addr;
     }
-    dev_err(aml_hw->dev, "(type 0x%x): dump received\n", dump->dbg_info.error_type);
+    AML_ERR("(type 0x%x): dump received\n", dump->dbg_info.error_type);
 #ifndef LIGHT_WEIGHT_MEM
 #ifdef CONFIG_AML_DEBUGFS
     aml_hw->debugfs.trace_prst = true;

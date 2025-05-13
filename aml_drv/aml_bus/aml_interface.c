@@ -144,7 +144,7 @@ void aml_bus_state_detect_init()
     mod_timer(&bus_state_detect.timer, jiffies + AML_SDIO_STATE_MON_INTERVAL);
 }
 
-void aml_bus_state_detect_deinit()
+void aml_bus_state_detect_deinit(void)
 {
     del_timer_sync(&bus_state_detect.timer);
     bus_state_detect.bus_err = 0;

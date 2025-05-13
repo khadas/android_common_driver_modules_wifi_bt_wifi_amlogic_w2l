@@ -114,7 +114,7 @@ int aml_android_priv_ioctl(struct aml_vif *vif, void __user *data)
     if (cmd.total_len > AML_ANDROID_CMD_MAX_LEN || cmd.total_len < 0)
         return -EFAULT;
 
-    resp = kmalloc(cmd.total_len, GFP_KERNEL);
+    resp = kzalloc(cmd.total_len, GFP_KERNEL);
     if (!resp) {
         ret = -ENOMEM;
         goto exit;

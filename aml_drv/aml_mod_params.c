@@ -690,8 +690,9 @@ static void aml_set_ppe_threshold(struct aml_hw *aml_hw,
                                                };
     u8_l* ppe_thres_info_ptr = (u8_l*) &ppe_thres_info;
     u16_l* ppe_thres_ptr = NULL;
-    u8_l  j, cnt, offset;
-    int i = 0;
+    u8_l  j, cnt;
+    int i = 0, offset;
+    int quotient, remainder;
 
     if (aml_hw->mod_params->use_80)
     {
@@ -713,8 +714,12 @@ static void aml_set_ppe_threshold(struct aml_hw *aml_hw,
     {
         for (j = 0; j < cnt; j++) {
             offset = (i * cnt + j) * PPE_THRES_INFO_BIT_LEN + PPE_THRES_INFO_OFT;
-            ppe_thres_ptr = (u16_l*)&he_cap->ppe_thres[offset / 8];
-            *ppe_thres_ptr |= *ppe_thres_info_ptr << (offset % 8);
+            quotient = offset / 8;
+            remainder = offset % 8;
+            if (quotient < (IEEE80211_HE_PPE_THRES_MAX_LEN - 1)) {
+                ppe_thres_ptr = (u16_l*)&he_cap->ppe_thres[quotient];
+                *ppe_thres_ptr |= *ppe_thres_info_ptr << remainder;
+            }
         }
     }
 }
@@ -1111,7 +1116,7 @@ static void aml_set_rf_params(struct aml_hw *aml_hw, struct wiphy *wiphy)
 #ifndef CONFIG_AML_SDM
     struct ieee80211_supported_band *band_5GHz = wiphy->bands[NL80211_BAND_5GHZ];
     u32 mdm_phy_cfg = __MDM_PHYCFG_FROM_VERS(aml_hw->version_cfm.version_phy_1);
-    struct aml_cfg_phy phy_conf;
+    struct aml_cfg_phy phy_conf = {0};
 
     /*
      * Get configuration file depending on the RF

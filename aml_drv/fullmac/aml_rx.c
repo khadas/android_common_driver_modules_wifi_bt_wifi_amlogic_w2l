@@ -66,96 +66,6 @@ struct aml_vif *aml_rx_get_vif(struct aml_hw *aml_hw, int vif_idx)
     return aml_vif;
 }
 
-static int8_t aml_desc_get_rssi(struct rx_vector_1 *rx_vec_1, int nss)
-{
-    int8_t rssi;
-    int8_t rx_rssi[2] = {0};
-
-    if (rx_vec_1->rssi1 & BIT(7)) {
-        rx_rssi[0] = rx_vec_1->rssi1;
-        rx_rssi[1] = rx_vec_1->rssi_leg;
-    } else {
-        rx_rssi[0] = rx_vec_1->rssi_leg;
-        rx_rssi[1] = rx_vec_1->rssi1 | BIT(7);
-    }
-
-    // Set the RSSI value
-    if (nss == 1)
-    {
-        rssi = rx_vec_1->rssi_leg;
-    }
-    else
-    {
-        rssi = rx_rssi[0];
-    }
-
-    return rssi;
-}
-
-static int aml_rxl_average_rssi(uint8_t rssi, uint8_t *rssi_pool, int8_t rssi_num)
-{
-    uint8_t rssi_n = 0;
-    uint8_t count = 0;
-    int rssi_avg = 0;
-
-    for (count = 0; count < 10; count++)
-    {
-        if (*(rssi_pool + count) == 0)
-        {
-            *(rssi_pool + count) = rssi;
-            rssi_avg = (rssi_avg + *(rssi_pool + count)) / (count + 1);
-            return rssi_avg;
-        }
-        else
-        {
-            rssi_avg += *(rssi_pool + count);
-        }
-    }
-
-    rssi_avg = 0;
-    for (rssi_n = 0; rssi_n < (count - 1); rssi_n++)
-    {
-        *(rssi_pool + rssi_n) = *(rssi_pool + rssi_n + 1);
-        rssi_avg += *(rssi_pool + rssi_n);
-    }
-
-    if (rssi_num < 5)
-    {
-        if ((rssi - *(rssi_pool + count - 1)) > 10 || (*(rssi_pool + count - 1) - rssi) > 10)
-        {
-            rssi_num++;
-        }
-        else
-        {
-            rssi_num = 0;
-            *(rssi_pool + count - 1) = rssi;
-        }
-    }
-    else
-    {
-        rssi_num = 0;
-        *(rssi_pool + count - 1) = rssi;
-    }
-    rssi_avg = (rssi_avg + *(rssi_pool + count - 1)) / count;
-
-    return rssi_avg;
-}
-
-static void aml_rx_sta_rssi_update(struct aml_sta *sta, struct rx_vector_1 *vector)
-{
-    struct aml_rate_info info;
-    uint8_t data_tmp_rssi;
-    uint8_t data_rssi;
-
-    if (rate_idx_of_rx_vector(vector, &info) < 0)
-        return;
-
-    data_rssi = aml_desc_get_rssi(vector, info.nss);
-    data_tmp_rssi  = aml_rxl_average_rssi(data_rssi, sta->stats.data_rssi.data_rssi_value, sta->stats.data_rssi.rssi_num);
-    sta->stats.data_rssi.data_avg_rssi = (sta->stats.data_rssi.data_avg_rssi +
-                        ((((int8_t)data_tmp_rssi) >= 0) ? data_tmp_rssi : (data_tmp_rssi - 256)) * 3) / 4; //dbm
-}
-
 /**
  * aml_rx_defer_skb - Defer processing of a SKB
  *
@@ -306,7 +216,7 @@ static int aml_rx_data_skb(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
             /* broadcast pkt need to be forwared to upper layer and resent
                on wireless interface */
             resend = true;
-        } else if (rxhdr->flags_dst_idx != AML_STA_ID_UNKNOWN){
+        } else if (rxhdr->flags_dst_idx != AML_STA_ID_UNKNOWN) {
             struct aml_sta *sta = aml_sta_get(aml_hw, rxhdr->flags_dst_idx);
 
             /* unicast pkt for STA inside the BSS, no need to forward to upper
@@ -474,7 +384,7 @@ static int aml_wq_scan_cancel(struct aml_hw *aml_hw, void *data)
         error = aml_cancel_scan(aml_hw, vif);
         if (error)
             AML_INFO("cancel scan fail:error = %d\n", error);
-        aml_set_scan_hang(vif, 0, __func__, __LINE__);
+        aml_set_scan_hang(vif, 0, (u8 *)__func__, __LINE__);
     }
     else {
         spin_unlock_bh(&aml_hw->scan_req_lock);
@@ -502,7 +412,7 @@ static void aml_rx_mgmt(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     sp_ret = aml_filter_sp_mgmt_frame(aml_vif, skb->data, SP_STATUS_RX, skb->len, NULL, 0);
 
     if (sp_ret & AML_GAS_INIT_RSP_FRAME) {
-        aml_tx_cfm_wait_rsp(aml_hw, true, __func__, __LINE__);
+        aml_tx_cfm_wait_rsp(aml_hw, true, (u8 *)__func__, __LINE__);
     }
 
     if ((sp_ret & AML_GAS_ACTION_FRAME) || (sp_ret & AML_P2P_ACTION_FRAME)) {
@@ -636,14 +546,15 @@ static u8 aml_rx_rtap_hdrlen(struct rx_vector_1 *rxvect,
                               bool has_vend_rtap)
 {
     u8 rtap_len;
+    u8 ant_num = hweight8(rxvect->antenna_set);
 
     /* Compute radiotap header length */
     rtap_len = sizeof(struct ieee80211_radiotap_header) + 8;
 
     // Check for multiple antennas
-    if (hweight32(rxvect->antenna_set) > 1)
+    if (ant_num > 1)
         // antenna and antenna signal fields
-        rtap_len += 4 * hweight8(rxvect->antenna_set);
+        rtap_len += 4 * ant_num;
 
     // TSFT
     if (!has_vend_rtap) {
@@ -655,7 +566,7 @@ static u8 aml_rx_rtap_hdrlen(struct rx_vector_1 *rxvect,
     rtap_len++;
 
     // Check if single antenna
-    if (hweight32(rxvect->antenna_set) == 1)
+    if (ant_num == 1)
         rtap_len++; //Single antenna
 
     // padding for RX FLAGS
@@ -687,9 +598,9 @@ static u8 aml_rx_rtap_hdrlen(struct rx_vector_1 *rxvect,
     }
 
     // Check for multiple antennas
-    if (hweight32(rxvect->antenna_set) > 1) {
+    if (ant_num > 1) {
         // antenna and antenna signal fields
-        rtap_len += 2 * hweight8(rxvect->antenna_set);
+        rtap_len += 2 * ant_num;
     }
 
     // Check for vendor specific data
@@ -734,6 +645,7 @@ static void aml_rx_add_rtap_hdr(struct aml_hw* aml_hw,
     bool short_gi = false;
     bool stbc = false;
     bool aggregation = false;
+    u8 ant_num = hweight8(rxvect->antenna_set);
 
     rtap = (struct ieee80211_radiotap_header *)skb_push(skb, rtap_len);
     memset((u8*) rtap, 0, rtap_len);
@@ -745,8 +657,11 @@ static void aml_rx_add_rtap_hdr(struct aml_hw* aml_hw,
     /*coverity[singleton] - ignore coverity warnings */
     it_present = &rtap->it_present;
 
+    if (phy_info->phy_band >= NUM_NL80211_BANDS)
+        return;
+
     // Check for multiple antennas
-    if (hweight32(rxvect->antenna_set) > 1) {
+    if (ant_num > 1) {
         int chain;
         unsigned long chains = rxvect->antenna_set;
 
@@ -819,7 +734,7 @@ static void aml_rx_add_rtap_hdr(struct aml_hw* aml_hw,
     } else {
         struct ieee80211_supported_band* band =
                 aml_hw->wiphy->bands[phy_info->phy_band];
-        s16 legrates_idx = legrates_lut[rxvect->leg_rate].idx;
+        s16 legrates_idx = legrates_lut[rxvect->leg_rate & 0xf].idx;
         rtap->it_present |= cpu_to_le32(1 << IEEE80211_RADIOTAP_RATE);
         BUG_ON(legrates_idx == -1);
         rate_idx = legrates_idx;
@@ -842,7 +757,7 @@ static void aml_rx_add_rtap_hdr(struct aml_hw* aml_hw,
         put_unaligned_le16(IEEE80211_CHAN_CCK | IEEE80211_CHAN_2GHZ, pos);
     pos += 2;
 
-    if (hweight32(rxvect->antenna_set) == 1) {
+    if (ant_num == 1) {
         // IEEE80211_RADIOTAP_DBM_ANTSIGNAL
         rtap->it_present |= cpu_to_le32(1 << IEEE80211_RADIOTAP_DBM_ANTSIGNAL);
         *pos++ = rxvect->rssi1;
@@ -952,7 +867,11 @@ static void aml_rx_add_rtap_hdr(struct aml_hw* aml_hw,
     // Check for HE frames
     if (rxvect->format_mod >= FORMATMOD_HE_SU) {
         struct ieee80211_radiotap_he he = {0};
+        #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0)
         #define HE_PREP(f, val) cpu_to_le16(FIELD_PREP(IEEE80211_RADIOTAP_HE_##f, val))
+        #else
+        #define HE_PREP(f, val) le16_encode_bits(val, IEEE80211_RADIOTAP_HE_##f)
+        #endif
         #define D1_KNOWN(f) cpu_to_le16(IEEE80211_RADIOTAP_HE_DATA1_##f##_KNOWN)
         #define D2_KNOWN(f) cpu_to_le16(IEEE80211_RADIOTAP_HE_DATA2_##f##_KNOWN)
 
@@ -1036,7 +955,7 @@ static void aml_rx_add_rtap_hdr(struct aml_hw* aml_hw,
     }
 
     // Rx Chains
-    if (hweight32(rxvect->antenna_set) > 1) {
+    if (ant_num > 1) {
         int chain;
         unsigned long chains = rxvect->antenna_set;
         u8 rssis[4] = {rxvect->rssi1, rxvect->rssi1, rxvect->rssi1, rxvect->rssi1};
@@ -1570,7 +1489,7 @@ int aml_pci_rxdataind(void *pthis, void *hostid)
         // Check if monitor interface exists and is open
         aml_vif = aml_rx_get_vif(aml_hw, aml_hw->monitor_vif);
         if (!aml_vif || (aml_vif->wdev.iftype != NL80211_IFTYPE_MONITOR)) {
-            dev_err(aml_hw->dev, "Received monitor frame but there is no monitor interface open\n");
+            AML_ERR("Received monitor frame but there is no monitor interface open\n");
             goto check_len_update;
         }
 
@@ -1720,7 +1639,7 @@ check_len_update:
         } else {
             aml_vif = aml_rx_get_vif(aml_hw, hw_rxhdr->flags_vif_idx);
             if (!aml_vif) {
-                dev_err(aml_hw->dev, "Frame received but no active vif (%d)",
+                AML_ERR("Frame received but no active vif (%d)",
                         hw_rxhdr->flags_vif_idx);
                 nb_buff = aml_rx_amsdu_free(aml_hw, hw_rxhdr);
                 dev_kfree_skb(skb);
@@ -1782,6 +1701,7 @@ end:
     /*if suspend,repush when resume*/
     if (g_pcie_suspend == 1) {
         struct rxdesc_tag *rxdesc = ipc_desc->addr;
+        /* coverity[LOCK_EVASION] - ignore coverity warning */
         rxdesc->status = 0;
         dma_sync_single_for_device(aml_hw->dev, ipc_desc->dma_addr,
             sizeof(struct rxdesc_tag), DMA_BIDIRECTIONAL);

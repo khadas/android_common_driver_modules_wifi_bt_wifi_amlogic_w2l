@@ -32,6 +32,11 @@ struct aml_proc_hdl {
     ssize_t (*write)(struct file *file, const char __user *buffer, size_t count, loff_t *pos, void *data);
 };
 
+static struct BAND_INFO {
+    unsigned char util_idle;
+    unsigned char util_busy;
+}g_bandInfo;
+
 #define AML_PROC_HDL_SSEQ(_name, _show, _write) \
         { .name = _name, .type = AML_PROC_HDL_TYPE_SSEQ, .u.show = (int (*)(struct seq_file *, void *))_show, .write = _write }
 
@@ -70,8 +75,6 @@ static ssize_t aml_proc_drv_state_read(struct file *file,
                                        char __user *user_buf,
                                        size_t count, loff_t *ppos)
 {
-    struct aml_hw *aml_hw = g_aml_hw;   //file->private_data;
-    int i;
     char buf[20];
     int len = 0;
     int max_len = min_t(size_t, sizeof(buf) - 1, count);
@@ -93,7 +96,6 @@ static ssize_t aml_proc_drv_state_read(struct file *file,
 
     return read;
 }
-AML_PROC_FILE_R_OPS(drv_state);
 
 
 /***********************************************************************
@@ -148,7 +150,6 @@ static ssize_t aml_proc_CurrentTempeature_read(struct file *file,
                                      char __user *user_buf,
                                      size_t count, loff_t *ppos)
 {
-    struct aml_hw *aml_hw = g_aml_hw;
     char buf[200];
     int len = 0;
     unsigned int temp = 0;
@@ -162,7 +163,6 @@ static ssize_t aml_proc_CurrentTempeature_read(struct file *file,
     return read;
 }
 
-AML_PROC_FILE_R_OPS(CurrentTempeature);
 
 static ssize_t aml_proc_driver_read(struct file *file,
                                      char __user *user_buf,
@@ -262,7 +262,7 @@ static ssize_t aml_proc_driver_write(struct file *file,
     char buf[300] = {0};
     bool is_change = false;
 
-    if (count >= 300) {
+    if (count >= 300 || count < 2) {
         AML_INFO("length error\n");
         return -ENOMEM;
     }
@@ -305,7 +305,7 @@ static ssize_t aml_proc_country_read(struct file *file,
     ssize_t read;
 
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "country:%c%c\n", aml_hw->customer_priv.alpha2[0], aml_hw->customer_priv.alpha2[1]);
+                     "country %c%c\n", aml_hw->customer_priv.alpha2[0], aml_hw->customer_priv.alpha2[1]);
 
     read = simple_read_from_buffer(user_buf, count, ppos, buf, len);
 
@@ -340,7 +340,6 @@ static ssize_t aml_proc_dbglevel_read(struct file *file,
                                      size_t count, loff_t *ppos)
 {
     struct aml_hw *aml_hw = g_aml_hw; //file->private_data;
-    struct aml_vif *vif;
     char buf[30];
     int len = 0;
     ssize_t read;
@@ -400,8 +399,6 @@ static ssize_t aml_proc_cfg_read(struct file *file,
                                      size_t count, loff_t *ppos)
 {
     struct aml_hw *aml_hw = g_aml_hw; //file->private_data;
-    struct aml_vif *vif;
-    struct aml_sta_stats *stats; // = &sta->stats;
     char buf[100];
     int len = 0;
     ssize_t read;
@@ -426,7 +423,7 @@ static ssize_t aml_proc_cfg_read(struct file *file,
 
 size_t aml_get_value_from_str(unsigned char *str, size_t len, int base, u8 *out)
 {
-    unsigned char *endptr;
+    unsigned char *endptr = NULL;
     unsigned char *startstr = str;
     unsigned long result;
 
@@ -434,13 +431,12 @@ size_t aml_get_value_from_str(unsigned char *str, size_t len, int base, u8 *out)
         if (isspace(*str)) {
             str++;
             len--;
-            continue;
         }
         else
             break;
     }
     AML_INFO("aml_get_value_from_str:%s\n", str);
-    result = simple_strtoul(str, &endptr, base);
+    result = simple_strtoul(str, (char **)&endptr, base);
 
     *out = result;
 
@@ -454,11 +450,8 @@ static ssize_t aml_proc_cfg_write(struct file *file,
                                     size_t count, loff_t *ppos)
 {
     struct aml_hw *aml_hw = g_aml_hw; //file->private_data;
-    struct aml_vif *vif;
-    struct aml_sta_stats *stats; // = &sta->stats;
     char buf[100] = {0};
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
-    ssize_t read;
     u8 retry = 0xff;
     u8 bfmee = 0xff;
     u8 bw = 0xff;
@@ -590,7 +583,6 @@ static ssize_t aml_proc_disconnect_info_read(struct file *file,
 
     return read;
 }
-AML_PROC_FILE_R_OPS(disconnect_info);
 
 static ssize_t aml_proc_wow_reason_read(struct file *file,
                                      char __user *user_buf,
@@ -609,7 +601,6 @@ static ssize_t aml_proc_wow_reason_read(struct file *file,
 
     return read;
 }
-AML_PROC_FILE_R_OPS(wow_reason);
 
 static ssize_t aml_proc_rvrinfo_read(struct file *file, char __user *user_buf,
                                            size_t count, loff_t *ppos)
@@ -674,7 +665,6 @@ static ssize_t aml_proc_rvrinfo_read(struct file *file, char __user *user_buf,
 
     return read;
 }
-AML_PROC_FILE_R_OPS(rvrinfo);
 
 static ssize_t aml_proc_power_table_read(struct file *file, char __user *user_buf,
                                            size_t count, loff_t *ppos)
@@ -716,7 +706,6 @@ static ssize_t aml_proc_power_table_read(struct file *file, char __user *user_bu
 
     return read;
 }
-AML_PROC_FILE_R_OPS(power_table);
 
 void aml_destroy_proc_dir(struct aml_hw *aml_hw)
 {
@@ -766,6 +755,29 @@ static int aml_drv_proc_open(struct inode *inode, struct file *file)
     }
 }
 
+static int aml_drv_proc_release(struct inode *inode, struct file *file)
+{
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5,16,0)
+    ssize_t index = (ssize_t)PDE_DATA(inode);
+#else
+    ssize_t index = (ssize_t)pde_data(inode);
+#endif
+
+    const struct aml_proc_hdl *hdl = drv_proc_hdls + index;
+
+    if (hdl->type == AML_PROC_HDL_TYPE_SEQ) {
+        return seq_release(inode, file);
+    }
+
+    if ((hdl->type == AML_PROC_HDL_TYPE_SSEQ) ||
+        (hdl->type == AML_PROC_HDL_TYPE_SZSEQ)) {
+        return single_release(inode, file);
+    }
+
+    AML_ERR("hdl->type:%d err\n",hdl->type);
+    return -EROFS;
+}
+
 
 static const struct aml_proc_ops aml_proc_cfg_ops = {
 
@@ -773,7 +785,7 @@ static const struct aml_proc_ops aml_proc_cfg_ops = {
         .proc_open = aml_drv_proc_open,
         .proc_read = aml_proc_cfg_read,
         .proc_lseek = seq_lseek,
-        .proc_release = seq_release,
+        .proc_release = aml_drv_proc_release,
         .proc_write = aml_proc_cfg_write,
 #else
         .owner = THIS_MODULE,
@@ -789,7 +801,7 @@ static const struct aml_proc_ops aml_proc_driver_ops = {
         .proc_open = aml_drv_proc_open,
         .proc_read = aml_proc_driver_read,
         .proc_lseek = seq_lseek,
-        .proc_release = seq_release,
+        .proc_release = aml_drv_proc_release,
         .proc_write = aml_proc_driver_write,
 #else
         .owner = THIS_MODULE,
@@ -805,7 +817,7 @@ static const struct aml_proc_ops aml_proc_dbglevel_ops = {
         .proc_open = aml_drv_proc_open,
         .proc_read = aml_proc_dbglevel_read,
         .proc_lseek = seq_lseek,
-        .proc_release = seq_release,
+        .proc_release = aml_drv_proc_release,
         .proc_write = aml_proc_dbglevel_write,
 #else
         .owner = THIS_MODULE,
@@ -821,7 +833,7 @@ static const struct aml_proc_ops aml_proc_country_ops = {
         .proc_open = aml_drv_proc_open,
         .proc_read = aml_proc_country_read,
         .proc_lseek = seq_lseek,
-        .proc_release = seq_release,
+        .proc_release = aml_drv_proc_release,
         .proc_write = aml_proc_country_write,
 #else
         .owner = THIS_MODULE,
@@ -831,6 +843,78 @@ static const struct aml_proc_ops aml_proc_country_ops = {
 #endif
 };
 
+static const struct aml_proc_ops aml_proc_drv_state_ops = {
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
+        .proc_open = aml_drv_proc_open,
+        .proc_read = aml_proc_drv_state_read,
+        .proc_lseek = seq_lseek,
+        .proc_release = aml_drv_proc_release,
+#else
+        .owner = THIS_MODULE,
+        .open = aml_drv_proc_open,
+        .read = aml_proc_drv_state_read,
+#endif
+};
+static const struct aml_proc_ops aml_proc_CurrentTempeature_ops = {
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
+        .proc_open = aml_drv_proc_open,
+        .proc_read = aml_proc_CurrentTempeature_read,
+        .proc_lseek = seq_lseek,
+        .proc_release = aml_drv_proc_release,
+#else
+        .owner = THIS_MODULE,
+        .open = aml_drv_proc_open,
+        .read = aml_proc_CurrentTempeature_read,
+#endif
+};
+static const struct aml_proc_ops aml_proc_disconnect_info_ops = {
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
+        .proc_open = aml_drv_proc_open,
+        .proc_read = aml_proc_disconnect_info_read,
+        .proc_lseek = seq_lseek,
+        .proc_release = aml_drv_proc_release,
+#else
+        .owner = THIS_MODULE,
+        .open = aml_drv_proc_open,
+        .read = aml_proc_disconnect_info_read,
+#endif
+};
+static const struct aml_proc_ops aml_proc_rvrinfo_ops = {
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
+        .proc_open = aml_drv_proc_open,
+        .proc_read = aml_proc_rvrinfo_read,
+        .proc_lseek = seq_lseek,
+        .proc_release = aml_drv_proc_release,
+#else
+        .owner = THIS_MODULE,
+        .open = aml_drv_proc_open,
+        .read = aml_proc_rvrinfo_read,
+#endif
+};
+static const struct aml_proc_ops aml_proc_wow_reason_ops = {
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
+        .proc_open = aml_drv_proc_open,
+        .proc_read = aml_proc_wow_reason_read,
+        .proc_lseek = seq_lseek,
+        .proc_release = aml_drv_proc_release,
+#else
+        .owner = THIS_MODULE,
+        .open = aml_drv_proc_open,
+        .read = aml_proc_wow_reason_read,
+#endif
+};
+static const struct aml_proc_ops aml_proc_power_table_ops = {
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
+        .proc_open = aml_drv_proc_open,
+        .proc_read = aml_proc_power_table_read,
+        .proc_lseek = seq_lseek,
+        .proc_release = aml_drv_proc_release,
+#else
+        .owner = THIS_MODULE,
+        .open = aml_drv_proc_open,
+        .read = aml_proc_power_table_read,
+#endif
+};
 #define AML_PROC_ADD_FILE(name, parent, mode) do {                          \
         struct proc_dir_entry *__tmp;                                       \
         __tmp = proc_create(#name, mode, parent, &aml_proc_##name##_ops);   \
@@ -841,7 +925,6 @@ static const struct aml_proc_ops aml_proc_country_ops = {
 
 int32_t aml_create_proc_dir(struct aml_hw *aml_hw)
 {
-    struct proc_dir_entry *aml_proc;
     struct proc_dir_entry *proc_dir = aml_hw->customer_priv.proc_dir;
     umode_t mode = S_IRUSR|S_IWUSR|S_IRGRP|S_IWGRP|S_IROTH;
     umode_t read_mode = S_IRUSR | S_IRGRP | S_IROTH;
@@ -909,18 +992,69 @@ static ssize_t aml_sysfs_hal_spec_read(struct device *dev, struct device_attribu
 }
 static SYSFS_RO_FILE_OPS(hal_spec);
 
+bool g_band_query_flag = false;
+static ssize_t aml_sysfs_band_query_flag_read(struct device *d, struct device_attribute *attr,char *buf)
+{
+    return sprintf(buf,"%d\n",g_band_query_flag);
+}
+static SYSFS_RO_FILE_OPS(band_query_flag);
+
+static ssize_t show_band_info(struct device *dev, struct device_attribute *attr,char *buf)
+{
+    char *out = buf;
+
+    if (g_band_query_flag) {
+       out += sprintf(buf, "channel_busy:%d\nchannel_idle:%d\n",g_bandInfo.util_busy,g_bandInfo.util_idle);
+       return (out - buf);
+    } else {
+       out += sprintf(buf, "Show_band_info failed\n");
+       return (out - buf);
+    }
+
+    return 0;
+}
+
+static ssize_t  store_band_info(struct device *dev, struct device_attribute *attr,const char *buf, size_t count)
+{
+#define MAC_EDCA_CCA_BUSY_ADDR   0x60B00220
+    int input_parameter = 0;
+    ssize_t result = 0;
+    struct net_device *ndev = container_of(dev, struct net_device, dev);
+    struct aml_vif *vif = netdev_priv(ndev);
+    struct aml_hw *aml_hw = vif->aml_hw;
+    uint32_t chan_time_busy_ms;
+
+    if (kstrtouint(buf, 0, &input_parameter)) {
+        return result;
+    }
+
+    if (input_parameter == 1) {
+        AML_REG_WRITE(0, aml_hw->plat, 0, MAC_EDCA_CCA_BUSY_ADDR);
+        g_band_query_flag = false;
+        msleep(1000);
+        chan_time_busy_ms = AML_REG_READ(aml_hw->plat, 0, MAC_EDCA_CCA_BUSY_ADDR) / 1000;
+        g_bandInfo.util_busy = chan_time_busy_ms / 10;
+        g_bandInfo.util_idle =  100 - g_bandInfo.util_busy;
+        g_band_query_flag = true;
+    }
+
+    return count;
+}
+
+static DEVICE_ATTR(band_info, S_IWUSR|S_IWGRP|S_IRUGO, show_band_info, store_band_info);
+
+
 static ssize_t aml_sysfs_cur_channel_read(struct device *dev, struct device_attribute *attr, char *buf)
 {
     struct net_device *ndev = container_of(dev, struct net_device, dev);
     struct aml_vif *vif = netdev_priv(ndev);
-    struct aml_hw *aml_hw = vif->aml_hw;
     int len = 0;
 
     if (vif->up && (vif->ch_index != AML_CH_NOT_SET) && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION))
         len += sprintf(&buf[len], "cur_channel:%d\n",
                      ieee80211_frequency_to_channel(vif->sta.ap->center_freq)); // prim20
     else
-        len += sprintf(&buf[len], "dev:%s channel:error\n", vif->ndev->name);
+        len += snprintf(&buf[len], 25, "dev:%s channel:error\n", vif->ndev->name);
 
     return len;
 }
@@ -937,7 +1071,7 @@ static ssize_t aml_sysfs_bandwidth_read(struct device *dev, struct device_attrib
     if (vif->up && (vif->ch_index != AML_CH_NOT_SET) && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION) &&
         ((aml_hw->chanctx_table[vif->ch_index].chan_def.width - NL80211_CHAN_WIDTH_20) < 3))
     {
-        len += sprintf(&buf[len], "bandwidth:%s\n",
+        len += snprintf(&buf[len], 25, "bandwidth:%s\n",
                        bw_info[aml_hw->chanctx_table[vif->ch_index].chan_def.width - NL80211_CHAN_WIDTH_20]);
     }
     else
@@ -951,7 +1085,6 @@ static ssize_t aml_sysfs_rRssi_read(struct device *dev, struct device_attribute 
 {
     struct net_device *ndev = container_of(dev, struct net_device, dev);
     struct aml_vif *vif = netdev_priv(ndev);
-    struct aml_hw *aml_hw = vif->aml_hw;
     struct aml_sta *sta = vif->sta.ap;
     int len = 0;
 
@@ -1004,11 +1137,10 @@ static ssize_t aml_sysfs_ssid_read(struct device *dev, struct device_attribute *
 {
     struct net_device *ndev = container_of(dev, struct net_device, dev);
     struct aml_vif *vif = netdev_priv(ndev);
-    struct aml_hw *aml_hw = vif->aml_hw;
     int len = 0;
 
     if (vif->up && (vif->sta.ap != NULL) && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION))
-        len += sprintf(&buf[len], "SSID:%s\n", vif->sta.assoc_ssid);
+        len += snprintf(&buf[len], MAC_SSID_LEN + 5, "SSID:%s\n", vif->sta.assoc_ssid);
 
     return len;
 }
@@ -1062,14 +1194,9 @@ static ssize_t aml_sysfs_TxRate_read(struct device *dev, struct device_attribute
 {
     struct net_device *ndev = container_of(dev, struct net_device, dev);
     struct aml_vif *vif = netdev_priv(ndev);
-    struct aml_hw *aml_hw = vif->aml_hw;
-    struct me_rc_stats_cfm me_rc_stats_cfm;
     int len = 0;
-    int error = 0;
-    int idx;
     struct aml_sta *sta;
     struct aml_sta_stats *stats = NULL;
-    struct aml_rate_info info;
 
     if (vif->up && (vif->sta.ap != NULL) && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION)) {
         sta = vif->sta.ap;
@@ -1154,7 +1281,6 @@ static ssize_t aml_sysfs_Data_RxRate_read(struct device *dev, struct device_attr
 {
     struct net_device *ndev = container_of(dev, struct net_device, dev);
     struct aml_vif *vif = netdev_priv(ndev);
-    struct aml_hw *aml_hw = vif->aml_hw;
     struct rx_vector_1 *last_rx;
     int len = 0;
     struct aml_rate_info info;
@@ -1197,7 +1323,6 @@ static ssize_t aml_sysfs_i4RSSI0_read(struct device *dev, struct device_attribut
         while (i-- > 0) {
             if (txq->status & AML_TXQ_STOP_CHAN) {
                 msleep(10);
-                continue;
             } else {
                 // make sure cur_channel is vif when get rssi
                 agcpow_ct2 = AML_REG_READ(aml_hw->plat, AML_ADDR_SYSTEM, 0xc0b7d8);
@@ -1230,7 +1355,6 @@ static ssize_t aml_sysfs_i4RSSI1_read(struct device *dev, struct device_attribut
         while (i-- > 0) {
             if (txq->status & AML_TXQ_STOP_CHAN) {
                 msleep(10);
-                continue;
             } else {
                 msleep(10);
                 // make sure cur_channel is vif when get rssi
@@ -1275,57 +1399,23 @@ static SYSFS_RO_FILE_OPS(iSnrR1Phase2);
 
 static ssize_t aml_sysfs_Glitch_Total_read(struct device *dev, struct device_attribute *attr, char *buf)
 {
-    struct net_device *ndev = container_of(dev, struct net_device, dev);
-    struct aml_vif *vif = netdev_priv(ndev);
-    struct aml_hw *aml_hw = vif->aml_hw;
     int len = 0;
 
     len += sprintf(&buf[len], "\n");
 
-    return 0; //len;
+    return len; //len;
 }
 static SYSFS_RO_FILE_OPS(Glitch_Total);
 
 static ssize_t aml_sysfs_Glitch_Diff_read(struct device *dev, struct device_attribute *attr, char *buf)
 {
-    struct net_device *ndev = container_of(dev, struct net_device, dev);
-    struct aml_vif *vif = netdev_priv(ndev);
-    struct aml_hw *aml_hw = vif->aml_hw;
     int len = 0;
 
     len += sprintf(&buf[len], "\n");
 
-    return 0; //len;
+    return len; //len;
 }
 static SYSFS_RO_FILE_OPS(Glitch_Diff);
-
-static ssize_t aml_sysfs_band_info_read(struct device *dev, struct device_attribute *attr, char *buf)
-{
-    struct net_device *ndev = container_of(dev, struct net_device, dev);
-    struct aml_vif *vif = netdev_priv(ndev);
-    int len = 0;
-    char band_info_str[2][4] = {"2G", "5G"};
-
-    if (vif->up && (vif->sta.ap != NULL) &&
-        (AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION)) {
-        if (vif->sta.ap->band >= 2) {
-            len += sprintf(&buf[len], "band:error\n");
-            return len;
-        }
-        len += sprintf(&buf[len], "band:%s\n", band_info_str[vif->sta.ap->band]);
-    }
-
-    return len;
-}
-static SYSFS_RO_FILE_OPS(band_info);
-
-static ssize_t aml_sysfs_band_query_flag_read(struct device *dev, struct device_attribute *attr, char *buf)
-{
-    int len = 0;
-
-    return len;
-}
-static SYSFS_RO_FILE_OPS(band_query_flag);
 
 static ssize_t aml_sysfs_wake_on_pno_read(struct device *dev, struct device_attribute *attr, char *buf)
 {
@@ -1409,7 +1499,6 @@ static ssize_t aml_sysfs_p2p_bandwidth_read(struct device *dev, struct device_at
 {
     struct net_device *ndev = container_of(dev, struct net_device, dev);
     struct aml_vif *vif = netdev_priv(ndev);
-    struct aml_hw *aml_hw = vif->aml_hw;
     struct aml_sta *sta, *tmp;
     int len = 0;
     int count = 0;
@@ -1417,7 +1506,7 @@ static ssize_t aml_sysfs_p2p_bandwidth_read(struct device *dev, struct device_at
 
     if (vif->up && (vif->ch_index != AML_CH_NOT_SET) && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
-            len += sprintf(&buf[len], "p2p%d: %s\n", count,
+            len += snprintf(&buf[len], sizeof(bw_info) + 6, "p2p%d: %s\n", count,
                        bw_info[sta->width - NL80211_CHAN_WIDTH_20]);
         }
 
@@ -1431,7 +1520,6 @@ static ssize_t aml_sysfs_p2p_rRssi_read(struct device *dev, struct device_attrib
 {
     struct net_device *ndev = container_of(dev, struct net_device, dev);
     struct aml_vif *vif = netdev_priv(ndev);
-    struct aml_hw *aml_hw = vif->aml_hw;
     struct aml_sta *sta, *tmp;
     int len = 0;
     int count = 0;
@@ -1493,7 +1581,7 @@ static ssize_t aml_sysfs_p2p_iSnr_read(struct device *dev, struct device_attribu
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             len += sprintf(&buf[len],  "p2p%d:%d\n", count,
-                           AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_SNR) & 0xffff);
+                           AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_SNR) >> 16);
             count++;
         }
     }
@@ -1543,7 +1631,7 @@ static ssize_t aml_sysfs_p2p_iSnrR0Phase2_read(struct device *dev, struct device
     struct aml_hw *aml_hw = vif->aml_hw;
     int len = 0;
 
-    len += sprintf(&buf[len], "p2p_iSnrR0Phase2:%d\n", AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_SNR) & 0xffff);
+    len += sprintf(&buf[len], "p2p_iSnrR0Phase2:%d\n", AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_SNR) >> 16);
 
     return len;
 }
@@ -1556,7 +1644,7 @@ static ssize_t aml_sysfs_p2p_iSnrR1Phase2_read(struct device *dev, struct device
     struct aml_hw *aml_hw = vif->aml_hw;
     int len = 0;
 
-    len += sprintf(&buf[len], "p2p_iSnrR1Phase2:%d\n", AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_SNR) & 0xffff);
+    len += sprintf(&buf[len], "p2p_iSnrR1Phase2:%d\n", AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_SNR) >> 16);
 
     return len;
 }
@@ -1568,7 +1656,6 @@ static ssize_t aml_sysfs_p2p_TxPkt_read(struct device *dev, struct device_attrib
     struct aml_vif *vif = netdev_priv(ndev);
     struct aml_sta *sta, *tmp;
     int len = 0;
-    int txpktnum = 0;
     int count = 0;
 
 
@@ -1590,7 +1677,6 @@ static ssize_t aml_sysfs_p2p_TxFailPkt_read(struct device *dev, struct device_at
     struct aml_vif *vif = netdev_priv(ndev);
     struct aml_sta *sta, *tmp;
     int len = 0;
-    int txfailnum = 0;
     int count = 0;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
@@ -1611,7 +1697,6 @@ static ssize_t aml_sysfs_p2p_RxPkt_read(struct device *dev, struct device_attrib
     struct aml_vif *vif = netdev_priv(ndev);
     struct aml_sta *sta, *tmp;
     int len = 0;
-    int rx_pkts = 0;
     int count = 0;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
@@ -1651,14 +1736,11 @@ static SYSFS_RO_FILE_OPS(p2p_RxFail);
 
 static ssize_t aml_sysfs_p2p_Glitch_read(struct device *dev, struct device_attribute *attr, char *buf)
 {
-    struct net_device *ndev = container_of(dev, struct net_device, dev);
-    struct aml_vif *vif = netdev_priv(ndev);
-    struct aml_hw *aml_hw = vif->aml_hw;
     int len = 0;
 
     len += sprintf(&buf[len], "\n");
 
-    return 0; //len;
+    return len; //len;
 }
 static SYSFS_RO_FILE_OPS(p2p_Glitch);
 
@@ -1691,7 +1773,6 @@ static ssize_t aml_sysfs_p2p_RxRate_read(struct device *dev, struct device_attri
     struct aml_sta *sta, *tmp, *last_rx_sta = NULL;
     int len = 0;
     int count = 0;
-    unsigned long last_act;
     struct aml_rate_info info;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
@@ -1725,12 +1806,9 @@ static ssize_t aml_sysfs_p2p_TxRate_read(struct device *dev, struct device_attri
 {
     struct net_device *ndev = container_of(dev, struct net_device, dev);
     struct aml_vif *vif = netdev_priv(ndev);
-    struct rx_vector_1 *last_rx;
-    struct aml_sta *sta, *tmp, *last_rx_sta = NULL;
+    struct aml_sta *sta, *tmp;
     int len = 0;
     int count = 0;
-    unsigned int fmt, pre, bw, nss, mcs, gi, dcm = 0;
-    unsigned long last_act;
     struct aml_sta_stats *stats = NULL;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
@@ -1938,15 +2016,19 @@ int aml_unregister_netdevice_sysfs(struct net_device *ndev, enum nl80211_iftype 
     if (type == NL80211_IFTYPE_P2P_GO)
         sysfs_remove_group(&ndev->dev.kobj, &aml_p2p_attribute_group);
 */
+    return 0;
 }
 
 int customer_dbgfs_unregister(struct aml_hw *aml_hw)
 {
     aml_destroy_proc_dir(aml_hw);
+    return 0;
 }
 
 int customer_dbgfs_register(struct aml_hw *aml_hw, const char *name)
 {
+    int ret = 0;
+
     if (init_net.proc_net == (struct proc_dir_entry *)NULL) {
         AML_ERR("init proc fail: proc_net == NULL\n");
         return -ENOENT;
@@ -1958,14 +2040,16 @@ int customer_dbgfs_register(struct aml_hw *aml_hw, const char *name)
         return -ENOENT;
     }
 
-    aml_create_proc_dir(aml_hw);
+    ret = aml_create_proc_dir(aml_hw);
+    if (ret)
+        goto err;
     g_aml_hw = aml_hw;
 
     aml_hw->customer_priv.registering = true;
     aml_hw->customer_priv.dfs_on = 0; // invalid;
     aml_hw->customer_priv.retry_cnt = 7; // invalid;
     aml_hw->customer_priv.disconnect_info.disconnect_reason = 65535; // invalid;
-    aml_hw->customer_priv.disconnect_info.wifi_spec_code = 65535; // invalid;
+    aml_hw->customer_priv.disconnect_info.wifi_spec_code = 255; // invalid;
     aml_hw->customer_priv.dbg_level = 2; // default;
     aml_hw->customer_priv.wake_reason = 0xff; // invalid;
     aml_hw->customer_priv.wake_on_pno = 0;

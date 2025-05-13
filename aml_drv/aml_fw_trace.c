@@ -63,7 +63,7 @@ extern struct auc_hif_ops g_auc_hif_ops;
 extern struct aml_hw *g_aml_hw;
 extern unsigned int trace_flag;
 
-int aml_send_log_to_user(char *pbuf, uint16_t len, int msg_type);
+int aml_send_log_to_user(char *pbuf, int len, int msg_type);
 
 /**
  * aml_fw_trace_work() - Work function to check for new traces
@@ -480,7 +480,7 @@ static size_t aml_fw_trace_read_local(struct aml_fw_trace_local_buf *local_buf,
     str = kzalloc(len, GFP_KERNEL);
     if (!str) {
         AML_ERR("kzalloc str fail\n");
-        return -ENOMEM;
+        return res;
     }
 
     ptr = local_buf->read;
@@ -526,7 +526,6 @@ static size_t aml_fw_trace_read_local(struct aml_fw_trace_local_buf *local_buf,
         local_buf->free_space = local_buf->size;
     }
 
-out:
     kfree(str);
     return res;
 }
@@ -608,6 +607,7 @@ size_t aml_fw_trace_read(struct aml_fw_trace *trace,
  */
 void _aml_fw_trace_dump(struct aml_hw *aml_hw, struct aml_fw_trace_buf *trace_buf)
 {
+#define TRACE_BUF_LEN_MAX (28 * 1024)
     uint16_t *ptr = NULL, *ptr_end = NULL, *ptr_limit = NULL, *next_ptr, *ptr_flag;
     char *buf = NULL;
     int buf_size = 1824;
@@ -627,7 +627,12 @@ void _aml_fw_trace_dump(struct aml_hw *aml_hw, struct aml_fw_trace_buf *trace_bu
         ptr_flag = trace_buf->data;
         ptr = trace_buf->data + *trace_buf->start;
     } else {
-        ptr = kmalloc(28 * 1024, GFP_DMA | GFP_ATOMIC);
+        ptr = kzalloc(TRACE_BUF_LEN_MAX, GFP_DMA | GFP_ATOMIC);
+        if (!ptr) {
+            AML_ERR("ptr kzalloc fail\n");
+            vfree(buf);
+            return;
+        }
         ptr_flag = ptr;
         aml_trace_buf_init();
         if (aml_bus_type == USB_MODE) {
@@ -1094,11 +1099,11 @@ int aml_trace_log_to_file(uint16_t *trace, uint16_t *trace_limit)
     unsigned char *str;
     unsigned int offset = 0;
     unsigned int tran_len = 0;
-    size_t str_size;
     int sock_wr_len = 0;
     int ret = 0;
     int save_len = 0;
     unsigned int len = MAX_PARAM_LEN;
+    size_t str_size;
 
     str = kzalloc(len, GFP_KERNEL);
     if (!str) {
@@ -1124,6 +1129,8 @@ int aml_trace_log_to_file(uint16_t *trace, uint16_t *trace_limit)
             AML_INFO("offset exceed malloc buf in trace_to_str");
             break;
         }
+
+        /* coverity[overrun-buffer-arg] - already check (offset + str_size) > PREALLOC_TRACE_STR_EXPEND_SIZE */
         memcpy(trace_log_file_info.log_buf + offset, str, str_size);
         offset += str_size;
     }
@@ -1195,7 +1202,7 @@ static void aml_recv_netlink(struct sk_buff *skb)
         nlh->nlmsg_type, nlh->nlmsg_pid, nlh->nlmsg_len, nlh->nlmsg_flags, nlh->nlmsg_seq);
     AML_INFO("receive data from user process: %s\n", (char *)NLMSG_DATA(nlh));
 
-    nl_log_info = (struct nl_log_info*)NLMSG_DATA(nlh);
+    nl_log_info = (struct log_nl_msg_info*)NLMSG_DATA(nlh);
     AML_INFO("msg type:%d\n", nl_log_info->msg_type);
     switch (nl_log_info->msg_type) {
         case AML_TRACE_FW_LOG_START:
@@ -1226,11 +1233,11 @@ static void aml_recv_netlink(struct sk_buff *skb)
 
 int aml_log_nl_init(void)
 {
-
-    memset(&g_trace_nl_info, 0, sizeof(struct aml_trace_nl_info));
     struct netlink_kernel_cfg cfg = {
         .input = aml_recv_netlink,
     };
+
+    memset(&g_trace_nl_info, 0, sizeof(struct aml_trace_nl_info));
     g_trace_nl_info.fw_log_sock = netlink_kernel_create(&init_net, AML_TRACE_NL_PROTOCOL, &cfg);
     if (!g_trace_nl_info.fw_log_sock) {
         AML_INFO("aml trace netlink init failed");
@@ -1249,7 +1256,7 @@ void aml_log_nl_destroy(void)
 
     return;
 }
-int aml_send_log_to_user(char *pbuf, uint16_t len, int msg_type)
+int aml_send_log_to_user(char *pbuf, int len, int msg_type)
 {
     struct sk_buff *nl_skb;
     struct nlmsghdr *nlh = NULL;   //msg head
@@ -1282,7 +1289,7 @@ int aml_send_log_to_user(char *pbuf, uint16_t len, int msg_type)
     }
     NETLINK_CB(nl_skb).portid = 0;
     NETLINK_CB(nl_skb).dst_group = 0;
-    nl_log_info = (struct nl_log_info*)nlmsg_data(nlh);
+    nl_log_info = (struct log_nl_msg_info*)nlmsg_data(nlh);
     nl_log_info->msg_len = len;
     nl_log_info->msg_type = msg_type;
     nlh->nlmsg_seq = seq_num++;
@@ -1302,10 +1309,6 @@ int aml_send_log_to_user(char *pbuf, uint16_t len, int msg_type)
 
 void aml_send_err_info_to_diag(char *pbuf, int len)
 {
-    struct file *fp = NULL;
-    loff_t file_size = 0;
-    unsigned int file_mode;
-
     if (!trace_log_file_info.log_buf || !trace_log_file_info.ptr || !trace_log_file_info.fail_buf) {
         return;
     }

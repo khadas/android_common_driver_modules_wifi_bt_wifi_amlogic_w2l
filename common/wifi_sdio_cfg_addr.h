@@ -16,8 +16,6 @@
 #define RG_SCFG_FUNC6_BADDR_A (0x8160)
 #define RG_SCFG_FUNC7_BADDR_A (0x8170)
 
-#define RG_SCFG_FUNC1_AUTO_TX  (0x8181)
-
 /* select reset sdio keep sdio slave in selected state*/
 #define RG_SCFG_SELECT_RST (0x9000)
 

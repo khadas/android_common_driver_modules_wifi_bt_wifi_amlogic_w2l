@@ -94,15 +94,15 @@ int rate_idx_of_rx_vector(struct rx_vector_1 *rxvect, struct aml_rate_info *info
 {
     int rate_idx = -1;
     int bw = rxvect->ch_bw;
-    int mcs;
-    int sgi;
-    int nss;
+    int mcs = 0;
+    int sgi = 0;
+    int nss = 0;
 
     switch (rxvect->format_mod) {
     case FORMATMOD_NON_HT:
     case FORMATMOD_NON_HT_DUP_OFDM:
         {
-            int idx = legrates_lut[rxvect->leg_rate].idx;
+            int idx = legrates_lut[rxvect->leg_rate & 0xf].idx;
 
             if (idx < 4)
                 rate_idx = idx * 2 + rxvect->pre_type;
@@ -195,7 +195,7 @@ int print_rate(char *buf, int size, int format, int nss, int mcs, int bw,
         mcs += nss * 8;
         res += scnprintf(&buf[res], size - res, "HT%d/%cGI%11cMCS%-2d   ",
                          20 * (1 << bw), sgi ? 'S' : 'L', ' ', mcs);
-    } else if (format == FORMATMOD_VHT){
+    } else if (format == FORMATMOD_VHT) {
         if (r_idx) {
             *r_idx = N_CCK + N_OFDM + N_HT + nss * 80 + mcs * 8 + bw * 2 + sgi;
             res = scnprintf(buf, size - res, "%4d ", *r_idx);
@@ -203,7 +203,7 @@ int print_rate(char *buf, int size, int format, int nss, int mcs, int bw,
         res += scnprintf(&buf[res], size - res, "VHT%d/%cGI%*cMCS%d/%1d  ",
                          20 * (1 << bw), sgi ? 'S' : 'L', bw > 2 ? 9 : 10, ' ',
                          mcs, nss + 1);
-    } else if (format == FORMATMOD_HE_SU){
+    } else if (format == FORMATMOD_HE_SU) {
         if (r_idx) {
             *r_idx = N_CCK + N_OFDM + N_HT + N_VHT + nss * 144 + mcs * 12 + bw * 3 + sgi;
             res = scnprintf(buf, size - res, "%4d ", *r_idx);
@@ -215,7 +215,7 @@ int print_rate(char *buf, int size, int format, int nss, int mcs, int bw,
         } else {
             AML_M_ERR(RATE, "FORMATMOD_HE_SU sgi:%d\n", sgi);
         }
-    } else if (format == FORMATMOD_HE_MU){
+    } else if (format == FORMATMOD_HE_MU) {
         if (r_idx) {
             *r_idx = N_CCK + N_OFDM + N_HT + N_VHT + N_HE_SU + nss * 216 + mcs * 18 + bw * 3 + sgi;
             res = scnprintf(buf, size - res, "%4d ", *r_idx);
@@ -234,7 +234,7 @@ int print_rate(char *buf, int size, int format, int nss, int mcs, int bw,
             *r_idx = N_CCK + N_OFDM + N_HT + N_VHT + N_HE_SU + N_HE_MU + bw * 9 + mcs * 3 + sgi;
             res = scnprintf(buf, size - res, "%4d ", *r_idx);
         }
-        if ((sgi >= 0) && (sgi < MAX_HE_GI_LEN) && (bw >= 0) && (bw < MAX_RU_SIZE_HE_MU_LEN)) {
+        if ((sgi >= 0) && (sgi < MAX_HE_GI_LEN) && (bw >= 0) && (bw < MAX_RU_SIZE_HE_ER_LEN)) {
             res += scnprintf(&buf[res], size - res, "HEER-%d/GI%s%4s%1cMCS%d/%1d%2c",
                              ru_size_he_er[bw], he_gi[sgi], dcm ? "/DCM" : "",
                              ' ', mcs, nss + 1, ' ');
@@ -307,18 +307,19 @@ char *print_sta_rate_stats(struct aml_hw *aml_hw, struct aml_sta *sta)
     {
         if (rate_stats->table && rate_stats->table[i]) {
             union aml_rate_ctrl_info rate_config;
-            u64 permillage = div_u64(rate_stats->table[i] * 1000, rate_stats->cpt);
-            int p;
-            int ru_size;
-            u32 rem;
+            u64 permillage = div_u64((u64)rate_stats->table[i] * 1000, rate_stats->cpt);
+            int p = 0;
+            int ru_size = 0;
+            u32 rem = 0;
+            u64 quotient = 0;
 
             idx_to_rate_cfg(i, &rate_config, &ru_size);
             len += print_rate_from_cfg(&buf[len], bufsz - len,
                                        rate_config.value, NULL, ru_size);
             p = div_u64((permillage * hist_len), 1000);
+            quotient = div_u64_rem(permillage, 10, &rem);
             len += scnprintf(&buf[len], bufsz - len, ": %9d(%2lld.%1d%%)%.*s\n",
-                             rate_stats->table[i],
-                             div_u64_rem(permillage, 10, &rem), rem, p, hist);
+                             rate_stats->table[i],quotient, rem, p, hist);
         }
     }
 
@@ -375,9 +376,11 @@ char *print_sta_rate_stats(struct aml_hw *aml_hw, struct aml_sta *sta)
         len += scnprintf(&buf[len], bufsz - len, "                         ");
     }
     if (nrx > 1) {
+        /* coverity[assigned_value] -- ignore coverity warnings */
         len += scnprintf(&buf[len], bufsz - len, "       %-4d       %d\n",
                          last_rx->rssi1, last_rx->rssi1);
     } else {
+        /* coverity[assigned_value] -- ignore coverity warnings */
         len += scnprintf(&buf[len], bufsz - len, "      %d\n", last_rx->rssi1);
     }
 
@@ -592,7 +595,12 @@ void aml_rx_statistic(struct aml_hw *aml_hw, struct hw_vect *hwvect)
     struct aml_stats *stats = aml_hw->stats;
     unsigned int mpdu = hwvect->mpdu_cnt;
     unsigned int ampdu = hwvect->ampdu_cnt;
-    unsigned int mpdu_prev = stats->ampdus_rx_map[ampdu];
+    unsigned int mpdu_prev;
+
+    if (ampdu >= AMPDUS_RX_MAP_NUM)
+        return;
+
+    mpdu_prev = stats->ampdus_rx_map[ampdu];
 
     /*
      * update ampdu rx stats
@@ -607,6 +615,9 @@ void aml_rx_statistic(struct aml_hw *aml_hw, struct hw_vect *hwvect)
         else
             mpdu = 0;
     }
+
+    if (mpdu_prev >= IEEE80211_MAX_AMPDU_BUF)
+        return;
 
     if (ampdu != stats->ampdus_rx_last) {
         stats->ampdus_rx[mpdu_prev]++;
@@ -626,6 +637,97 @@ void aml_rx_statistic(struct aml_hw *aml_hw, struct hw_vect *hwvect)
     if (aml_hw->dyn_snr)
         aml_dynamic_snr_rate_stats((struct aml_dyn_snr *)aml_hw->dyn_snr, hwvect);
 }
+
+static int8_t aml_desc_get_rssi(struct rx_vector_1 *rx_vec_1, int nss)
+{
+    int8_t rssi;
+    int8_t rx_rssi[2] = {0};
+
+    if (rx_vec_1->rssi1 & BIT(7)) {
+        rx_rssi[0] = rx_vec_1->rssi1;
+        rx_rssi[1] = rx_vec_1->rssi_leg;
+    } else {
+        rx_rssi[0] = rx_vec_1->rssi_leg;
+        rx_rssi[1] = rx_vec_1->rssi1 | BIT(7);
+    }
+
+    // Set the RSSI value
+    if (nss == 1)
+    {
+        rssi = rx_vec_1->rssi_leg;
+    }
+    else
+    {
+        rssi = rx_rssi[0];
+    }
+
+    return rssi;
+}
+
+static int aml_rxl_average_rssi(uint8_t rssi, uint8_t *rssi_pool, int8_t *rssi_num)
+{
+    uint8_t rssi_n = 0;
+    uint8_t count = 0;
+    int rssi_avg = 0;
+
+    for (count = 0; count < 10; count++)
+    {
+        if (*(rssi_pool + count) == 0)
+        {
+            *(rssi_pool + count) = rssi;
+            rssi_avg = (rssi_avg + *(rssi_pool + count)) / (count + 1);
+            return rssi_avg;
+        }
+        else
+        {
+            rssi_avg += *(rssi_pool + count);
+        }
+    }
+
+    rssi_avg = 0;
+    for (rssi_n = 0; rssi_n < (count - 1); rssi_n++)
+    {
+        *(rssi_pool + rssi_n) = *(rssi_pool + rssi_n + 1);
+        rssi_avg += *(rssi_pool + rssi_n);
+    }
+
+    if (*rssi_num < 5)
+    {
+        if ((rssi - *(rssi_pool + count - 1)) > 10 || (*(rssi_pool + count - 1) - rssi) > 10)
+        {
+            (*rssi_num) ++;
+        }
+        else
+        {
+            *rssi_num = 0;
+            *(rssi_pool + count - 1) = rssi;
+        }
+    }
+    else
+    {
+        *rssi_num = 0;
+        *(rssi_pool + count - 1) = rssi;
+    }
+    rssi_avg = (rssi_avg + *(rssi_pool + count - 1)) / count;
+
+    return rssi_avg;
+}
+
+static void aml_rx_sta_rssi_update(struct aml_sta *sta, struct rx_vector_1 *vector)
+{
+    struct aml_rate_info info;
+    uint8_t data_tmp_rssi;
+    uint8_t data_rssi;
+
+    if (rate_idx_of_rx_vector(vector, &info) < 0)
+        return;
+
+    data_rssi = aml_desc_get_rssi(vector, info.nss);
+    data_tmp_rssi  = aml_rxl_average_rssi(data_rssi, sta->stats.data_rssi.data_rssi_value, &sta->stats.data_rssi.rssi_num);
+    sta->stats.data_rssi.data_avg_rssi = (sta->stats.data_rssi.data_avg_rssi +
+                        ((((int8_t)data_tmp_rssi) >= 0) ? data_tmp_rssi : (data_tmp_rssi - 256)) * 3) / 4; //dbm
+}
+
 
 void aml_rx_sta_stats(struct aml_hw *aml_hw, struct aml_sta *sta, struct hw_vect *hwvect)
 {
@@ -654,6 +756,8 @@ void aml_rx_sta_stats(struct aml_hw *aml_hw, struct aml_sta *sta, struct hw_vect
         rate_stats->rate_cnt++;
     rate_stats->table[rate_idx]++;
     rate_stats->cpt++;
+
+    aml_rx_sta_rssi_update(sta, &hwvect->rx_vect1);
 }
 
 /*
@@ -769,7 +873,7 @@ static void aml_dynamic_snr_rate_stats(struct aml_dyn_snr *dyn_snr, struct hw_ve
     spin_lock(&dyn_snr->lock);
     dyn_snr->stats.bytes += hwvect->len;
     dyn_snr->stats.pkts++;
-    if (rate_idx < dyn_snr->rate_num)
+    if ((rate_idx < dyn_snr->rate_num) && (rate_idx < AML_HW_RATE_HE_SU_NUM))
         dyn_snr->stats.pkts_per_hw_rate[rate_idx]++;
     spin_unlock(&dyn_snr->lock);
 
@@ -791,6 +895,7 @@ static inline void aml_dynamic_snr_probe(struct aml_dyn_snr *dyn_snr, struct aml
     spin_unlock_bh(&dyn_snr->lock);
 
     /* calculate throughput and save it */
+    /* coverity[missing_lock] - ignore coverity warnings*/
     mbps = div_u64((dyn_snr->cache.bytes >> 17) * HZ, (jiffies - dyn_snr->last_time));
     dyn_snr->rx_tp[dyn_snr->trial_cnt] = mbps;
 
@@ -930,6 +1035,7 @@ int aml_dynamic_snr_init(struct aml_hw *aml_hw)
 
     dyn_snr->aml_hw = aml_hw;
     dyn_snr->last_time = jiffies;
+    /* coverity[side_effect_free] --ignore coverity warnings */
     spin_lock_init(&dyn_snr->lock);
     INIT_WORK(&dyn_snr->work, aml_dynamic_snr_work);
     dyn_snr->workqueue = alloc_workqueue("%s.dyn_snr_cfg",

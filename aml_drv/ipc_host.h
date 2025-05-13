@@ -19,6 +19,8 @@
 #include "ipc_shared.h"
 #include "ipc_compat.h"
 
+struct aml_hw;
+
 /*
  * ENUMERATION
  ******************************************************************************

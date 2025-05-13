@@ -27,6 +27,9 @@
 #include "aml_recy.h"
 #include "aml_wq.h"
 #include "aml_msg_tx.h"
+#include "aml_cmds.h"
+#include "aml_strs.h"
+#include "aml_iwpriv_cmds.h"
 
 /*
  * TYPES DEFINITION
@@ -128,12 +131,12 @@ static void ipc_host_radar_handler(struct ipc_host_env_tag *env)
 
     if (aml_bus_type == USB_MODE) {
         aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)pulses,
-            (unsigned char *)(unsigned long)(RADAR_EVENT_DESC_ARRAY + aml_hw->radar_pulse_index * 56),
+            (unsigned char *)(unsigned long)(RADAR_EVENT_DESC_ARRAY + (unsigned long)aml_hw->radar_pulse_index * 56),
             sizeof(struct radar_pulse_array_desc), USB_EP4);
 #ifdef SDIO_MODE_ON
     } else if (aml_bus_type == SDIO_MODE) {
         aml_hw->plat->hif_sdio_ops->hi_random_ram_read((unsigned char *)pulses,
-            (unsigned char *)(unsigned long)(RADAR_EVENT_DESC_ARRAY + aml_hw->radar_pulse_index * 56),
+            (unsigned char *)(unsigned long)(RADAR_EVENT_DESC_ARRAY + (unsigned long)aml_hw->radar_pulse_index * 56),
             sizeof(struct radar_pulse_array_desc));
 #endif
     }
@@ -316,7 +319,7 @@ static void ipc_host_dbg_handler(struct ipc_host_env_tag *env)
     if (aml_bus_type != PCIE_MODE) {
        env->cb.recv_dbg_ind(env->pthis, env->dbgbuf[env->dbgbuf_idx]);
     } else {
-        while(env->cb.recv_dbg_ind(env->pthis,
+        while (env->cb.recv_dbg_ind(env->pthis,
             env->dbgbuf[env->dbgbuf_idx]) == 0);
     }
 }
@@ -391,6 +394,7 @@ bool ipc_host_tx_frames_pending(struct ipc_host_env_tag *env)
 void *ipc_host_tx_flush(struct ipc_host_env_tag *env)
 {
     struct ipc_hostid *tx_hostid;
+    /* coverity[overrun-local] --ignore */
     tx_hostid = list_first_entry_or_null(&env->tx_hostid_pushed,
                                          struct ipc_hostid, list);
 
@@ -414,7 +418,7 @@ static void ipc_host_rxbuf_ext_init(struct ipc_shared_rx_buf *shared_host_rxbuf)
     dst = (unsigned int *)shared_host_rxbuf;
 
     for (i = 0; i < size; i += 4) {
-        aml_pci_writel(0, dst);
+        aml_pci_writel(0, (u8*)dst);
         dst++;
     }
     g_host_rxbuf = (struct ipc_shared_rx_buf *)shared_host_rxbuf;
@@ -432,7 +436,7 @@ static void ipc_host_rxdesc_ext_init(struct ipc_shared_rx_desc *shared_host_rxde
     dst = (unsigned int *)shared_host_rxdesc;
 
     for (i = 0; i < size; i += 4) {
-        aml_pci_writel(0, dst);
+        aml_pci_writel(0, (u8*)dst);
         dst++;
     }
     g_host_rxdesc = (struct ipc_shared_rx_desc *)shared_host_rxdesc;
@@ -463,7 +467,7 @@ void ipc_host_init(struct ipc_host_env_tag *env,
         unsigned int size = (unsigned int)sizeof(struct ipc_shared_env_tag);
         unsigned int *dst = (unsigned int *)shared_env_ptr;
         for (i=0; i < size; i+=4) {
-            aml_pci_writel(0, dst++);
+            aml_pci_writel(0, (u8*)(dst++));
         }
     }
 #endif
@@ -865,6 +869,7 @@ uint32_t ipc_host_tx_host_ptr_to_id(struct ipc_host_env_tag *env, void *host_ptr
 {
     struct ipc_hostid *tx_hostid;
     struct aml_hw *aml_hw = (struct aml_hw *)env->pthis;
+    /* coverity[overrun-local] --ignore */
     tx_hostid = list_first_entry_or_null(&env->tx_hostid_available,
                                          struct ipc_hostid, list);
     if (!tx_hostid)
@@ -873,8 +878,10 @@ uint32_t ipc_host_tx_host_ptr_to_id(struct ipc_host_env_tag *env, void *host_ptr
     list_del(&tx_hostid->list);
 
 #ifdef CONFIG_SDIO_TX_ENH
+#ifdef SDIO_MODE_ON
     if (aml_bus_type == SDIO_MODE)
         aml_hw->txcfm_param.hostid_pushed++;
+#endif
 #ifdef SDIO_TX_ENH_DBG
     cfmlog.hostid_pushed = aml_hw->txcfm_param.hostid_pushed;
 #endif
@@ -1066,7 +1073,7 @@ uint8_t aml_get_dbg_info(struct aml_hw *aml_hw)
         res = scnprintf(fbuf, size,
             "assert info:\n"
             "type(0:assert err 1:assert_rec)     %d\n"
-            "ts                                  %lld\n"
+            "ts                                  %ld\n"
             "func_reg                            %08x\n"
             "trace_file_id                       %d\n"
             "line                                %d\n",
@@ -1138,6 +1145,11 @@ void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
             aml_hw->fw_rst_stop_tx = 1;
             AML_REG_WRITE(0, aml_hw->plat, 0, SDIO_USB_EXTEND_E2A_IRQ_STATUS);
             aml_get_dbg_info(aml_hw);
+            break;
+        case DBG_DUMP_MEM_IRQ:
+            AML_INFO("FW DUMP MEM IRQ!\n");
+            AML_REG_WRITE(0, aml_hw->plat, 0, SDIO_USB_EXTEND_E2A_IRQ_STATUS);
+            aml_dump_mem(aml_hw, 0x60000000, 0x80000);
             break;
 #ifdef SDIO_MODE_ON
         case SDIO_DETECT_IRQ:
@@ -1291,8 +1303,14 @@ int ipc_host_msg_push(struct ipc_host_env_tag *env, void *msg_buf, uint16_t len)
     env->msga2e_hostid = msg_buf;
 
     // Trigger the irq to send the message to EMB
-    if (!aml_recy->recy_test.cmd_timeout_test)
+    if (!aml_recy->recy_test.cmd_timeout_test) {
+        struct aml_cmd * cmd = (struct aml_cmd *)msg_buf;
+
+        if (aml_cmd_print_subid_filter(((struct aml_cmd *)msg_buf)->mm_sub_id))
+            CMD_PRINT(cmd);
+
         ipc_app2emb_trigger_set(env->pthis, IPC_IRQ_A2E_MSG);
+    }
 
     REG_SW_CLEAR_PROFILING(env->pthis, SW_PROF_IPC_MSGPUSH);
 

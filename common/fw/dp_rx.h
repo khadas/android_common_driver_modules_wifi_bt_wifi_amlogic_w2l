@@ -19,14 +19,16 @@
 
 /* only valid for non-PCIe implementation and MSDU/A-MSDU */
 struct aml_rhd_ext {
-    uint16_t sn           :12;
-    uint16_t reserved     :1;
-    uint16_t mf           :1;
-    uint16_t qos          :1;
-    uint16_t pn_present   :1;
+    uint16_t sn         :12;    /* sequence number */
+    uint16_t fn         :4;     /* fragment number */
 
-    uint64_t pn  :60;                /* WAPI uses 64-bit PN, others only use 48-bit */
-    uint64_t fn  :4;
+    uint16_t reserved   :13;
+    uint16_t morefrag   :1;
+    uint16_t qos        :1;
+    uint16_t pn_present :1;
+
+    /* pn[0] is only valid if pn_present. WAPI uses 64-bit PN, others only use 48-bit */
+    uint64_t pn[];              /* packet number */
 } __packed;
 
 #endif /* _COMMON_FW_DP_RX_H_ */

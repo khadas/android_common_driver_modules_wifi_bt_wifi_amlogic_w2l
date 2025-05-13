@@ -106,7 +106,8 @@ static inline int aml_rx_mm_ba_add_ind(struct aml_hw *aml_hw,
     g_agg_parse.ampdu_rx = req->bufsz;
     aml_sdio_usb_host_reo_detected(&aml_hw->rx);
 
-    return aml_reo_session_create(aml_hw, req->sta_idx, req->tid, req->bufsz, req->ssn);
+    return aml_reo_session_create(&aml_hw->rx, aml_sta_get(aml_hw, req->sta_idx),
+                                  req->tid, req->bufsz, req->ssn);
 }
 
 static inline int aml_rx_mm_ba_del_ind(struct aml_hw *aml_hw,
@@ -127,7 +128,7 @@ static inline int aml_rx_mm_ba_del_ind(struct aml_hw *aml_hw,
 
     aml_sdio_usb_host_reo_detected(&aml_hw->rx);
 
-    return aml_reo_session_delete(aml_hw, req->sta_idx, req->tid);
+    return aml_reo_session_delete(&aml_hw->rx, aml_sta_get(aml_hw, req->sta_idx), req->tid);
 }
 
 static int aml_rx_mm_ba_cfm(struct aml_hw *aml_hw, int add, struct ipc_e2a_msg *msg)
@@ -290,10 +291,13 @@ static inline int aml_rx_chan_switch_ind(struct aml_hw *aml_hw,
             }
         }
     } else {
-        struct aml_roc *roc = aml_hw->roc;
-
-        if (!roc)
+        struct aml_roc *roc = NULL;
+        spin_lock_bh(&aml_hw->roc_lock);
+        roc = aml_hw->roc;
+        if (!roc) {
+            spin_unlock_bh(&aml_hw->roc_lock);
             return 0;
+        }
 
         aml_vif = roc->vif;
 
@@ -308,6 +312,7 @@ static inline int aml_rx_chan_switch_ind(struct aml_hw *aml_hw,
 
         // Keep in mind that we have switched on the channel
         roc->on_chan = true;
+        spin_unlock_bh(&aml_hw->roc_lock);
         // Enable traffic on OFF channel queue
         aml_txq_offchan_start(aml_hw);
     }
@@ -477,7 +482,7 @@ static inline int aml_rx_remain_on_channel_exp_ind(struct aml_hw *aml_hw,
     aml_vif= aml_hw->roc->vif;
     aml_vif->p2p_negotiation_state = P2P_NOT_IN_NEG;
 
-    aml_tx_cfm_wait_rsp(aml_hw, false, __func__, __LINE__);
+    aml_tx_cfm_wait_rsp(aml_hw, false, (u8 *)__func__, __LINE__);
     trace_roc_exp(aml_vif->vif_index);
 
     AML_INFO("roc internal=%d, on_chan=%d cookie:0x%llu\n",aml_hw->roc->internal, aml_hw->roc->on_chan, aml_hw->roc);
@@ -488,10 +493,10 @@ static inline int aml_rx_remain_on_channel_exp_ind(struct aml_hw *aml_hw,
                                            aml_hw->roc->chan, GFP_ATOMIC);
     }
 
-    aml_txq_offchan_deinit(aml_vif);
     kfree(aml_hw->roc);
     aml_hw->roc = NULL;
     spin_unlock_bh(&aml_hw->roc_lock);
+    aml_txq_offchan_deinit(aml_vif);
 
 #endif /* CONFIG_AML_SOFTMAC */
     aml_hw->roc_is_canceling = false;
@@ -561,7 +566,7 @@ static inline int aml_rx_channel_survey_ind(struct aml_hw *aml_hw,
 
     //AML_DBG(AML_FN_ENTRY_STR);
 
-    if (idx >  ARRAY_SIZE(aml_hw->survey))
+    if (idx >= ARRAY_SIZE(aml_hw->survey))
         return 0;
 
     aml_survey = &aml_hw->survey[idx];
@@ -949,9 +954,16 @@ static inline int aml_rx_scanu_start_cfm(struct aml_hw *aml_hw,
                                           struct aml_cmd *cmd,
                                           struct ipc_e2a_msg *msg)
 {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
+    struct cfg80211_scan_info info = {
+        .aborted = false,
+    };
+#endif
+
     AML_DBG(AML_FN_ENTRY_STR);
 
     aml_ipc_buf_dealloc(aml_hw, &aml_hw->scan_ie);
+
     spin_lock_bh(&aml_hw->scan_req_lock);
     if (aml_hw->scan_request) {
         // sdio and usb flush list@aml_hw->scan_res_list in scan-end
@@ -960,10 +972,6 @@ static inline int aml_rx_scanu_start_cfm(struct aml_hw *aml_hw,
             aml_sdio_rx_scanu_result_ind(aml_hw);
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
-        struct cfg80211_scan_info info = {
-            .aborted = false,
-        };
-
         cfg80211_scan_done(aml_hw->scan_request, &info);
 #else
         cfg80211_scan_done(aml_hw->scan_request, false);
@@ -973,15 +981,17 @@ static inline int aml_rx_scanu_start_cfm(struct aml_hw *aml_hw,
     aml_hw->scan_request = NULL;
     spin_unlock_bh(&aml_hw->scan_req_lock);
 #ifdef CONFIG_AML_RECOVERY
-    AML_INFO("scan result cnt:%d\n", aml_recy->link_loss.scan_result_cnt);
-    if (aml_recy && aml_recy->link_loss.is_enabled
-        && aml_recy->link_loss.is_happened
-        && !aml_recy->link_loss.scan_result_cnt) {
-        aml_recy->link_loss.is_requested = 1;
-        aml_recy_trigger(aml_hw, RECY_REASON_CODE_FW_LINKLOSS);
+    if (aml_recy != NULL) {
+        AML_INFO("scan result cnt:%d\n", aml_recy->link_loss.scan_result_cnt);
+        if (aml_recy && aml_recy->link_loss.is_enabled
+            && aml_recy->link_loss.is_happened
+            && !aml_recy->link_loss.scan_result_cnt) {
+            aml_recy->link_loss.is_requested = 1;
+            aml_recy_trigger(aml_hw, RECY_REASON_CODE_FW_LINKLOSS);
+        }
+        aml_recy->link_loss.is_happened = 0;
+        aml_recy->link_loss.scan_result_cnt = 0;
     }
-    aml_recy->link_loss.is_happened = 0;
-    aml_recy->link_loss.scan_result_cnt = 0;
 #endif
 
     return 0;
@@ -1084,6 +1094,7 @@ int aml_sdio_rx_scanu_result_ind(struct aml_hw *aml_hw)
         }
 
         tmp.band = ind->band;
+        tmp.center_freq = 0;
         mgmt->u.probe_resp.timestamp = timestamp;
         ie = mgmt->u.probe_resp.variable;
         ielen = ind->length - offsetof(struct ieee80211_mgmt, u.probe_resp.variable);
@@ -1313,7 +1324,7 @@ static inline int aml_rx_sm_connect_ind_ex(struct aml_hw *aml_hw,
     g_csi_link_info.link_state = true;
 
     if (g_csi_nl_info.enable)
-        aml_send_csi_data_to_user(&g_csi_link_info, sizeof(g_csi_link_info), AML_CSI_LINK_CHANGE);
+        aml_send_csi_data_to_user((char *)&g_csi_link_info, sizeof(g_csi_link_info), AML_CSI_LINK_CHANGE);
 
 
     AML_INFO("freq[%d %d %d], bw:%s max_mcs:%d format_mode:%s no_ss:%s short_gi:%d\n",
@@ -1406,14 +1417,14 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
     const struct ieee_types_extcap *extcap;
     unsigned char ipv4_addr[IPV4_ADDR_LEN] = {0};
     struct wireless_dev *wdev = dev->ieee80211_ptr;
+    unsigned long lock_flags;
 
     AML_INFO("vif_idx:%d, status_code:%d, sta_idx:%d,"
             "center_freq:%d, center_freq1:%d, roamed:%d, mac:%pM",
             ind->vif_idx, ind->status_code, ind->ap_idx,
             ind->chan.prim20_freq, ind->chan.center1_freq, ind->roamed,
             (const u8 *)ind->bssid.array);
-    aml_set_scan_hang(aml_vif, 0, __func__, __LINE__);
-    aml_connect_flags_clr(aml_vif, AML_CONNECTING);
+    aml_set_scan_hang(aml_vif, 0, (u8 *)__func__, __LINE__);
 
     /* Retrieve IE addresses and lengths */
     req_ie = (const u8 *)ind->assoc_ie_buf;
@@ -1520,7 +1531,7 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
         aml_check_scc();
 #endif
         if (pt_mode)
-            aml_set_scan_hang(aml_vif, 1, __func__, __LINE__);
+            aml_set_scan_hang(aml_vif, 1, (u8 *)__func__, __LINE__);
     } else {
         aml_external_auth_disable(aml_vif);
     }
@@ -1546,7 +1557,7 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
             /*recovery connect fail,try again */
             if (ind->status_code && aml_recy->reconnect_rest && aml_recy_connect_retry() == 0) {
                 aml_recy->reconnect_rest--;
-                AML_INFO("recy retry connect,rest cnt:%d", aml_recy->reconnect_rest);
+                AML_INFO("recy retry connect, rest cnt:%d", aml_recy->reconnect_rest);
             }
             else
 #endif
@@ -1565,9 +1576,13 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
                 if (bss != NULL) {
                     AML_INFO("ssid:%s, bss_freq:%d", ssid_sprintf(aml_vif->sta.assoc_ssid, aml_vif->sta.assoc_ssid_len),
                             bss->channel->center_freq);
+                    spin_lock_irqsave(&aml_vif->sta.connect_flags_lock, lock_flags);
                     // if vif has ip, flag should not be set. eg: recover and roam
-                    if ((ind->status_code == 0) && !memcmp(aml_vif->ipv4_addr, ipv4_addr, IPV4_ADDR_LEN))
+                    if ((aml_connect_flags_chk(aml_vif, AML_CONNECTING))
+                        && (ind->status_code == 0)
+                        && !memcmp(aml_vif->ipv4_addr, ipv4_addr, IPV4_ADDR_LEN))
                         aml_connect_flags_set(aml_vif, AML_GETTING_IP);
+                    spin_unlock_irqrestore(&aml_vif->sta.connect_flags_lock, lock_flags);
                 } else {
                     AML_INFO("can't find bss in kernel");
                 }
@@ -1599,7 +1614,7 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
     }
     netif_tx_start_all_queues(dev);
     netif_carrier_on(dev);
-
+    aml_connect_flags_clr(aml_vif, AML_CONNECTING);
     return 0;
 }
 
@@ -1613,10 +1628,11 @@ static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
 
     if (aml_vif == NULL)
         return 0;
-
+    aml_connect_flags_clr(aml_vif, AML_DISCONNECTING);
+    aml_connect_flags_clr(aml_vif, AML_GETTING_IP);
     memset(&g_csi_link_info, 0, sizeof(struct csi_link_info_ind));
     if (g_csi_nl_info.enable)
-        aml_send_csi_data_to_user(&g_csi_link_info, sizeof(g_csi_link_info), AML_CSI_LINK_CHANGE);
+        aml_send_csi_data_to_user((char *)&g_csi_link_info, sizeof(g_csi_link_info), AML_CSI_LINK_CHANGE);
 
     AML_INFO("vif_idx:%d, reason_code: %d, reassoc: %d", aml_vif->vif_index, ind->reason_code, ind->reassoc);
     if (!ind->reason_code) {
@@ -1651,6 +1667,7 @@ static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
     /* if vif is not up, aml_close has already been called */
     if (aml_vif->up) {
         if (!ind->reassoc) {
+            aml_connect_flags_set(aml_vif, AML_DISCONNECT);
             cfg80211_disconnected(dev,  (ind->reason_code & ~HOST_REQUEST_DISCONNECT), NULL, 0,
                                   ((ind->reason_code & HOST_REQUEST_DISCONNECT) != 0), GFP_ATOMIC);
 
@@ -1663,6 +1680,7 @@ static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
         netif_tx_stop_all_queues(dev);
         netif_carrier_off(dev);
     }
+    spin_lock_bh(&aml_vif->vif_lock);
     if (aml_vif->sta.ap) {
 #ifdef CONFIG_AML_BFMER
         /* Disable Beamformer if supported */
@@ -1672,23 +1690,20 @@ static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
         aml_sta_deinit(aml_hw, aml_vif->sta.ap);
         aml_txq_tdls_vif_deinit(aml_vif);
         AML_INFO("sta assoc ap info was cleared, sta_idx:%d", aml_vif->sta.ap->sta_idx);
-        spin_lock_bh(&aml_vif->vif_lock);
         aml_vif->sta.ap->valid = false;
         aml_vif->sta.ap = NULL;
-        spin_unlock_bh(&aml_vif->vif_lock);
     }
+    spin_unlock_bh(&aml_vif->vif_lock);
     aml_vif->generation++;
     aml_external_auth_disable(aml_vif);
     aml_chanctx_unlink(aml_vif);
-    aml_set_scan_hang(aml_vif, 0, __func__, __LINE__);
+    aml_set_scan_hang(aml_vif, 0, (u8 *)__func__, __LINE__);
 #ifdef CONFIG_AML_RECOVERY
     if ((aml_recy) && (aml_vif->vif_index == aml_recy->assoc_info.vif_idx)) {
         aml_recy_flags_clr(AML_RECY_ASSOC_INFO_SAVED);
     }
 #endif
 
-    aml_connect_flags_clr(aml_vif, AML_DISCONNECTING);
-    aml_connect_flags_clr(aml_vif, AML_GETTING_IP);
     return 0;
 }
 
@@ -2198,25 +2213,29 @@ static inline int aml_scanu_cancel_cfm(struct aml_hw *aml_hw,
     struct scanu_cancel_cfm *cfm = (struct scanu_cancel_cfm *)msg->param;
     struct aml_vif *aml_vif = aml_hw->vif_table[cfm->vif_idx];
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
+            struct cfg80211_scan_info info = {
+                .aborted = true,
+            };
+#endif
+
     AML_INFO(" status:%x, vif_id=%x\n", cfm->status, cfm->vif_idx);
     aml_ipc_buf_dealloc(aml_hw, &aml_hw->scan_ie);
+
     spin_lock_bh(&aml_hw->scan_req_lock);
     if (aml_hw->scan_request) {
         if (aml_bus_type != PCIE_MODE)
             aml_sdio_rx_scanu_result_ind(aml_hw);
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
-        struct cfg80211_scan_info info = {
-            .aborted = true,
-        };
-
-        cfg80211_scan_done(aml_hw->scan_request, &info);
+    cfg80211_scan_done(aml_hw->scan_request, &info);
 #else
-        cfg80211_scan_done(aml_hw->scan_request, true);
+    cfg80211_scan_done(aml_hw->scan_request, true);
 #endif
     }
     aml_hw->scan_request = NULL;
     spin_unlock_bh(&aml_hw->scan_req_lock);
+
     if (aml_vif != NULL) {
         aml_vif->sta.cancel_scan_cfm = 1;
     }
@@ -2283,10 +2302,6 @@ static int aml_dhcp_offload_ind(struct aml_hw *aml_hw,
     }
 
     list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
-        if (aml_vif == NULL) {
-            continue;
-        }
-
         if (!aml_vif->up || aml_vif->ndev == NULL) {
             continue;
         }
@@ -2294,10 +2309,6 @@ static int aml_dhcp_offload_ind(struct aml_hw *aml_hw,
         if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) {
             break;
         }
-    }
-
-    if (aml_vif->ndev == NULL) {
-        return -1;
     }
 
     local_ip = *(__be32 *)(&fw_event->local_ip);
@@ -2318,7 +2329,7 @@ static int aml_dhcp_offload_ind(struct aml_hw *aml_hw,
 }
 
 #ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-static inline int aml_sdio_usb_rx_reord_flush_ind(struct aml_hw *aml_hw, struct aml_cmd *cmd, struct ipc_e2a_msg *msg)
+static inline int aml_sdio_usb_rx_reorder_flush_ind(struct aml_hw *aml_hw, struct aml_cmd *cmd, struct ipc_e2a_msg *msg)
 {
     return aml_sdio_usb_fw_reo_inst_save(&aml_hw->rx, (struct fw_reo_inst *)msg->param);
 }
@@ -2502,7 +2513,7 @@ static msg_cb_fct priv_hdlrs[MSG_I(PRIV_SUB_E2A_MAX)] = {
     [MSG_I(PRIV_SET_SUSPEND_IND)]   = aml_suspend_ind,
     [MSG_I(PRIV_APM_DIS_STA_IND)]   = aml_apm_handle_disconnect_sta,
 #ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-    [MSG_I(PRIV_SDIO_USB_REORD_INFO_IND)] = aml_sdio_usb_rx_reord_flush_ind,
+    [MSG_I(PRIV_SDIO_USB_REORDER_INFO_IND)] = aml_sdio_usb_rx_reorder_flush_ind,
 #endif
     [MSG_I(PRIV_FT_AUTH_RSP_TIMEOUT_IND)] = aml_rx_sm_ft_auth_rsp_timeout_ind,
     [MSG_I(PRIV_COEX_STOP_RESTORE_TXQ_IND)] = aml_rx_coexist_stop_restore_txq_ind,

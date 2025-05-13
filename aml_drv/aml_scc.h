@@ -11,6 +11,14 @@ enum
     BEACON_UPDATE_WAIT_DOWNLOAD
 };
 
+#ifdef CONFIG_ROKU
+enum
+{
+    CSA_FINISHED = 0,
+    CSA_STARTED
+};
+#endif
+
 #define AML_SCC_BEACON_SET_STATUS(x)        (beacon_need_update = x)
 #define AML_SCC_BEACON_WAIT_PROBE()         (beacon_need_update == BEACON_UPDATE_WAIT_PROBE)
 #define AML_SCC_BEACON_WAIT_DOWNLOAD()      (beacon_need_update == BEACON_UPDATE_WAIT_DOWNLOAD)

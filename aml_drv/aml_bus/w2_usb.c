@@ -133,9 +133,11 @@ int auc_bulk_msg(struct usb_device *usb_dev, unsigned int pipe,
 #ifdef CONFIG_AML_RECOVERY
     if (ret && !bus_state_detect.bus_err) {
         if ((bus_state_detect.is_drv_load_finished) && (!bus_state_detect.is_recy_ongoing)) {
-            //aml_usb_set_bus_err(1);
+            aml_usb_set_bus_err(1);
             AML_ERR("bus error(%d), will do reovery later\n", ret);
         }
+    } else {
+        aml_usb_set_bus_err(0);
     }
 #endif
 
@@ -992,7 +994,7 @@ int w2_usb_send_packet(struct amlw_hif_scatter_req * scat_req)
 {
     struct usb_device *udev = g_udev;
     struct scatterlist *sg;
-    struct usb_sg_request sgr;
+    struct usb_sg_request sgr = {0};
     int sg_count, sgitem_count;
     unsigned int max_req_size;
     int ttl_len, pkt_offset, page_num;
@@ -1021,9 +1023,11 @@ int w2_usb_send_packet(struct amlw_hif_scatter_req * scat_req)
         {
             int packet_len = 0;
             unsigned char *pdata = NULL;
+            /* coverity[MISSING_LOCK] --miss aml_hw.tx_desc_lock*/
             packet_len = scat_req->scat_list[sgitem_count].len;
-
+            /* coverity[MISSING_LOCK] --miss aml_hw.tx_desc_lock*/
             pdata = scat_req->scat_list[sgitem_count].packet;
+            /* coverity[value_overwrite] --Overwriting previous write to "page_num"*/
             page_num = scat_req->scat_list[sgitem_count].page_num;
 
             if (sg_count > (MAXSG_SIZE - page_num))
@@ -1068,7 +1072,7 @@ int w2_usb_send_frame(struct amlw_hif_scatter_req * pframe)
 {
     int ret;
     int i;
-    unsigned int actual_length;
+    unsigned int actual_length = 0;
     struct usb_device *udev = g_udev;
 
 
@@ -1086,6 +1090,7 @@ int w2_usb_send_frame(struct amlw_hif_scatter_req * pframe)
 
     for (i = 0; i < pframe->scat_count; i++)
     {
+        /* coverity[MISSING_LOCK] --miss aml_hw.tx_desc_lock*/
         pframe->page.buffer_size[i] = pframe->scat_list[i].len;
     }
     aml_usb_build_tx_packet_info(g_cmd_buf, CMD_WRITE_PACKET, &(pframe->page));
@@ -1116,7 +1121,7 @@ int w2_usb_read_tx_cfm(unsigned char *pdata, unsigned int len, unsigned int *act
 
     /* data stage */
     //ret = auc_bulk_msg(udev, usb_rcvbulkpipe(udev, USB_EP5), (void *)pdata, len, actual_length, 100);
-    ret = usb_bulk_msg(udev, usb_rcvbulkpipe(udev, USB_EP5), (void *)pdata, len, &actual_length, 100);
+    ret = usb_bulk_msg(udev, usb_rcvbulkpipe(udev, USB_EP5), (void *)pdata, len, actual_length, 100);
     if (ret) {
         AML_ERR("Failed to usb_bulk_msg, ret %d, len: %d, addr:%08x\n", ret, len, pdata);
         return -1;
@@ -1268,11 +1273,8 @@ int wifi_dccm_download(unsigned char* addr, unsigned int len, unsigned int start
 
 int aml_usb_download_suspend_or_rf_fw(unsigned char fw_type)
 {
-    int i = 0;
     unsigned int len = WIFI_SUSPEND_CODE_LEN;
     unsigned char *kmalloc_buf = NULL;
-    unsigned int base_addr = WIFI_SUSPEND_CODE_ADDR;
-    struct usb_device *udev = g_udev;
     struct auc_hif_ops *hif_ops = &g_auc_hif_ops;
 
     kmalloc_buf = (unsigned char *)aml_mem_prealloc(PREALLOC_BUF_FW_DL, len);
@@ -1286,7 +1288,7 @@ int aml_usb_download_suspend_or_rf_fw(unsigned char fw_type)
 
     //test kmalloc buf content
     AML_INFO("start fw:%d download, kmalloc buf:%08x, data:%08x\n", fw_type, kmalloc_buf, *(unsigned int *)&kmalloc_buf[0]);
-    hif_ops->hi_write_sram((unsigned char *)kmalloc_buf, (unsigned char *)base_addr, len, USB_EP4);
+    hif_ops->hi_write_sram((unsigned char *)kmalloc_buf, (unsigned char *)WIFI_SUSPEND_CODE_ADDR, len, USB_EP4);
 
 #if 0
     memset(buf_iccm_rd, 0, ICCM_BUFFER_RD_LEN);
@@ -1312,11 +1314,8 @@ int aml_usb_download_suspend_or_rf_fw(unsigned char fw_type)
 
 unsigned char aml_usb_download_host_cmd_fw(unsigned char cmd_index)
 {
-    int i = 0;
     unsigned int len = HOST_CMD_SIZE;
     unsigned char *kmalloc_buf = NULL;
-    unsigned int base_addr = HOST_CMD_CODE_ADDR;
-    struct usb_device *udev = g_udev;
     struct auc_hif_ops *hif_ops = &g_auc_hif_ops;
 
     kmalloc_buf = ((unsigned char *)aml_mem_prealloc(PREALLOC_BUF_FW_DL, len) + (2 * WIFI_SUSPEND_CODE_LEN));
@@ -1334,7 +1333,7 @@ unsigned char aml_usb_download_host_cmd_fw(unsigned char cmd_index)
     //test kmalloc buf content
     AML_INFO("start host cmd download, kmalloc buf:%08x, data:%08x, cmd_index:%d\n",
         kmalloc_buf, *(unsigned int *)&kmalloc_buf[0], cmd_index);
-    hif_ops->hi_write_sram((unsigned char *)kmalloc_buf, (unsigned char *)base_addr, len, USB_EP4);
+    hif_ops->hi_write_sram((unsigned char *)kmalloc_buf, (unsigned char *)HOST_CMD_CODE_ADDR, len, USB_EP4);
 
 #if 0
     memset(buf_iccm_rd, 0, ICCM_BUFFER_RD_LEN);
@@ -1432,7 +1431,7 @@ int wifi_fw_download(char * firmware_filename)
 
     src = (unsigned char *)fw->data + ((ICCM_ALL_LEN + DCCM_ALL_LEN) / 4) * BYTE_IN_LINE;
     kmalloc_buf += len;
-    len += (HOST_CMD_SIZE_LONG + (HOST_CMD_COUNT - 1) * HOST_CMD_SIZE);
+    len += (HOST_CMD_SIZE_LONG + (HOST_CMD_COUNT - 1) * HOST_CMD_SIZE) + 4;
 
     for (i = 0; i < len /4; i++) {
         tmp_buf[8] = 0;

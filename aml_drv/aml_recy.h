@@ -92,7 +92,7 @@ struct aml_recy {
     u8 reconnect_rest;
     u8 ps_state;
     u8 reason;
-    u8 trigger;
+    u8 recy_en;
     u8 host_recy;
     struct aml_recy_test recy_test;
     struct aml_recy_link_loss link_loss;

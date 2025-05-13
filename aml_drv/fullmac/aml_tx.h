@@ -63,6 +63,8 @@
 #define ACTION_GAS_COMEBACK_REQ    12
 #define ACTION_GAS_COMEBACK_RSP    13
 
+#define ACTION_DPP_CONNECT_STATUS_RESULT    12
+
 #define ACTION_TYPE             0x0d
 #define AUTH_TYPE               0x0b
 #define PROBE_RSP_TYPE          0X05
@@ -223,6 +225,7 @@ enum {
     AML_GAS_INIT_RSP_FRAME = BIT(6),
     AML_REPORT_NO_ACKED = BIT(7),
     AML_MUST_TX_SUC = BIT(8),
+    AML_DPP_CONNECT_STATUS_RESULT_FRAME = BIT(9),
 };
 
 /**

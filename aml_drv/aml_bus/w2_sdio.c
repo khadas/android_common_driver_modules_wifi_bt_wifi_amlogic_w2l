@@ -21,6 +21,7 @@ uint8_t *g_mmc_misc;
 struct aml_hwif_sdio g_hwif_rx_sdio;
 struct aml_hif_sdio_ops g_hif_sdio_ops;
 extern struct aml_bus_state_detect bus_state_detect;
+extern struct aml_sdio_baddr adio_baddr;
 
 extern unsigned char g_wifi_in_insmod;
 extern unsigned char *g_func_kmalloc_buf;
@@ -126,7 +127,7 @@ int aml_sdio_self_define_domain_func0_write8(int addr, unsigned char data)
 //cmd52
 unsigned char aml_sdio_self_define_domain_func0_read8(int addr)
 {
-    unsigned char sramdata;
+    unsigned char sramdata = 0;
     bool sdio_bus_block = false;
     unsigned char func_num = 0;
 
@@ -160,7 +161,7 @@ int aml_sdio_self_define_domain_write8(int addr, unsigned char data)
 //cmd52
 unsigned char aml_sdio_self_define_domain_read8(int addr)
 {
-    unsigned char sramdata;
+    unsigned char sramdata = 0;
     bool sdio_bus_block = false;
     unsigned char func_num = 1;
 
@@ -222,7 +223,6 @@ int aml_sdio_bottom_read(unsigned char func_num, int addr, void *buf, size_t len
     unsigned char *kmalloc_buf = NULL;
     int result;
     int align_len = 0;
-    unsigned char scat_use = func_num & (1 << 8);
     bool sdio_bus_block = false;
 
     sdio_bus_block = aml_sdio_block_bus_opt(func_num,addr);
@@ -248,12 +248,7 @@ int aml_sdio_bottom_read(unsigned char func_num, int addr, void *buf, size_t len
         if (incr_addr == SDIO_OPMODE_INCREMENT) {
             struct sdio_func * func = aml_priv_to_func(func_num);
             align_len = sdio_align_size(func, len);
-
-            if ((func_num == SDIO_FUNC6) && !scat_use) {
-                kmalloc_buf = (unsigned char *)g_func_kmalloc_buf;
-            } else {
-                kmalloc_buf = (unsigned char *)g_func_kmalloc_buf;
-            }
+            kmalloc_buf = (unsigned char *)g_func_kmalloc_buf;
         }
         else
             kmalloc_buf = (unsigned char *)g_func_kmalloc_buf;
@@ -290,6 +285,19 @@ int aml_sdio_bottom_read(unsigned char func_num, int addr, void *buf, size_t len
 //func 1, cmd52, self define domain
 int aml_sdio_self_define_domain_write32(unsigned long sram_addr, unsigned long sramdata)
 {
+    if (sram_addr == RG_SCFG_FUNC2_BADDR_A)
+        adio_baddr.func2_baddr = sramdata;
+    else if (sram_addr == RG_SCFG_FUNC3_BADDR_A)
+        adio_baddr.func3_baddr = sramdata;
+    else if (sram_addr == RG_SCFG_FUNC4_BADDR_A)
+        adio_baddr.func4_baddr = sramdata;
+    else if (sram_addr == RG_SCFG_FUNC5_BADDR_A)
+        adio_baddr.func5_baddr = sramdata;
+    else if (sram_addr == RG_SCFG_FUNC6_BADDR_A)
+        adio_baddr.func6_baddr = sramdata;
+    else if (sram_addr == RG_SCFG_FUNC7_BADDR_A)
+        adio_baddr.func7_baddr = sramdata;
+
     return aml_sdio_bottom_write(SDIO_FUNC1, sram_addr&SDIO_ADDR_MASK,
         (unsigned char *)&sramdata,  sizeof(unsigned long), SDIO_OPMODE_INCREMENT);
 }
@@ -593,8 +601,6 @@ void aml_sdio_write_word(unsigned int addr, unsigned int data)
 
 void aml_sdio_scat_complete (struct amlw_hif_scatter_req * scat_req)
 {
-    struct aml_hwif_sdio *hif_sdio = &g_hwif_sdio;
-
     BUG_ON(!scat_req);
 
     if (!scat_req) {
@@ -624,8 +630,8 @@ int aml_sdio_scat_req_rw(struct amlw_hif_scatter_req *scat_req)
     int ttl_len, pkt_offset, ttl_page_num;
 
     struct mmc_request mmc_req;
-    struct mmc_command mmc_cmd;
-    struct mmc_data mmc_dat;
+    struct mmc_command mmc_cmd = {0};
+    struct mmc_data mmc_dat = {0};
     //unsigned int reg_data = 0;
 
     int result = SDIOH_API_RC_FAIL;
@@ -666,7 +672,9 @@ int aml_sdio_scat_req_rw(struct amlw_hif_scatter_req *scat_req)
             if (sg_count >= MAXSG_SIZE)
                 break;
 
+            /* coverity[MISSING_LOCK] --miss aml_hw.tx_desc_lock*/
             packet_len = scat_req->scat_list[sgitem_count].len;
+            /* coverity[MISSING_LOCK] --miss aml_hw.tx_desc_lock*/
             pdata = scat_req->scat_list[sgitem_count].packet;
 
             // sg len must be aligned with block size
@@ -708,6 +716,7 @@ int aml_sdio_scat_req_rw(struct amlw_hif_scatter_req *scat_req)
         mmc_dat.blocks = blk_num;
 
         mmc_cmd.opcode = SD_IO_RW_EXTENDED;
+        /* coverity[overflow_const]*/
         mmc_cmd.arg = (scat_req->req & HIF_WRITE) ? 1 << 31 : 0;
         mmc_cmd.arg |= (func_num & 0x7) << 28;
         /* block basic */
@@ -790,7 +799,9 @@ int aml_sdio_scat_req_rx_read(struct amlw_hif_scatter_req *scat_req)
             break;
         }
 
+        /* coverity[MISSING_LOCK] --miss aml_hw.tx_desc_lock*/
         pdata = scat_req->scat_list[sg_count].packet;
+        /* coverity[MISSING_LOCK] --miss aml_hw.tx_desc_lock*/
         packet_len = scat_req->scat_list[sg_count].len;
         packet_addr = scat_req->scat_list[sg_count].page_num;
 
@@ -925,6 +936,7 @@ int aml_sdio_scat_rw(struct scatterlist *sg_list, unsigned int sg_num, unsigned 
     mmc_dat.flags  = write ? MMC_DATA_WRITE : MMC_DATA_READ;
 
     mmc_cmd.opcode = SD_IO_RW_EXTENDED;
+    /* coverity[overflow_const]*/
     mmc_cmd.arg    = write ? 1 << 31 : 0;
     mmc_cmd.arg   |= (func_num & 0x7) << 28;
     mmc_cmd.arg   |= 1 << 27;	/* block basic */
@@ -1122,7 +1134,6 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
 {
     unsigned int offset_base = 0;
     size_t databyte = 0;
-    unsigned int regdata =0;
     int i = 0, err = 0;
     unsigned int offset = 0;
     //unsigned int rom_len = 0;
@@ -1133,8 +1144,6 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
     unsigned char *kmalloc_buf = NULL;
     const struct firmware *fw = NULL;
     struct aml_hif_sdio_ops *hif_ops = &g_hif_sdio_ops;
-    unsigned int to_sdio = ~(0);
-    RG_PMU_A22_FIELD_T pmu_a22;
     struct sdio_func *func = aml_priv_to_func(SDIO_FUNC7);
 
     AML_FN_ENTRY();
@@ -1277,7 +1286,7 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
 
     src = (unsigned char *)fw->data + ((ICCM_ALL_LEN + DCCM_ALL_LEN) / 4) * BYTE_IN_LINE;
     kmalloc_buf += len;
-    len += (HOST_CMD_SIZE_LONG + (HOST_CMD_COUNT - 1) * HOST_CMD_SIZE);
+    len += (HOST_CMD_SIZE_LONG + (HOST_CMD_COUNT - 1) * HOST_CMD_SIZE) + 4;
 
     for (i = 0; i < len /4; i++) {
         tmp_buf[8] = 0;
@@ -1299,7 +1308,6 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
 
 unsigned char aml_sdio_download_suspend_or_rf_fw(unsigned char fw_type)
 {
-    int i = 0;
     unsigned int len = WIFI_SUSPEND_CODE_LEN;
     unsigned char *kmalloc_buf = NULL;
     unsigned int base_addr = WIFI_SUSPEND_CODE_ADDR;
@@ -1342,7 +1350,6 @@ unsigned char aml_sdio_download_suspend_or_rf_fw(unsigned char fw_type)
 
 unsigned char aml_sdio_download_host_cmd_fw(unsigned char cmd_index)
 {
-    int i = 0;
     unsigned int len = HOST_CMD_SIZE;
     unsigned char *kmalloc_buf = NULL;
     unsigned int base_addr = HOST_CMD_CODE_ADDR;

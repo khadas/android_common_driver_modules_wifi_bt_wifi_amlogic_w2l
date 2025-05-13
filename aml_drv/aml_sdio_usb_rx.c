@@ -23,8 +23,7 @@
 /* FIXME: UNWRAP_SIZE is too long, but need cover aml_rhd_ext at least */
 #define AML_RX_FRAG0_MINI_SIZE      (RX_DESC_SIZE + RX_PD_LEN + UNWRAP_SIZE)
 
-#define AML_RX_BUF_FW_FLAGS         (RX_WRAP_TEMP_FLAG | FW_BUFFER_NARROW | \
-                                     FW_BUFFER_EXPAND)
+#define AML_RX_BUF_FW_FLAGS         (RX_WRAP_TEMP_FLAG | FW_BUFFER_NARROW | FW_BUFFER_EXPAND)
 
 #define AML_RX_BUF_HOST_FLAGS       (RX_ENLARGE_READ_RX_DATA_FINISH | HOST_RXBUF_ENLARGE_FINISH | \
                                      RX_REDUCE_READ_RX_DATA_FINISH | HOST_RXBUF_REDUCE_FINISH)
@@ -221,11 +220,6 @@ struct rx_payloaddesc
 };
 #endif
 
-static inline struct aml_hw *aml_rx2hw(struct aml_rx *rx)
-{
-    return container_of(rx, struct aml_hw, rx);
-}
-
 static inline uint32_t *aml_rx_desc_next_ptr(void *_rxdesc)
 {
     struct rxdesc *rxdesc = (struct rxdesc *)_rxdesc;
@@ -311,7 +305,7 @@ static void aml_sdio_usb_fw_reo_inst_handle(struct aml_rx *rx, struct fw_reo_ins
         }
     }
 
-    aml_reo_forward(aml_rx2hw(rx), &frames);
+    aml_reo_forward(rx, &frames);
 }
 
 int aml_sdio_usb_fw_reo_inst_save(struct aml_rx *rx, struct fw_reo_inst *reo_inst)
@@ -352,7 +346,7 @@ struct aml_frag {
     int len;
 };
 
-static void aml_frags_copy(const struct aml_frag frags[2], int offset, void *dest, int len)
+static inline void aml_frags_copy(const struct aml_frag frags[2], int offset, void *dest, int len)
 {
     int start = offset - frags[0].len;
 
@@ -389,6 +383,11 @@ static void aml_amsdu_to_msdu(struct sk_buff_head *msdus,
         offset += sizeof(struct ethhdr);
 
         len = ntohs(eth.h_proto);
+        if ((len < 0) || (len >= ETH_P_802_3_MIN)) {
+            AML_RLMT_WARN("Invalid subframe length %d at offset %d", len, offset);
+            goto purge;
+        }
+
         padding = (4 - (sizeof(struct ethhdr) + len)) & 0x3;
         if (offset + len > amsdu_len) {
             AML_RLMT_WARN("offset %d subframe length %d exceeds amsdu length %d!",
@@ -410,9 +409,7 @@ static void aml_amsdu_to_msdu(struct sk_buff_head *msdus,
             continue;
         }
 
-        AML_PROF_CNT(skb, hlen + len);
         frame = dev_alloc_skb(hlen + len);
-        AML_PROF_CNT(skb, 0);
         if (!frame)
             goto purge;
 
@@ -563,7 +560,7 @@ static int aml_sdio_usb_rx_napi_poll(struct napi_struct *napi, int budget)
                 && rx->host_reorder /* firmware reorder has checked/dumped special frame */
 #endif
             )
-            aml_filter_sp_data_frame(eth_hdr(skb), skb->len + ETH_HLEN, aml_vif, SP_STATUS_RX);
+            aml_filter_sp_data_frame((u8 *)eth_hdr(skb), skb->len + ETH_HLEN, aml_vif, SP_STATUS_RX);
 
         memset(skb->cb, 0, sizeof(skb->cb));
 
@@ -612,17 +609,17 @@ static void aml_sdio_usb_rx_napi_preq_append(struct aml_rx *rx, struct sk_buff_h
     napi_schedule(&rx->napi);
 }
 
-void aml_reo_forward(struct aml_hw *aml_hw, struct sk_buff_head *frames)
+void aml_reo_forward(struct aml_rx *rx, struct sk_buff_head *frames)
 {
-    aml_sdio_usb_rx_napi_preq_append(&aml_hw->rx, frames);
+    aml_sdio_usb_rx_napi_preq_append(rx, frames);
 }
 
 void aml_reo_session_add_to_aging_list(struct aml_reo_session *reo)
 {
-    struct aml_hw *aml_hw = reo->hw;
+    struct aml_rx *rx = reo->rx;
 
-    BUG_ON(!aml_hw);
-    list_add_tail(&reo->aging_entry, &aml_hw->rx.reo_aging.list);
+    BUG_ON(!rx);
+    list_add_tail(&reo->aging_entry, &rx->reo_aging.list);
 }
 
 // Maximum time we can wait for a fragment (in us)
@@ -630,86 +627,96 @@ void aml_reo_session_add_to_aging_list(struct aml_reo_session *reo)
 // Maximum payload size (1.6k > MTU)
 #define DEFRAG_MAX_PAYLOAD_SIZE       (1600)
 
-void aml_defrag_alloc_skb(struct aml_hw *aml_hw, struct aml_defrag_t *defrag)
+struct aml_skb_rxcb_frag {
+    unsigned long deadline;     /* in jiffies. */
+
+    u16 sn :12;                 /* expected sequence number */
+    u16 fn :4;                  /* expected fragment number */
+};
+
+static inline struct aml_skb_rxcb_frag *AML_SKB_RXCB_FRAG(struct sk_buff *skb)
 {
-    defrag->skb = dev_alloc_skb(aml_hw->rx.skb_head_room + DEFRAG_MAX_PAYLOAD_SIZE);
-    if (!defrag->skb) {
-        AML_ERR("ERR: alloc failed\n");
-        return;
-    }
-    skb_reserve(defrag->skb, aml_hw->rx.skb_head_room);
+    BUILD_BUG_ON(sizeof(struct aml_skb_rxcb_frag) > sizeof(skb->cb));
+    return (struct aml_skb_rxcb_frag *)skb->cb;
 }
 
-bool aml_defrag_handle(struct sk_buff **last, struct rxdesc *rxdesc, struct aml_hw *aml_hw, struct aml_frag frags[2])
+static inline struct sk_buff *aml_rx_alloc_skb(struct aml_rx *rx, int len)
 {
-    struct rx_hd *rhd = &rxdesc->dma_hdrdesc.hd;
-    struct hw_rxhdr *rhd_hw = (struct hw_rxhdr *)&rhd->frmlen;
-    int frmlen = rhd->frmlen;
-    u8 *payload = (u8*)rxdesc + RX_DESC_SIZE + (frmlen ? RX_PD_LEN : 0);
-    struct aml_rhd_ext *rhd_ext = (struct aml_rhd_ext *)payload;
-    struct aml_sta *sta = NULL;
-    struct aml_defrag_t *defrag;
-    u16 timeout = usecs_to_jiffies(DEFRAG_MAX_WAIT);
+    struct sk_buff *skb = dev_alloc_skb(rx->skb_head_room + len);
 
-    if (rhd_hw->flags_sta_idx != AML_STA_ID_UNKNOWN) {
-        sta = aml_sta_get(aml_hw, rhd_hw->flags_sta_idx);
-    }
-    if (!sta) {
-        AML_ERR("sta is null\n");
-        return false;
-    }
-    if (rhd_ext->qos) {
-        defrag = &sta->defrag[rhd_hw->flags_user_prio];
-    } else {
-        defrag = &sta->defrag[IEEE80211_NUM_UPS];
+    if (skb)
+        skb_reserve(skb, rx->skb_head_room);
+    return skb;
+}
+
+static inline int aml_frag_skb_append(struct sk_buff *skb, struct aml_frag frags[2])
+{
+    /* skip ethernet header if not first fragment */
+    int offset = skb->len ? sizeof(struct ethhdr) : 0;
+    int len = frags[0].len + frags[1].len - offset;
+
+    if (skb->len + len > DEFRAG_MAX_PAYLOAD_SIZE)
+        return -1;
+
+    aml_frags_copy(frags, offset, skb_put(skb, len), len);
+    return 0;
+}
+
+static inline struct sk_buff *aml_defrag_handle(struct aml_rx *rx,
+                                                struct sk_buff **pfrag,
+                                                struct aml_rhd_ext *rhd_ext,
+                                                struct aml_frag frags[2])
+{
+    struct sk_buff *skb = *pfrag;
+    struct aml_skb_rxcb_frag *rxcb = (skb && skb->len) ? AML_SKB_RXCB_FRAG(skb) : NULL;
+
+    if (rxcb && (rxcb->sn != rhd_ext->sn || time_after(jiffies, rxcb->deadline))) {
+        AML_RLMT_NOTICE("drop staled fragment %d.%d, new fragment: %d.%d\n",
+                        rxcb->sn, rxcb->fn, rhd_ext->sn, rhd_ext->fn);
+        /* don't free skb, reuse it for future fragment */
+        rxcb = NULL;
+        skb_trim(skb, 0);
     }
 
-    if (defrag->skb) {
-        if (defrag->sn != rhd_ext->sn || time_after(jiffies, defrag->deadline)) {
-            AML_ERR("sn[%d, %d]\n", defrag->sn, rhd_ext->sn);
-            dev_kfree_skb(defrag->skb);
-            memset(defrag, 0, sizeof(struct aml_defrag_t));
+    if (rhd_ext->fn == 0) { /* the first fragment */
+        if (!skb) {
+            skb = aml_rx_alloc_skb(rx, DEFRAG_MAX_PAYLOAD_SIZE);
+            if (!skb) {
+                AML_RLMT_ERR("no skb for fragment %d.%d: %*ph\n",
+                             rhd_ext->sn, rhd_ext->fn, frags[0].len, frags[0].data);
+                return NULL;
+            }
+            *pfrag = skb;   /* save it */
         }
+        rxcb = AML_SKB_RXCB_FRAG(skb);
+        rxcb->sn = rhd_ext->sn;
+        rxcb->fn = 0;
+        rxcb->deadline = jiffies + usecs_to_jiffies(DEFRAG_MAX_WAIT);
+    } else if (!rxcb || rxcb->fn != rhd_ext->fn) {
+        if (rxcb)
+            AML_RLMT_NOTICE("expected fragment %d.%d\n", rhd_ext->sn, rhd_ext->fn);
+        AML_RLMT_NOTICE("drop unexpected fragment %d.%d: %*ph\n",
+                        rhd_ext->sn, rhd_ext->fn, frags[0].len, frags[0].data);
+        return NULL;
     }
 
-    if (!rhd_ext->fn) {
-        defrag->sn = rhd_ext->sn;
-        defrag->next_fn = 1;
-        defrag->deadline = jiffies + timeout;
-        aml_defrag_alloc_skb(aml_hw, defrag);
-        aml_frags_copy(frags, 0, skb_put(defrag->skb, frmlen), frmlen);
-        return false;
-
-    } else {
-        // Check the fragment is the one we are waiting for
-        if (defrag->next_fn != rhd_ext->fn) {
-            // Packet has already been received
-            AML_ERR("fn mismatch: fn[%d], next_fn[%d]\n", rhd_ext->fn, defrag->next_fn);
-            return false;
-        }
-        defrag->next_fn++;
-        //Not the first fragment need remove eth header
-        frmlen -= ETH_HDR_LEN;
-        frags[0].len -= ETH_HDR_LEN;
-        frags[0].data += ETH_HDR_LEN;
-        if (defrag->skb->len + frmlen > DEFRAG_MAX_PAYLOAD_SIZE) {
-            AML_ERR("tot len err, frmlen[%d], skb_len[%d]\n", frmlen, defrag->skb->len);
-            return false;
-        }
-
-        if (rhd_ext->mf) {
-            aml_frags_copy(frags, 0, skb_put(defrag->skb, frmlen), frmlen);
-            return false;
-
-        } else { /*last frag*/
-            aml_frags_copy(frags, 0, skb_put(defrag->skb, frmlen), frmlen);
-            *last = skb_copy(defrag->skb, GFP_ATOMIC);
-            dev_kfree_skb(defrag->skb);
-            memset(defrag, 0, sizeof(struct aml_defrag_t));
-            rhd->status = RX_STAT_FORWARD;
-            return true;
-        }
+    if (aml_frag_skb_append(skb, frags) < 0) {
+        skb_trim(skb, 0);
+        AML_RLMT_WARN("drop fragment %d.%d, total length %d + %d exceeds %d: %*ph\n",
+                      rhd_ext->sn, rhd_ext->fn,
+                      skb->len, frags[0].len + frags[1].len, DEFRAG_MAX_PAYLOAD_SIZE,
+                      frags[0].len, frags[0].data);
+        return NULL;
     }
+
+    ++rxcb->fn;
+
+    if (rhd_ext->morefrag)
+        return NULL;    /* wait for the next fragment */
+
+    /* done. already got every fragment. */
+    *pfrag = NULL;  /* this skb will be returned */
+    return skb;
 }
 
 static struct sk_buff *aml_sdio_usb_rx_desc_to_mpdu(struct aml_rx *rx,
@@ -723,7 +730,8 @@ static struct sk_buff *aml_sdio_usb_rx_desc_to_mpdu(struct aml_rx *rx,
     u8 *payload = (u8*)rxdesc + RX_DESC_SIZE + (frmlen ? RX_PD_LEN : 0);
     struct aml_frag frags[2] = { { .data = payload + rhd->payl_offset, .len = frmlen }, { 0 } };
     struct sk_buff_head msdus;
-    struct sk_buff *last;
+    struct sk_buff *mpdu = NULL;
+    struct aml_sta *sta = NULL;
     struct aml_skb_rxcb *rxcb;
     int count = 0;
 
@@ -739,14 +747,13 @@ static struct sk_buff *aml_sdio_usb_rx_desc_to_mpdu(struct aml_rx *rx,
         return NULL;
     }
 
+    if (rhd_hw->flags_sta_idx != AML_STA_ID_UNKNOWN)
+        sta = aml_sta_get(aml_hw, rhd_hw->flags_sta_idx);
+
     aml_rx_vector_convert(aml_hw->machw_type, &rhd_hw->hwvect.rx_vect1, &rhd_hw->hwvect.rx_vect2);
     aml_rx_statistic(aml_hw, &rhd_hw->hwvect);
-    if (rhd_hw->flags_sta_idx != AML_STA_ID_UNKNOWN) {
-        struct aml_sta *sta = aml_sta_get(aml_hw, rhd_hw->flags_sta_idx);
-
-        if (sta)
-            aml_rx_sta_stats(aml_hw, sta, &rhd_hw->hwvect);
-    }
+    if (sta)
+        aml_rx_sta_stats(aml_hw, sta, &rhd_hw->hwvect);
 
     if (frag0) {
         int len0 = (u8 *)rxdesc + frag0 - frags[0].data;
@@ -760,26 +767,30 @@ static struct sk_buff *aml_sdio_usb_rx_desc_to_mpdu(struct aml_rx *rx,
         }
     }
 
-    __skb_queue_head_init(&msdus);
-    if (rhd_hw->flags_is_amsdu) {
-        aml_amsdu_to_msdu(&msdus, frags, rx->skb_head_room, NULL, NULL);
-        last = __skb_dequeue_tail(&msdus);
-        count = skb_queue_len(&msdus);
-    } else if (rhd->status == RX_STAT_DEFRAG) {
-        if (!aml_defrag_handle(&last, rxdesc, aml_hw, frags))
-            return NULL;
-    } else {
-        AML_PROF_CNT(skb, rx->skb_head_room + frmlen);
-        last = dev_alloc_skb(rx->skb_head_room + frmlen);
-        AML_PROF_CNT(skb, 0);
+    if (rhd->status == RX_STAT_DEFRAG) {
+        if (!sta) {
+            AML_RLMT_WARN("no STA (%d) for fragment (%d/%d): %*ph\n", rhd_hw->flags_sta_idx,
+                          frags[0].len, frmlen, frags[0].len, frags[0].data);
+        } else {
+            struct aml_rhd_ext *rhd_ext = (struct aml_rhd_ext *)payload;
+            int tid = rhd_ext->qos ? rhd_hw->flags_user_prio : IEEE80211_NUM_UPS;
 
-        if (last) {
-            skb_reserve(last, rx->skb_head_room);
-            aml_frags_copy(frags, 0, skb_put(last, frmlen), frmlen);
+            mpdu = aml_defrag_handle(rx, &sta->frags[tid], rhd_ext, frags);
         }
+    } else if (rhd_hw->flags_is_amsdu) {
+        __skb_queue_head_init(&msdus);
+        aml_amsdu_to_msdu(&msdus, frags, rx->skb_head_room, NULL, NULL);
+        mpdu = __skb_dequeue_tail(&msdus);
+        count = skb_queue_len(&msdus);
+    } else {
+        mpdu = aml_rx_alloc_skb(rx, frmlen);
+        if (mpdu)
+            aml_frags_copy(frags, 0, skb_put(mpdu, frmlen), frmlen);
+        else
+            AML_RLMT_ERR("no skb for mpdu %d: %*ph\n", frmlen, frags[0].len, frags[0].data);
     }
 
-    if (!last)
+    if (!mpdu)
         return NULL;
 
     if (!rhd_hw->flags_is_80211_mpdu) {
@@ -789,7 +800,7 @@ static struct sk_buff *aml_sdio_usb_rx_desc_to_mpdu(struct aml_rx *rx,
             aml_hw->stats->amsdus_rx[count]++;
     }
 
-    rxcb = AML_SKB_RXCB(last);
+    rxcb = AML_SKB_RXCB(mpdu);
 
     rxcb->amsdu = NULL;
     rxcb->sta_idx = rhd_hw->flags_sta_idx;
@@ -798,19 +809,24 @@ static struct sk_buff *aml_sdio_usb_rx_desc_to_mpdu(struct aml_rx *rx,
     rxcb->tid = rhd_hw->flags_user_prio;
     rxcb->is_mpdu = rhd_hw->flags_is_80211_mpdu;
     rxcb->is_4addr = rhd_hw->flags_is_4addr;
-    if (rhd->payl_offset < sizeof(struct aml_rhd_ext))
+    if (rhd->payl_offset < sizeof(struct aml_rhd_ext)) {
         rxcb->rhd_ext.qos = 0;
-    else
-        rxcb->rhd_ext = *(struct aml_rhd_ext *)payload;
+    } else {
+        struct aml_rhd_ext *src = (struct aml_rhd_ext *)payload;
+
+        rxcb->rhd_ext = *src;
+        if (src->pn_present)
+            rxcb->rhd_ext.pn[0] = src->pn[0];
+    }
 
     if (count) {
         struct sk_buff *skb;
-        /* use the head room of the last msdu */
-        struct aml_rx_amsdu *amsdu = (struct aml_rx_amsdu *)last->head;
+        /* use the head room of the last msdu, it's a little bit dirty, but efficient */
+        struct aml_rx_amsdu *amsdu = (struct aml_rx_amsdu *)mpdu->head;
 
         __skb_queue_head_init(&amsdu->msdus);
         skb_queue_splice_tail(&msdus, &amsdu->msdus);
-        amsdu->last = last;
+        amsdu->last = mpdu;
 
         rxcb->amsdu = amsdu;
 
@@ -819,7 +835,7 @@ static struct sk_buff *aml_sdio_usb_rx_desc_to_mpdu(struct aml_rx *rx,
             *AML_SKB_RXCB(skb) = *rxcb;
     }
 
-    return last;
+    return mpdu;
 }
 
 static inline int aml_sdio_usb_rx_desc_handle(struct aml_rx *rx,
@@ -836,7 +852,9 @@ static inline int aml_sdio_usb_rx_desc_handle(struct aml_rx *rx,
 #define AML_RX_STATUS_UNSUPPORTED   (RX_STAT_ETH_LEN_UPDATE | RX_STAT_COPY | \
                                      RX_STAT_MONITOR | RX_STAT_DELETE)
 
-    if (rhd->status != RX_STAT_HOST_REO && rhd->status != RX_STAT_DEFRAG && (rhd->status & AML_RX_STATUS_UNSUPPORTED)) {
+    if (rhd->status != RX_STAT_HOST_REO &&
+        rhd->status != RX_STAT_DEFRAG &&
+        (rhd->status & AML_RX_STATUS_UNSUPPORTED)) {
         AML_RLMT_WARN("invalid rx status %x [%d]: %32ph\n",
                       rhd->status, rhd->frmlen, (u8*)rxdesc + RX_DESC_SIZE + RX_PD_LEN);
         return 0;
@@ -863,11 +881,11 @@ static inline int aml_sdio_usb_rx_desc_handle(struct aml_rx *rx,
 
         /* actually BAR is a control frame */
         if (ieee80211_is_back_req(mgmt->frame_control))
-            aml_reo_bar_process(aml_hw, rxcb->sta_idx, skb);
+            aml_reo_bar_process(rx, aml_sta_get(aml_hw, rxcb->sta_idx), skb);
         else if (ieee80211_is_beacon(mgmt->frame_control) ||
                  ieee80211_is_probe_resp(mgmt->frame_control))
             aml_scan_rx(aml_hw, hw_rxhdr, skb);   /* FIXME: skb_clone() while aml_scan_rx() */
-
+        /* coverity[TAINTED_SCALAR] */
         aml_rx_mgmt_any(aml_hw, skb, hw_rxhdr);
 #ifdef CONFIG_AML_SDIO_USB_FW_REORDER
     } else if (!rx->host_reorder) {
@@ -889,7 +907,7 @@ static inline int aml_sdio_usb_rx_desc_handle(struct aml_rx *rx,
 
         /* handle reorder instruction from firmware */
         aml_sdio_usb_fw_reo_inst_handle(rx,
-                &(struct fw_reo_inst){
+                &(struct fw_reo_inst) {
                     .hostid = rhd->reorder.hostid,
                     .tid = rhd->reorder.tid,
                     .len = rhd->reorder.len,
@@ -904,8 +922,7 @@ static inline int aml_sdio_usb_rx_desc_handle(struct aml_rx *rx,
          * do not try to get the reo session or handle the frame under it.
          */
         if (rxcb->rhd_ext.qos && rhd->status == RX_STAT_HOST_REO)
-            reo = aml_reo_session_get(aml_hw, rxcb->sta_idx, rxcb->tid);
-
+            reo = aml_reo_session_get(aml_sta_get(aml_hw, rxcb->sta_idx), rxcb->tid);
         if (reo) {
             aml_reo_enqueue(reo, skb, frames);
             aml_reo_session_put(reo);
@@ -968,7 +985,7 @@ static inline int aml_sdio_usb_rx_buf_put(struct aml_rx *rx, struct sk_buff_head
         struct rx_hd *rhd = &rxdesc->dma_hdrdesc.hd;
         u8 *p = (u8 *)rxdesc;
 
-        AML_DBG("head,tail,pos: %7d, %7d, %7ld\n", rx->head, rx->tail, p - rx->buf);
+        AML_DBG("head,tail,pos: %7d, %7d, %7ld\n", rx->head, rx->tail, (unsigned long)(p - rx->buf));
 
         /* fragment end or packet data end */
         if (frag0)
@@ -977,7 +994,7 @@ static inline int aml_sdio_usb_rx_buf_put(struct aml_rx *rx, struct sk_buff_head
             p += RX_DESC_SIZE + (rhd->frmlen ? RX_PD_LEN : 0) + rhd->payl_offset + rhd->frmlen;
         if (p >= rx->buf + rx->buf_sz) {
             AML_ERR("buf_sz %d end %ld frag0 %d len %d rx->head/tail %d/%d\n",
-                    rx->buf_sz, p - rx->buf, frag0, rhd->frmlen, rx->head, rx->tail);
+                    rx->buf_sz, (unsigned long)(p - rx->buf), frag0, rhd->frmlen, rx->head, rx->tail);
             BUG_ON(1);
         }
 
@@ -1118,8 +1135,10 @@ static void aml_sdio_usb_rx_confirm(struct aml_rx *rx, uint32_t received)
         if ((rx->fw.head & ~AML_RX_WRAP_FLAG) >= end) {
             rx->fw.head = rx->fw.tail = RXBUF_START_ADDR;
             /* FIXME: let firmware reset it as RXBUF_START_ADDR, just like USB */
+#ifdef SDIO_MODE_ON
             if (aml_bus_type == SDIO_MODE)
                 AML_REG_WRITE(RXBUF_START_ADDR & SDIO_ADDR_MASK, aml_hw->plat, 0, RG_WIFI_IF_FW2HST_IRQ_CFG);
+#endif
         }
         aml_shared_mem_layout_appy(rx, AML_RX_BUF_NARROW);
         flags = RX_REDUCE_READ_RX_DATA_FINISH;
@@ -1167,9 +1186,11 @@ static void aml_sdio_usb_rx_confirm(struct aml_rx *rx, uint32_t received)
         if (state || flags || received >= ((rx->fw.end - RXBUF_START_ADDR) / 4)
             || auc_cmd_rxrd_set(confirm) != 0)
             __aml_sdio_usb_rx_confirm(rx, confirm);
+#ifdef SDIO_MODE_ON
     } else if (aml_bus_type == SDIO_MODE) {
         if (aml_hw->state == WIFI_SUSPEND_STATE_NONE)
             __aml_sdio_usb_rx_confirm(rx, confirm);
+#endif
     }
 }
 
@@ -1441,7 +1462,7 @@ int aml_sdio_usb_rxdataind(struct aml_rx *rx)
 
     rx->irq_pending = 0;
 
-    if (bus_state_detect.bus_err
+    if (bus_state_detect.bus_err || bus_state_detect.usb_disconnect
 #ifdef CONFIG_AML_RECOVERY
         || aml_recy_flags_chk(AML_RECY_FW_ONGOING)  /* recovering, do nothing */
 #endif
@@ -1578,6 +1599,7 @@ void aml_shared_mem_layout_update(struct aml_rx *rx)
     struct aml_sharedmem_layout narrow;
     struct aml_sharedmem_layout expand;
 
+#ifdef SDIO_MODE_ON
     if (aml_bus_type == SDIO_MODE) {
         narrow.tx_page = SDIO_TX_PAGE_NUM_LARGE;
         expand.tx_page = SDIO_TX_PAGE_NUM_SMALL;
@@ -1590,6 +1612,9 @@ void aml_shared_mem_layout_update(struct aml_rx *rx)
             expand.rx_end = RXBUF_END_ADDR_LA_LARGE;
         }
     } else {
+#else
+    {
+#endif
         BUG_ON(aml_bus_type != USB_MODE);
         /* tx_page is different if CONFIG_AML_USB_LARGE_PAGE is defined or not */
         narrow.tx_page = USB_TX_PAGE_NUM_LARGE;
@@ -1658,38 +1683,45 @@ static int aml_sdio_usb_rx_drain_check(struct aml_rx *rx,
     return 0;
 }
 
+static inline void aml_sdio_usb_rx_napi_enable(struct aml_rx *rx)
+{
+    if (!test_and_set_bit(AML_RX_STATE_NAPI_EN, &rx->state))
+        napi_enable(&rx->napi);
+}
+
 static inline void aml_sdio_usb_rx_napi_disable(struct aml_rx *rx)
 {
-    if (!napi_disable_pending(&rx->napi))
+    if (test_and_clear_bit(AML_RX_STATE_NAPI_EN, &rx->state)) {
+        napi_synchronize(&rx->napi);
         napi_disable(&rx->napi);
+    }
 }
 
 int aml_sdio_usb_rx_stop(struct aml_rx *rx)
 {
-    if (!test_bit(AML_RX_STATE_START, &rx->state))
-        return 0;
-
     clear_bit(AML_RX_STATE_START, &rx->state);  /* stop fetch rx desc */
 
     /* must check them in correct order */
     aml_sdio_usb_rx_drain_check(rx, "reading", aml_sdio_usb_rx_reading);
     aml_sdio_usb_rx_drain_check(rx, "desc", aml_sdio_usb_rx_desc_has_pending);
-    napi_synchronize(&rx->napi);
-    aml_sdio_usb_rx_drain_check(rx, "msdu", aml_sdio_usb_rx_msdu_has_pending);
+
+    if (aml_sdio_usb_host_reo_enabled(rx))
+        aml_reo_reset_all(rx);
+
     aml_sdio_usb_rx_napi_disable(rx);
+    aml_sdio_usb_rx_drain_check(rx, "msdu", aml_sdio_usb_rx_msdu_has_pending);
 
     return 0;
 }
 
 void aml_sdio_usb_rx_restart(struct aml_rx *rx)
 {
-    if (test_bit(AML_RX_STATE_START, &rx->state))
-        return;
-
-    napi_enable(&rx->napi);
+    aml_sdio_usb_rx_napi_enable(rx);
 
     set_bit(AML_RX_STATE_RESET, &rx->state);
-    set_bit(AML_RX_STATE_START, &rx->state);
+    if (test_and_set_bit(AML_RX_STATE_START, &rx->state))
+        return;
+
     aml_shared_mem_layout_appy(rx, AML_RX_BUF_EXPAND);
 }
 
@@ -1747,10 +1779,7 @@ void aml_sdio_usb_rx_deinit(struct aml_rx *rx)
     __skb_queue_purge(&rx->napi_preq);
     __skb_queue_purge(&rx->napi_pending);
 
-    if (test_bit(AML_RX_STATE_START, &rx->state)) {
-        napi_synchronize(&rx->napi);
-        aml_sdio_usb_rx_napi_disable(rx);
-    }
+    aml_sdio_usb_rx_napi_disable(rx);
 
     netif_napi_del(&rx->napi);
 
@@ -1759,4 +1788,19 @@ void aml_sdio_usb_rx_deinit(struct aml_rx *rx)
         kfree(rx->buf);
 #endif
     rx->buf = NULL;
+}
+
+void aml_rx_sta_deinit(struct aml_rx *rx, struct aml_sta *sta)
+{
+    int tid;
+
+    aml_reo_sta_deinit(rx, sta);
+
+    for (tid = 0; tid < ARRAY_SIZE(sta->frags); tid++) {
+        struct sk_buff *skb = sta->frags[tid];
+
+        sta->frags[tid] = NULL;
+        if (skb )
+            dev_kfree_skb(skb);
+    }
 }

@@ -136,9 +136,11 @@ void aml_task_init(struct aml_hw *aml_hw)
 
     AML_INFO("aml task init");
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0) // template solution for S905L3A
+    /* coverity[side_effect_free] - standard kernel interface */
     AML_TASK_INIT(aml_hw, irqhdlr);
 #else
 #endif
+    /* coverity[side_effect_free] - standard kernel interface */
     AML_TASK_INIT(aml_hw, rxdesc);
 }
 

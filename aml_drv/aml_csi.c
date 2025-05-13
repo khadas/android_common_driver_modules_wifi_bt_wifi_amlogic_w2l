@@ -35,7 +35,8 @@ int aml_csi_status_handle(struct aml_hw *aml_hw, void *ptr)
                 (unsigned char *)(SYS_TYPE)(0x00D00000 | csi_fw_status->csi_sp_data_addr),
                 sizeof(csi_sp_date), USB_EP4);
         }
-        else if (aml_bus_type == SDIO_MODE){
+#ifdef SDIO_MODE_ON
+        else if (aml_bus_type == SDIO_MODE) {
             aml_hw->plat->hif_sdio_ops->hi_random_ram_read((unsigned char *)&csi_all_data.csi_com_data,
                 (unsigned char *)(SYS_TYPE)(0x00D00000 | csi_fw_status->csi_com_data_addr),
                 sizeof(struct csi_com_status_get_ind));
@@ -44,6 +45,7 @@ int aml_csi_status_handle(struct aml_hw *aml_hw, void *ptr)
                 (unsigned char *)(SYS_TYPE)(0x00D00000 | csi_fw_status->csi_sp_data_addr),
                 sizeof(csi_sp_date));
         }
+#endif
 
         aml_send_set_csi_data_done(aml_hw);
 
@@ -108,7 +110,7 @@ int aml_csi_status_handle(struct aml_hw *aml_hw, void *ptr)
                 break;
         }
 
-        aml_send_csi_data_to_user(&csi_all_data, sizeof(csi_all_data), AML_CSI_DATA_UPLOAD);
+        aml_send_csi_data_to_user((char *)&csi_all_data, sizeof(csi_all_data), AML_CSI_DATA_UPLOAD);
         memset(&csi_all_data, 0, sizeof(struct csi_all_data_ind));
     }
     else {
@@ -200,7 +202,7 @@ int aml_send_csi_data_to_user(char *pbuf, uint16_t len, int msg_type)
     }
     NETLINK_CB(nl_skb).portid = 0;
     NETLINK_CB(nl_skb).dst_group = 0;
-    nl_csi_info = (struct nl_csi_info*)nlmsg_data(nlh);
+    nl_csi_info = (struct csi_nl_msg_info*)nlmsg_data(nlh);
     nl_csi_info->msg_len = len;
     nl_csi_info->msg_type = msg_type;
     nlh->nlmsg_seq = seq_num++;
@@ -226,7 +228,7 @@ static void aml_recv_csi_netlink(struct sk_buff *skb)
         nlh->nlmsg_type, nlh->nlmsg_pid, nlh->nlmsg_len, nlh->nlmsg_flags, nlh->nlmsg_seq);
     AML_INFO("receive data from user process: %s\n", (char *)NLMSG_DATA(nlh));
 
-    nl_log_info = (struct nl_log_info*)NLMSG_DATA(nlh);
+    nl_log_info = (struct csi_nl_msg_info*)NLMSG_DATA(nlh);
     switch (nl_log_info->msg_type) {
         case AML_CSI_FUNC_START:
             g_csi_nl_info.user_pid = nlh->nlmsg_pid;
@@ -248,10 +250,10 @@ static void aml_recv_csi_netlink(struct sk_buff *skb)
 
 int aml_csi_nl_init(void)
 {
-    memset(&g_csi_nl_info, 0, sizeof(struct aml_csi_nl_info));
     struct netlink_kernel_cfg cfg = {
         .input = aml_recv_csi_netlink,
     };
+    memset(&g_csi_nl_info, 0, sizeof(struct aml_csi_nl_info));
     g_csi_nl_info.fw_csi_sock = netlink_kernel_create(&init_net, AML_CSI_NL_PROTOCOL, &cfg);
     if (!g_csi_nl_info.fw_csi_sock) {
         AML_ERR("aml csi netlink init failed");

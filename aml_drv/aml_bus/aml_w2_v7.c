@@ -182,7 +182,8 @@ void pcie_addr_map(struct pci_dev *pci_dev, u64 src_addr, u64 trsl_addr, u64 tab
         atr_size++;
     }
 
-    atr_size = atr_size - 1 - 1;
+    if (atr_size > 2)
+        atr_size = atr_size - 1 - 1;
     /*
     [ATR_PARAM]
     Bit [0]:     ATR_IMPL: ATR_IMPL Field is 1 bit long. When set to 1, it
@@ -250,10 +251,10 @@ static void aml_v7_platform_deinit(struct aml_plat_pci *aml_plat_pci)
 /* aml w2 wifi/bt Recommend PCIe 1.0 */
 void aml_pcie_speed_check(struct pci_dev *dev)
 {
-    u32 lnksta;
+    u32 lnksta = 0;
     enum pci_bus_speed pci_speed;
 #ifndef CONFIG_ROKU
-    pcie_capability_read_word(dev, PCI_EXP_LNKSTA, &lnksta);
+    pcie_capability_read_word(dev, PCI_EXP_LNKSTA, (u16 *)&lnksta);
 #endif
     pci_speed = lnksta & PCI_EXP_LNKSTA_CLS;
     AML_INFO(" pcie link speed is %s\n",

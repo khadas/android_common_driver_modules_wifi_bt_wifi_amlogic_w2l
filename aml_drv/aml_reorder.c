@@ -48,12 +48,12 @@ static inline u32 aml_rx_skb_signature(struct sk_buff *skb)
     if (rxcb->amsdu)
         skb = skb_peek(&rxcb->amsdu->msdus);
 
-    if (skb != NULL) {
-        eth = (struct ethhdr *)skb->data;
+    if (!skb)
+        return 0;
 
-        if (eth->h_proto == htons(ETH_P_IP)) {
-            return aml_rx_ip_signature((struct iphdr *)(eth + 1));
-        }
+    eth = (struct ethhdr *)skb->data;
+    if (eth->h_proto == htons(ETH_P_IP)) {
+        return aml_rx_ip_signature((struct iphdr *)(eth + 1));
     }
     return 0;
 }
@@ -139,13 +139,14 @@ static inline int aml_reo_pn_check(struct aml_reo_session *reo, struct aml_rhd_e
         reo->pn_check = 1;
 
     if (reo->pn_check) {
-        if (!hd->pn_present || reo->pn >= hd->pn) {
+        if (!hd->pn_present || reo->pn >= hd->pn[0]) {
             ++reo->stats.pn_err;
             AML_RLMT_ERR("PN error! sta %d, tid %d, pn_present %d, pn %llu, last %llu\n",
-                         reo->sta_id, reo->tid, hd->pn_present, hd->pn, reo->pn);
+                         reo->sta_id, reo->tid,
+                         hd->pn_present, (unsigned long long)hd->pn[0], reo->pn);
             return -1;
         }
-        reo->pn = hd->pn;
+        reo->pn = hd->pn[0];
     }
     return 0;
 }
@@ -236,15 +237,14 @@ void aml_reo_enqueue(struct aml_reo_session *reo, struct sk_buff *skb, struct sk
     AML_DBG("skb %8p sn %d index %d sta %d tid %d [%4d ~ %4d]\n",
             skb, sn, index, reo->sta_id, reo->tid, reo->ssn, reo->lsn);
 
-    /* the first frame after power resume? */
-    if (reo->suspend) {
-        /* power is already resumed since a frame is received */
-        reo->suspend = 0;
+    /* the first frame after power resume or recovery? */
+    if (reo->reset) {
+        reo->reset = 0;
 
         BUG_ON(aml_reo_has_buffer(reo));    /* must be empty */
 
         /*
-         * during power suspend, frames of this session may be dropped by firmware.
+         * during power suspend or recovery, frames of this session may be dropped by firmware.
          * reset the session with the first frame's sn.
          */
         reo->ssn = reo->lsn = sn;
@@ -294,9 +294,12 @@ void aml_reo_enqueue(struct aml_reo_session *reo, struct sk_buff *skb, struct sk
         if (reo->pn_check || ext->pn_present) {
             struct aml_rhd_ext *ext0 = AML_RHD_EXT(skb0);
 
-            if (!ext0->pn_present || ext0->pn < ext->pn) {
+            if (!ext0->pn_present || ext0->pn[0] < ext->pn[0]) {
                 AML_RLMT_WARN("replace original skb %8p(%d) because pn %lld < %lld.\n",
-                              skb0, skb0->len, ext0->pn, ext->pn);
+                              skb0,
+                              skb0->len,
+                              (unsigned long long)ext0->pn[0],
+                              (unsigned long long)ext->pn[0]);
                 aml_reo_entry_skb_set(reo, index, skb);
                 skb = skb0;
             }
@@ -342,7 +345,7 @@ static void aml_reo_reset_ssn(struct aml_reo_session *reo, u16 ssn)
     reo->ssn = reo->lsn = ssn;
 }
 
-static void aml_reo_forward_to(struct aml_hw *aml_hw, struct aml_reo_session *reo, u16 ssn)
+static void aml_reo_forward_to(struct aml_rx *rx, struct aml_reo_session *reo, u16 ssn)
 {
     struct sk_buff_head frames;
 
@@ -366,16 +369,16 @@ static void aml_reo_forward_to(struct aml_hw *aml_hw, struct aml_reo_session *re
     }
     aml_reo_session_put(reo);
 
-    aml_reo_forward(aml_hw, &frames);
+    aml_reo_forward(rx, &frames);
 }
 
-static inline void aml_reo_forward_all(struct aml_hw *aml_hw, struct aml_reo_session *reo)
+static inline void aml_reo_forward_all(struct aml_rx *rx, struct aml_reo_session *reo)
 {
     spin_lock(&reo->lock);
-    aml_reo_forward_to(aml_hw, reo, reo->lsn);
+    aml_reo_forward_to(rx, reo, reo->lsn);
 }
 
-int aml_reo_bar_process(struct aml_hw *aml_hw, u8 sta_id, struct sk_buff *skb)
+int aml_reo_bar_process(struct aml_rx *rx, struct aml_sta *sta, struct sk_buff *skb)
 {
 #define IEEE80211_BAR_CTRL_GCR_MASK             (BIT(4) | BIT(3))
 
@@ -394,7 +397,7 @@ int aml_reo_bar_process(struct aml_hw *aml_hw, u8 sta_id, struct sk_buff *skb)
     struct ieee80211_bar *bar = (struct ieee80211_bar *)skb->data;
     int len = skb->len - offsetof(struct ieee80211_bar, start_seq_num);
 
-    if (len >= sizeof(bar->start_seq_num)) {
+    if (sta && len >= sizeof(bar->start_seq_num)) {
         struct per_tid *end = (void *)(skb->data + skb->len);
         struct per_tid *per = (void *)&bar->control;    /* if non-MULTI_TID */
         u16 control = le16_to_cpu(bar->control);
@@ -421,7 +424,7 @@ int aml_reo_bar_process(struct aml_hw *aml_hw, u8 sta_id, struct sk_buff *skb)
             break;
         }
 
-        AML_INFO("BAR: sta %u [%d] %*ph\n", sta_id, skb->len, (int)skb->len, skb->data);
+        AML_INFO("BAR: sta %u [%d] %*ph\n", sta->sta_idx, skb->len, (int)skb->len, skb->data);
 
         for (; per < end; per++) {
             struct aml_reo_session *reo;
@@ -431,12 +434,12 @@ int aml_reo_bar_process(struct aml_hw *aml_hw, u8 sta_id, struct sk_buff *skb)
             if (tid >= IEEE80211_NUM_UPS)
                 goto malformed;
 
-            reo = aml_reo_session_get(aml_hw, sta_id, tid);
+            reo = aml_reo_session_get(sta, tid);
             if (reo)
-                aml_reo_forward_to(aml_hw, reo,
+                aml_reo_forward_to(rx, reo,
                                    IEEE80211_SEQ_TO_SN(le16_to_cpu(per->start_seq_num)));
             else
-                AML_RLMT_WARN("no REO session! sta %u tid %u\n", sta_id, tid);
+                AML_RLMT_WARN("no REO session! sta %u tid %u\n", sta->sta_idx, tid);
         }
         return 0;
     }
@@ -456,7 +459,7 @@ void aml_reo_aging(struct aml_reo_aging *reo_aging, struct sk_buff_head *frames)
     }
 }
 
-static void aml_reo_session_release(struct aml_hw *aml_hw, struct aml_sta *sta, u8 tid)
+static void aml_reo_session_release(struct aml_rx *rx, struct aml_sta *sta, u8 tid)
 {
     struct aml_reo_session *reo = sta->reos[tid];
 
@@ -471,15 +474,14 @@ static void aml_reo_session_release(struct aml_hw *aml_hw, struct aml_sta *sta, 
     sta->reos[tid] = NULL;  /* firstly detach it from station */
 
     list_del_init(&reo->aging_entry);
-    aml_reo_forward_all(aml_hw, reo);
+    aml_reo_forward_all(rx, reo);
     aml_reo_dump(reo);
 
     kfree(reo);
 }
 
-struct aml_reo_session *aml_reo_session_get(struct aml_hw *aml_hw, u8 sta_id, u8 tid)
+struct aml_reo_session *aml_reo_session_get(struct aml_sta *sta, u8 tid)
 {
-    struct aml_sta *sta = aml_sta_get(aml_hw, sta_id);
     struct aml_reo_session *reo;
 
     if (!sta)
@@ -497,12 +499,12 @@ struct aml_reo_session *aml_reo_session_get(struct aml_hw *aml_hw, u8 sta_id, u8
     return reo;
 }
 
-/* forward all buffered frames and set flag suspend to all reorder sessions */
-void aml_reo_suspend(struct aml_hw *aml_hw)
+/* forward all buffered frames and set reset flag to all reorder sessions */
+void aml_reo_reset_all(struct aml_rx *rx)
 {
     int sta_id;
     u8 tid;
-    struct aml_sta *sta = aml_hw->sta_table;
+    struct aml_sta *sta = aml_rx2hw(rx)->sta_table;
 
     for (sta_id = 0; sta_id < NX_REMOTE_STA_MAX; sta_id++, sta++) {
         if (!sta->valid)
@@ -512,8 +514,8 @@ void aml_reo_suspend(struct aml_hw *aml_hw)
             struct aml_reo_session *reo = sta->reos[tid];
 
             if (reo) {
-                reo->suspend = 1;
-                aml_reo_forward_all(aml_hw, reo);
+                reo->reset = 1;
+                aml_reo_forward_all(rx, reo);
             }
         }
     }
@@ -533,9 +535,8 @@ int aml_reo_session_timeout_set(struct aml_reo_session *reo, u16 tu)
     return 0;
 }
 
-int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16 ssn)
+int aml_reo_session_create(struct aml_rx *rx, struct aml_sta *sta, u8 tid, u16 sz, u16 ssn)
 {
-    struct aml_sta *sta = aml_sta_get(aml_hw, sta_id);
     struct aml_reo_session *reo;
     u16 max_buf_sz;
     u16 win_size = 1;
@@ -546,9 +547,10 @@ int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16
     BUG_ON((win_size >> 1) >= sz);
     BUG_ON(win_size > IEEE80211_SN_MODULO);
 
-    AML_RLMT_NOTICE("sta %u tid %u ssn %u sz %u(%u)\n", sta_id, tid, ssn, sz, win_size);
     if (!sta)
         goto del_ba;
+
+    AML_RLMT_NOTICE("%pM: tid %u ssn %u sz %u(%u)\n", sta->mac_addr, tid, ssn, sz, win_size);
 
     if (WARN_ON(tid >= ARRAY_SIZE(sta->reos)))
         goto del_ba;
@@ -556,10 +558,10 @@ int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16
         goto del_ba;
 
     max_buf_sz = sta->he ? IEEE80211_MAX_AMPDU_BUF : IEEE80211_MAX_AMPDU_BUF_HT;
-    if (sz == 0 || WARN_ON(sz > max_buf_sz))
-        sz = max_buf_sz;
     if (WARN_ON(sz < 1))
         sz = 1;
+    else if (WARN_ON(sz > max_buf_sz))
+        sz = max_buf_sz;
 
     reo = sta->reos[tid];
     if (reo) {
@@ -569,12 +571,12 @@ int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16
          */
         if (reo->buf_size == sz) {
             spin_lock(&reo->lock);
-            aml_reo_forward_to(aml_hw, reo, ssn);
+            aml_reo_forward_to(rx, reo, ssn);
             return 0;
         }
         AML_RLMT_WARN("a new reo session will be rebuilt! new buffer size %d != %d\n",
                       sz, reo->buf_size);
-        aml_reo_session_release(aml_hw, sta, tid);
+        aml_reo_session_release(rx, sta, tid);
     }
 
     reo = kzalloc(sizeof(struct aml_reo_session)
@@ -586,9 +588,10 @@ int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16
         goto del_ba;
     }
 
+    /* coverity[side_effect_free]-ignore coverity warnings */
     spin_lock_init(&reo->lock);
-    reo->hw = aml_hw;
-    reo->sta_id = sta_id;
+    reo->rx = rx;
+    reo->sta_id = sta->sta_idx;
     reo->tid = tid;
     reo->buf_size = sz;
     reo->win_size = win_size;
@@ -616,31 +619,29 @@ int aml_reo_session_create(struct aml_hw *aml_hw, u8 sta_id, u8 tid, u16 sz, u16
     return 0;
 
 del_ba:
-    AML_RLMT_ERR("FIXME: delete BA since it's invalid!\n");
+    AML_RLMT_ERR("FIXME: delete BA (sta %p)!\n", sta);
     return -1;
 }
 
-int aml_reo_session_delete(struct aml_hw *aml_hw, u8 sta_id, u8 tid)
+int aml_reo_session_delete(struct aml_rx *rx, struct aml_sta *sta, u8 tid)
 {
-    struct aml_sta *sta = aml_sta_get(aml_hw, sta_id);
-
-    AML_RLMT_NOTICE("sta %u tid %u\n", sta_id, tid);
     if (!sta) {
-        AML_RLMT_ERR("reo sta not found!\n");
+        AML_RLMT_ERR("no sta!\n");
         return -1;
     }
 
-    aml_reo_session_release(aml_hw, sta, tid);
+    AML_RLMT_NOTICE("sta %u tid %u\n", sta->sta_idx, tid);
+    aml_reo_session_release(rx, sta, tid);
 
     return 0;
 }
 
-void aml_reo_sta_deinit(struct aml_hw *aml_hw, struct aml_sta *aml_sta)
+void aml_reo_sta_deinit(struct aml_rx *rx, struct aml_sta *aml_sta)
 {
     u8 tid;
 
     for (tid = 0; tid < ARRAY_SIZE(aml_sta->reos); tid++)
-        aml_reo_session_release(aml_hw, aml_sta, tid);
+        aml_reo_session_release(rx, aml_sta, tid);
 }
 
 void aml_reo_sta_addkey(struct aml_sta *sta)
@@ -660,4 +661,3 @@ void aml_reo_sta_addkey(struct aml_sta *sta)
         }
     }
 }
-

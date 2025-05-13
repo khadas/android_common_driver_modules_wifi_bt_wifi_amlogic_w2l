@@ -41,7 +41,7 @@ static inline int hi_random_write(struct aml_hw *aml_hw, addr32_t addr, const vo
         aml_hw->plat->hif_ops->hi_write_sram(buf, __AML_CASTED_DEV_ADDR, len, USB_EP4);
 #ifdef SDIO_MODE_ON
     else if (aml_bus_type == SDIO_MODE)
-        aml_hw->plat->hif_sdio_ops->hi_random_ram_write(buf, __AML_CASTED_DEV_ADDR, len);
+        aml_hw->plat->hif_sdio_ops->hi_random_ram_write((unsigned char *)buf, __AML_CASTED_DEV_ADDR, len);
 #endif
     return 0;
 }
@@ -79,7 +79,7 @@ static inline int hi_sram_write(struct aml_hw *aml_hw, addr32_t addr, const void
         aml_hw->plat->hif_ops->hi_write_sram(buf, __AML_CASTED_DEV_ADDR, len, USB_EP4);
 #ifdef SDIO_MODE_ON
     else if (aml_bus_type == SDIO_MODE)
-        aml_hw->plat->hif_sdio_ops->hi_sram_write(buf, __AML_CASTED_DEV_ADDR, len);
+        aml_hw->plat->hif_sdio_ops->hi_sram_write((unsigned char *)buf, __AML_CASTED_DEV_ADDR, len);
 #endif
     return 0;
 }

@@ -21,28 +21,38 @@
 #include "aml_p2p.h"
 #include "aml_tx.h"
 
-/*Table 61—P2P public action frame type*/
-char p2p_pub_action_trace[][30] = {
-    "P2P NEG REQ",
-    "P2P NEG RSP",
-    "P2P NEG CFM",
-    "P2P INV REQ",
-    "P2P INV RSP",
-    "P2P DEV DISCOVERY REQ",
-    "P2P DEV DISCOVERY RSP",
-    "P2P PROVISION REQ",
-    "P2P PROVISION RSP",
-    "P2P PUBLIC ACT REV"
-};
+const char *p2p_pub_action_trace_name(int type)
+{
+   /*Table 61—P2P public action frame type*/
+   static const char *p2p_pub_action_trace[] = {
+       "P2P NEG REQ",
+       "P2P NEG RSP",
+       "P2P NEG CFM",
+       "P2P INV REQ",
+       "P2P INV RSP",
+       "P2P DEV DISCOVERY REQ",
+       "P2P DEV DISCOVERY RSP",
+       "P2P PROVISION REQ",
+       "P2P PROVISION RSP",
+       "P2P PUBLIC ACT REV"
+   };
 
-/*Table 75—P2P action frame type*/
-char p2p_action_trace[][30] = {
-    "P2P NOA",
-    "P2P PRECENCE REQ",
-    "P2P PRECENCE RSP",
-    "P2P GO DISCOVERY REQ",
-    "P2P ACT REV"
-};
+   return type < ARRAY_SIZE(p2p_pub_action_trace) ? p2p_pub_action_trace[type] : "p2p_pub NULL";
+}
+
+const char *p2p_action_trace_name(int type)
+{
+   /*Table 75—P2P action frame type*/
+   static const char *p2p_action_trace[] = {
+       "P2P NOA",
+       "P2P PRESENCE REQ",
+       "P2P PRESENCE RSP",
+       "P2P GO DISCOVERY REQ",
+       "P2P ACT REV"
+   };
+
+   return type < ARRAY_SIZE(p2p_action_trace) ? p2p_action_trace[type] : "p2p_action NULL";
+}
 
 u32 aml_get_p2p_ie_offset(const u8 *buf, u32 frame_len, u8 element_offset)
 {
@@ -96,6 +106,7 @@ u16 aml_scc_p2p_rewrite_chan_list(u8* buf, u32 offset, u8 target_chan_no, enum n
     u8 chan_list_buf[200] = {0,};
     u32 chan_list_idx = 0;
 
+    /*coverity[TAINTED_SCALAR]*/
     chan_list_ie_len = buf[offset + 1] | (buf[offset + 2] << 8);
     if (chan_list_ie_len < MIN_CHAN_LIST_IE_LEN || chan_list_ie_len > MAX_CHAN_LIST_BUF_LEN) {
         return 0;
@@ -386,7 +397,7 @@ void aml_rx_parse_p2p_chan_list(u8 *buf, u32 frame_len)
     }
 }
 
-bool aml_filter_rtsp_frame(struct aml_vif *vif, u32 len, u8 *data, AML_SP_STATUS_E sp_status)
+bool aml_filter_rtsp_frame(const struct aml_vif *vif, u32 len, const u8 *data, AML_SP_STATUS_E sp_status)
 {
     u32 i = 0;
     u32 ip_hdr_len;

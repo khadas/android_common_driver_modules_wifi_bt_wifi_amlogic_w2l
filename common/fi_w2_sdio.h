@@ -64,10 +64,6 @@
 #define USB_WRITE_SRAM_LEN 480
 #define USB_TX_ADDRESSTABLE_NUM  TX_PAGE_NUM_SMALL/2
 
-//When setting bit4 to 1, enable auto tx of func4, otherwise disable
-#define RG_SCFG_FUNC1_AUTO_TX  0x8181
-
-
 #define WIFI_SDIO_IF    (0xa05000)
 
 /*BIT(0): TX DONE intr, BIT(1): RX DONE intr*/

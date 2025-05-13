@@ -8,7 +8,6 @@
  ******************************************************************************
  */
 
-#include "aml_defs.h"
 #include "aml_tx.h"
 #include "ipc_host.h"
 #include "aml_events.h"
@@ -112,19 +111,12 @@ static inline int aml_txq_vif_idx(struct aml_vif *vif, u8 type)
 
 struct aml_txq *aml_txq_sta_get(struct aml_sta *sta, u8 tid, struct aml_hw *aml_hw)
 {
+    BUG_ON(!sta);
+    BUG_ON(!aml_hw->txq);
+
     if (tid >= NX_NB_TXQ_PER_STA)
         tid = 0;
 
-#ifdef CONFIG_AML_PREALLOC_BUF_STATIC
-    if (!sta) {
-        AML_INFO("aml sta is null, return null in case of race condition");
-        return NULL;
-    }
-    if (!aml_hw->txq) {
-        AML_INFO("aml txq is null");
-        return NULL;
-    }
-#endif
     return &aml_hw->txq[aml_txq_sta_idx(sta, tid)];
 }
 
@@ -215,6 +207,7 @@ static void aml_txq_init(struct aml_txq *txq, int idx, u8 status,
     txq->amsdu_len = 0;
 #endif /* CONFIG_AML_AMSDUS_TX */
 #endif /* CONFIG_AML_SOFTMAC */
+    /* coverity[side_effect_free] - standard kernel interface */
     spin_lock_init(&txq->txq_lock);
 }
 
@@ -271,8 +264,8 @@ void aml_txq_drop_skb(struct aml_txq *txq, struct sk_buff *skb, struct aml_hw *a
     if (retry_packet) {
         txq->nb_retry--;
         if (txq->nb_retry == 0) {
-            WARN(skb != txq->last_retry_skb,
-                 "last dropped retry buffer is not the expected one");
+            if (skb != txq->last_retry_skb)
+                AML_ERR("last dropped retry buffer is not the expected one");
             txq->last_retry_skb = NULL;
         }
     }
@@ -437,11 +430,14 @@ void aml_txq_vif_deinit(struct aml_hw * aml_hw, struct aml_vif *aml_vif)
 void aml_txq_sta_init(struct aml_hw *aml_hw, struct aml_sta *aml_sta,
                        u8 status)
 {
-    struct aml_txq *txq;
+    struct aml_txq *txq = NULL;
     int tid, idx;
+    struct aml_vif *aml_vif = NULL;
 
 #ifdef CONFIG_AML_SOFTMAC
     struct ieee80211_sta *sta = aml_to_ieee80211_sta(aml_sta);
+    if (!sta)
+        return;
     idx = aml_txq_sta_idx(aml_sta, 0);
 
     foreach_sta_txq_safe(aml_sta, txq, tid, aml_hw) {
@@ -450,7 +446,10 @@ void aml_txq_sta_init(struct aml_hw *aml_hw, struct aml_sta *aml_sta,
     }
 
 #else
-    struct aml_vif *aml_vif = aml_hw->vif_table[aml_sta->vif_idx];
+    aml_vif = aml_hw->vif_table[aml_sta->vif_idx];
+    if (!aml_vif)
+        return;
+
     idx = aml_txq_sta_idx(aml_sta, 0);
 
     foreach_sta_txq_safe(aml_sta, txq, tid, aml_hw) {
@@ -474,7 +473,7 @@ void aml_txq_sta_init(struct aml_hw *aml_hw, struct aml_sta *aml_sta,
  */
 void aml_txq_sta_deinit(struct aml_hw *aml_hw, struct aml_sta *aml_sta)
 {
-    struct aml_txq *txq;
+    struct aml_txq *txq = NULL;
     int tid;
 
     foreach_sta_txq_safe(aml_sta, txq, tid, aml_hw) {
@@ -630,9 +629,9 @@ static bool aml_txq_drop_old_traffic(struct aml_txq *txq, struct aml_hw *aml_hw,
                 txq->sta->ps.sp_cnt[txq->ps_id] --;
                 if (txq->push_limit)
                     txq->push_limit--;
-                if (WARN(((txq->ps_id == UAPSD_ID) &&
-                          (txq->sta->ps.sp_cnt[txq->ps_id] == 0)),
-                         "Drop last packet of UAPSD service period")) {
+                if ((txq->ps_id == UAPSD_ID) &&
+                    (txq->sta->ps.sp_cnt[txq->ps_id] == 0)) {
+                    AML_ERR("Drop last packet of UAPSD service period");
                     // TODO: inform FW to end SP
                 }
             }
@@ -676,7 +675,7 @@ static int aml_vif_txqs_dump(struct aml_hw *aml_hw, void *ptr)
 
 static void aml_txq_drop_dump(struct aml_vif *vif, const char *txq_name)
 {
-    struct aml_txq *txq;
+    struct aml_txq *txq = NULL;
     int tid;
     bool csa_stop = false;
     AML_ERR("VIF%d/%s: Dropped packet(s) in %s TXQ(s)\n",
@@ -722,7 +721,7 @@ static bool aml_txq_drop_ap_vif_old_traffic(struct aml_vif *vif)
     spin_lock_bh(&vif->vif_lock);
     if (vif->ap.sta_list.next) {
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
-            struct aml_txq *txq;
+            struct aml_txq *txq = NULL;
             int tid;
             foreach_sta_txq_safe(sta, txq, tid, vif->aml_hw) {
                 pkt_queued |= aml_txq_drop_old_traffic(txq, vif->aml_hw,
@@ -976,7 +975,7 @@ void aml_txq_sta_start(struct aml_sta *aml_sta, u16 reason
 #endif
                         )
 {
-    struct aml_txq *txq;
+    struct aml_txq *txq = NULL;
     int tid;
 
     trace_txq_sta_start(aml_sta->sta_idx);
@@ -1009,7 +1008,7 @@ void aml_txq_sta_stop(struct aml_sta *aml_sta, u16 reason
 #endif
                        )
 {
-    struct aml_txq *txq;
+    struct aml_txq *txq = NULL;
     int tid;
 
     if (!aml_sta)
@@ -1908,7 +1907,7 @@ void aml_hwq_init(struct aml_hw *aml_hw)
 
 int aml_txq_is_empty(struct aml_vif *aml_vif, struct aml_sta *aml_sta)
 {
-    struct aml_txq *txq;
+    struct aml_txq *txq = NULL;
     int tid;
     int i;
 

@@ -466,7 +466,6 @@ enum mac_connection_flags
     /// Flag indicating Connection request if part of FT over DS
     FT_OVER_DS = BIT(6),
     WPA3_SAE_IN_USE = BIT(7),
-    OPEN_IN_USE = BIT(8),
 };
 
 /// Max number of FTM responders per request

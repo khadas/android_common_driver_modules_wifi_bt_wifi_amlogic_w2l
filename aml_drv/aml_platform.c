@@ -65,7 +65,7 @@ extern unsigned int flag_end;
 extern struct pcie_mem_map_struct pcie_ep_addr_range[PCIE_TABLE_NUM];
 #endif
 
-extern void aml_bus_state_detect_deinit();
+extern void aml_bus_state_detect_deinit(void);
 
 struct pci_dev *g_pci_dev = NULL;
 
@@ -474,7 +474,7 @@ static int aml_plat_ihex_fw_upload(struct aml_plat *aml_plat, u8* fw_addr,
             case IHEX_REC_START_SEG_ADD:
             default:
             {
-                dev_err(dev, "ihex: record type %d not supported\n", rec_type);
+                AML_ERR("ihex: record type %d not supported\n", rec_type);
                 load_fw = 0;
             }
         }
@@ -494,7 +494,7 @@ static int aml_plat_ihex_fw_upload(struct aml_plat *aml_plat, u8* fw_addr,
     release_firmware(fw);
 
     if (err)
-        dev_err(dev, "%s: Invalid ihex record around line %d\n", filename, rec_idx);
+        AML_ERR("%s: Invalid ihex record around line %d\n", filename, rec_idx);
 
     return err;
 }
@@ -513,10 +513,10 @@ static u32 aml_plat_get_rf(struct aml_plat *aml_plat)
     ver = AML_REG_READ(aml_plat, AML_ADDR_SYSTEM, MDM_HDMCONFIG_ADDR);
 
     ver = __MDM_PHYCFG_FROM_VERS(ver);
-    WARN(((ver != MDM_PHY_CONFIG_TRIDENT) &&
-          (ver != MDM_PHY_CONFIG_CATAXIA) &&
-          (ver != MDM_PHY_CONFIG_KARST)),
-         "Unknown PHY version 0x%08x\n", ver);
+    if ((ver != MDM_PHY_CONFIG_TRIDENT) &&
+        (ver != MDM_PHY_CONFIG_CATAXIA) &&
+        (ver != MDM_PHY_CONFIG_KARST))
+        AML_INFO("Unknown PHY version 0x%08x\n", ver);
 
     return ver;
 }
@@ -618,8 +618,7 @@ static int aml_plat_agc_load(struct aml_plat *aml_plat)
 
         if (!(AML_REG_READ(aml_plat, AML_ADDR_SYSTEM,
                             RIU_AGCMEMBISTSTAT_ADDR) & BIT(0))) {
-            dev_err(aml_platform_get_dev(aml_plat),
-                    "AGC RAM not loaded correctly 0x%08x\n",
+            AML_ERR("AGC RAM not loaded correctly 0x%08x\n",
                     AML_REG_READ(aml_plat, AML_ADDR_SYSTEM,
                                   RIU_AGCMEMSIGNATURESTAT_ADDR));
             ret = -EIO;
@@ -720,8 +719,8 @@ static int aml_plat_rf_fw_load(struct aml_hw *aml_hw)
     err = request_firmware(&fw, AML_CATAXIA_FW_NAME, dev);
     if (err)
     {
-        dev_err(dev, "Make sure your board has up-to-date packages.");
-        dev_err(dev, "Run \"sudo smart update\" \"sudo smart upgrade\" commands.\n");
+        AML_ERR("Make sure your board has up-to-date packages.");
+        AML_ERR("Run \"sudo smart update\" \"sudo smart upgrade\" commands.\n");
         return err;
     }
 
@@ -888,6 +887,7 @@ static void* aml_term_save_config(struct aml_plat *aml_plat)
         return NULL;
 
     reg_value = res;
+    /* coverity[INFINITE_LOOP] - Condition "i < size" is always true so that the loop cannot exit.*/
     for (i = 0; i < size; i++) {
         *reg_value++ = AML_REG_READ(aml_plat, AML_ADDR_SYSTEM,
                                      *reg_list++);
@@ -915,7 +915,7 @@ static void aml_term_restore_config(struct aml_plat *aml_plat,
         return;
 
     size = aml_plat->get_config_reg(aml_plat, &reg_list);
-
+    /* coverity[INFINITE_LOOP] - Condition "i < size" is always true so that the loop cannot exit.*/
     for (i = 0; i < size; i++) {
         AML_REG_WRITE(*reg_value++, aml_plat, AML_ADDR_SYSTEM,
                        *reg_list++);
@@ -1569,8 +1569,10 @@ static int aml_sdio_usb_create_thread(struct aml_hw *aml_hw)
     if (!aml_hw->aml_txcfm_task)
         return -1;
 
+#ifdef SDIO_MODE_ON
     if (aml_bus_type == SDIO_MODE)
         return 0;
+#endif
 
     sema_init(&aml_hw->aml_irq_sem, 0);
     aml_hw->aml_irq_task_quit = 0;
@@ -1718,10 +1720,11 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
     struct aml_plat *aml_plat = aml_hw->plat;
     int ret = 0;
     RG_DPLL_A6_FIELD_T rg_dpll_a6;
-    unsigned int mac_clk_reg;
     unsigned int sram_data;
     int wait_cnt = 0;
     uint32_t usb_mode = 0;
+
+    AML_FN_ENTRY();
 
     if (aml_plat->enabled)
         return 0;
@@ -1735,6 +1738,12 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
 
     /*bpll not init*/
     if (rg_dpll_a6.b.ro_bbpll_done != 1) {
+#ifdef CONFIG_AML_RECOVERY
+        if ((aml_recy != NULL) && (aml_recy->reason != RECY_REASON_CODE_BUS_ERR)) {
+            AML_INFO("recy reason 0x%02x, a6:0x%08x\n", aml_recy->reason, rg_dpll_a6.data);
+            return -1;
+        }
+#endif
         bbpll_init(aml_plat);
         ret = bbpll_start(aml_plat);
 
@@ -1833,6 +1842,7 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
         wait_cnt++;
         if (wait_cnt > 50) {//about 1s
             AML_ERR("error found! start FW fail! sram:%08x\n", sram_data);
+            /*coverity[UNUSED_VALUE] --stored value is not used.*/
             wait_cnt = 0;
             return -1;
         }
@@ -1903,9 +1913,13 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
 #else
     aml_hw->tsq = 0;
 #endif
+#ifdef SDIO_MODE_ON
     if (aml_bus_type == SDIO_MODE) {
         aml_hw->g_tx_param.tx_page_once = SDIO_PAGE_MAX;
-    } else {
+    }
+    else
+#endif
+    {
         aml_hw->g_tx_param.tx_page_once = USB_PAGE_MAX;
     }
     aml_hw->g_tx_param.txcfm_trigger_tx_thr = TXCFM_TRIGGER_TX_THR;
@@ -2202,10 +2216,16 @@ void aml_platform_off(struct aml_hw *aml_hw, void **config)
     if (config)
         *config = aml_term_save_config(aml_hw->plat);
 
+#ifdef CONFIG_AML_SDIO_IRQ_VIA_GPIO
+    if (aml_hw->plat->disable)
+        aml_hw->plat->disable(aml_hw);
+#else
+    /*FIXME:maybe sdio dat1 intr need*/
     if (!bus_state_detect.is_recy_ongoing) {
         if (aml_hw->plat->disable)
             aml_hw->plat->disable(aml_hw);
     }
+#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0) // template solution for S905L3A
 #ifndef CONFIG_AML_USE_TASK
@@ -2394,7 +2414,8 @@ int aml_platform_register_usb_drv(void)
     aml_plat->get_address = aml_get_address;
     aml_plat->ack_irq = aml_usb_ack_irq;
 
-    aml_platform_init(aml_plat, &drv_data);
+    /*coverity[value_overwrite]*/
+    ret = aml_platform_init(aml_plat, &drv_data);
     dev_set_drvdata(&g_udev->dev, drv_data);
     // if usb disconnect, system can't get @drv_data from dev, so we save it
     g_aml_hw = drv_data;
@@ -2407,7 +2428,7 @@ int aml_platform_register_usb_drv(void)
 void aml_platform_unregister_usb_drv(void)
 {
     struct aml_hw *aml_hw;
-    struct aml_plat *aml_plat;
+    struct aml_plat *aml_plat = NULL;
 
     AML_DBG(AML_FN_ENTRY_STR);
 
@@ -2484,6 +2505,7 @@ int aml_platform_register_sdio_drv(void)
     struct sdio_func *func = aml_priv_to_func(SDIO_FUNC7);
 
     if (!g_sdio_driver_insmoded) {
+        /*coverity[UNUSED_VALUE] -- stored value is overwritten before it can be used.*/
         ret = aml_sdio_init();
     }
     if ((!g_sdio_after_porbe) ||
@@ -2535,7 +2557,7 @@ int aml_platform_register_sdio_drv(void)
 void aml_platform_unregister_sdio_drv(void)
 {
     struct aml_hw *aml_hw;
-    struct aml_plat *aml_plat;
+    struct aml_plat *aml_plat = NULL;
     struct sdio_func *func = aml_priv_to_func(SDIO_FUNC7);
 
     AML_DBG(AML_FN_ENTRY_STR);
@@ -2696,8 +2718,10 @@ static u8* aml_pci_get_address(struct aml_plat *aml_plat, int addr_name,
 #endif
     struct aml_pci *aml_pci = (struct aml_pci *)aml_plat->priv;
 
-    if (WARN(addr_name >= AML_ADDR_MAX, "Invalid address %d", addr_name))
+    if (addr_name >= AML_ADDR_MAX) {
+        AML_ERR("Invalid address %d", addr_name);
         return NULL;
+    }
 
 #ifdef CONFIG_AML_FPGA_PCIE
 

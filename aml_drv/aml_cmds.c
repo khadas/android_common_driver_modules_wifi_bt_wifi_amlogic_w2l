@@ -48,15 +48,6 @@ static void cmd_dump(const struct aml_cmd *cmd)
 #endif
 }
 
-#define CMD_PRINT(cmd) do { \
-    if (cmd->id != ME_TRAFFIC_IND_REQ) { \
-        AML_INFO("cmd tkn[%d]  flags:%04x  result:%3d  cmd:%4d-%-24s - reqcfm(%4d-%-s)\n", \
-               cmd->tkn, cmd->flags, cmd->result, cmd->id, cmd->id == MM_OTHER_REQ ? AML_MM_OTHER_CMD2STR(cmd) : AML_ID2STR(cmd->id), \
-               cmd->reqid, (((cmd->flags & AML_CMD_FLAG_REQ_CFM) && \
-               (cmd->reqid != (lmac_msg_id_t)-1)) ? AML_ID2STR(cmd->reqid) : "none")); \
-    } \
-} while (0);
-
 /**
  *
  */
@@ -79,7 +70,6 @@ static void cmd_complete(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
     cmd->flags |= AML_CMD_FLAG_DONE;
     if (cmd->flags & AML_CMD_FLAG_NONBLOCK) {
         kfree(cmd);
-        cmd = NULL;
     } else {
         if (AML_CMD_WAIT_COMPLETE(cmd->flags)) {
             cmd->result = 0;
@@ -93,6 +83,7 @@ int aml_msg_task(void *data)
     struct aml_hw *aml_hw = (struct aml_hw *)data;
     struct aml_cmd_mgr *cmd_mgr = &aml_hw->cmd_mgr;
     struct aml_cmd *cmd = NULL;
+    bool found;
 
     aml_sched_rt_set(SCHED_RR, AML_TASK_PRI);
     while (!aml_hw->aml_msg_task_quit) {
@@ -107,21 +98,23 @@ int aml_msg_task(void *data)
         }
 
         spin_lock_bh(&cmd_mgr->lock);
-        cmd = NULL;
+        found = false;
         list_for_each_entry(cmd, &cmd_mgr->cmds, list) {
             if (cmd->flags & AML_CMD_FLAG_WAIT_PUSH) {
+                found = true;
                 break;
             }
         }
         spin_unlock_bh(&cmd_mgr->lock);
 
-        if (cmd != NULL) {
+        if (found) {
             CMD_PRINT(cmd);
             spin_lock_bh(&cmd_mgr->lock);
             cmd->flags &= ~AML_CMD_FLAG_WAIT_PUSH;
             spin_unlock_bh(&cmd_mgr->lock);
 
             trace_msg_send(cmd->id);
+            /* coverity[missing_lock] - spin_unlock can't sleep */
             aml_ipc_msg_push(aml_hw, cmd, AML_CMD_A2EMSG_LEN(cmd->a2e_msg));
             spin_lock_bh(&cmd_mgr->lock);
             if (cmd->a2e_msg) {
@@ -179,7 +172,7 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
                     struct aml_vif *vif = aml_hw->vif_table[i];
                     for (i = 0; i < CMD_CRASH_FW_PC_NUM; i++) {
                         AML_INFO("fw_pc:%08x", (aml_read_reg(vif->ndev, AML_FW_PC_POINTER) / 0x40));
-                        mdelay(100);
+                        mdelay(50);
                     }
                     break;
                 }
@@ -243,6 +236,7 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
             spin_unlock_bh(&cmd_mgr->lock);
         } else {
             spin_unlock_bh(&cmd_mgr->lock);
+            /* coverity[missing_lock] - spin_unlock can't sleep */
             aml_ipc_msg_push(aml_hw, cmd, AML_CMD_A2EMSG_LEN(cmd->a2e_msg));
             spin_lock_bh(&cmd_mgr->lock);
             if (cmd->a2e_msg) {
@@ -284,11 +278,9 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
                 tout = tout -5;
             }
         }
+
         if (!ret || tout/5 == 0) {
             u32 i;
-#ifdef CONFIG_PT_MODE
-            static u8 g_fw_recovery_ongoing = 0;
-#endif
             struct aml_vif *vif = NULL;
             for (i = 0; i < NX_VIRT_DEV_MAX; i++) {
                 if (aml_hw->vif_table[i] != NULL) {
@@ -296,6 +288,7 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
                     break;
                 }
             }
+
             spin_lock_bh(&cmd_mgr->lock);
             if (list_empty(&cmd_mgr->cmds)) {
                 spin_unlock_bh(&cmd_mgr->lock);
@@ -303,20 +296,40 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
                 return 0;
             }
             spin_unlock_bh(&cmd_mgr->lock);
+
             AML_ERR("cmd timed-out\n");
             cmd_dump(cmd);
+
             spin_lock_bh(&cmd_mgr->lock);
             cmd_mgr->state = AML_CMD_MGR_STATE_CRASHED;
-#ifdef CONFIG_AML_RECOVERY
-            aml_recy_trigger(aml_hw, RECY_REASON_CODE_CMD_CRASH);
-#endif
+
             if (!(cmd->flags & AML_CMD_FLAG_DONE)) {
                 cmd->result = -ETIMEDOUT;
                 cmd_complete(cmd_mgr, cmd);
             }
             spin_unlock_bh(&cmd_mgr->lock);
+
+            if (aml_recy->recy_test.cmd_timeout_test == 0) {
+                for (i = 0; i < CMD_CRASH_FW_PC_NUM; i++) {
+                    AML_INFO("fw_pc:%08x\n", (AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, AML_FW_PC_POINTER) / 0x40));
+                    mdelay(50);
+                }
+            }
+
+#ifdef CONFIG_AML_RECOVERY
+#ifdef SDIO_MODE_ON
+            if (aml_bus_type == SDIO_MODE) {
+                if (aml_recy->recy_test.cmd_timeout_test == 0)
+                    AML_INFO("irq status:%08x\n", AML_REG_READ(aml_hw->plat, 0, RG_WIFI_IF_HOST_IRQ_ST));
+            }
+#endif
+            aml_recy_trigger(aml_hw, RECY_REASON_CODE_CMD_CRASH);
+#endif
+
 #ifdef CONFIG_PT_MODE
             if (aml_bus_type == SDIO_MODE) {
+                static u8 g_fw_recovery_ongoing = 0;
+
                 if (bus_state_detect.is_drv_load_finished) {
                     if (!g_fw_recovery_ongoing) {
                         g_fw_recovery_ongoing = 1;
@@ -327,10 +340,6 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
                 }
             }
 #endif
-            for (i = 0; i < CMD_CRASH_FW_PC_NUM; i++) {
-                AML_INFO("fw_pc:%08x\n", (AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, AML_FW_PC_POINTER) / 0x40));
-                mdelay(100);
-            }
         }
         #endif
     }
@@ -434,9 +443,8 @@ static int cmd_mgr_msgind(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd_e2amsg *ms
                 found = true;
                 cmd->flags &= ~AML_CMD_FLAG_WAIT_CFM;
 
-                if (WARN((msg->param_len > AML_CMD_E2AMSG_LEN_MAX),
-                         "Unexpect E2A msg len %d > %d\n", msg->param_len,
-                         AML_CMD_E2AMSG_LEN_MAX)) {
+                if (msg->param_len > AML_CMD_E2AMSG_LEN_MAX) {
+                    AML_ERR("Unexpect E2A msg len %d > %d\n", msg->param_len, AML_CMD_E2AMSG_LEN_MAX);
                     msg->param_len = AML_CMD_E2AMSG_LEN_MAX;
                 }
 
@@ -540,6 +548,7 @@ void aml_cmd_mgr_init(struct aml_cmd_mgr *cmd_mgr)
 
     INIT_LIST_HEAD(&cmd_mgr->cmds);
 
+    /* coverity[side_effect_free] - standard kernel interface */
     spin_lock_init(&cmd_mgr->lock);
     cmd_mgr->state = AML_CMD_MGR_STATE_INITED;
     cmd_mgr->max_queue_sz = AML_CMD_MAX_QUEUED;

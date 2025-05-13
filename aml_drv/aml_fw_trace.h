@@ -21,6 +21,9 @@
 #define TRACE_LEVEL_WRITE        0
 
 #define MAX_PARAM_LEN (1824)
+
+struct aml_hw;
+
 /**
  * struct aml_fw_trace_desc - Trace buffer info as provided by fw in ipc
  *
@@ -195,6 +198,6 @@ static inline bool aml_fw_trace_empty(struct aml_fw_trace_buf *shared_buf)
 }
 int aml_log_nl_init(void);
 void aml_log_nl_destroy(void);
-int aml_send_log_to_user(char *pbuf, uint16_t len, int msg_type);
+int aml_send_log_to_user(char *pbuf, int len, int msg_type);
 
 #endif /* _AML_FW_TRACE_H_ */

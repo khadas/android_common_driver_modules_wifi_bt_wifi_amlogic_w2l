@@ -23,6 +23,7 @@
 #include "aml_radar.h"
 #include "aml_tx.h"
 #include "aml_rate.h"
+#include "aml_defs.h"
 
 extern int aml_set_fwlog_cmd(struct net_device *dev, int mode);
 
@@ -338,7 +339,7 @@ int aml_dbgfs_txq_sta(char *buf, size_t size, struct aml_sta *aml_sta,
                               struct aml_hw *aml_hw)
 {
     int tid, res, idx = 0;
-    struct aml_txq *txq;
+    struct aml_txq *txq = NULL;
 #ifdef CONFIG_AML_SOFTMAC
     struct ieee80211_sta *sta = aml_to_ieee80211_sta(aml_sta);
 #endif /* CONFIG_AML_SOFTMAC */
@@ -404,12 +405,12 @@ int aml_dbgfs_txq_vif(char *buf, size_t size, struct aml_vif *aml_vif,
     struct aml_sta *aml_sta, *tmp;
 
 #ifdef CONFIG_AML_FULLMAC
-    res = scnprintf(&buf[idx], size, VIF_HDR, aml_vif->vif_index, aml_vif->ndev->name);
-    idx += res;
-    size -= res;
     if (!aml_vif->up || aml_vif->ndev == NULL)
         return idx;
 
+    res = scnprintf(&buf[idx], size, VIF_HDR, aml_vif->vif_index, aml_vif->ndev->name);
+    idx += res;
+    size -= res;
 #else
     int ac;
     char ac_name[2] = {'0', '\0'};
@@ -699,9 +700,9 @@ static ssize_t aml_dbgfs_sys_stats_read(struct file *file,
     if (cfm.stats_time == 0)
         return 0;
 
-    sleep_int = div_u64_rem(cfm.cpu_sleep_time * 100, cfm.stats_time, &rem);
+    sleep_int = div_u64_rem((u64)cfm.cpu_sleep_time * 100, cfm.stats_time, &rem);
     sleep_frac = div_u64(rem * 10,  cfm.stats_time);
-    doze_int = div_u64_rem(cfm.doze_time * 100, cfm.stats_time, &rem);
+    doze_int = div_u64_rem((u64)cfm.doze_time * 100, cfm.stats_time, &rem);
     doze_frac = div_u64(rem * 10, cfm.stats_time);
 
     len += scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
@@ -1081,9 +1082,11 @@ static ssize_t aml_dbgfs_enable_read(struct file *file,
     int ret;
     ssize_t read;
 
+    spin_lock_bh(&priv->radar.lock);
     ret = scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
                     "RIU=%d FCU=%d\n", priv->radar.dpd[AML_RADAR_RIU]->enabled,
                     priv->radar.dpd[AML_RADAR_FCU]->enabled);
+    spin_unlock_bh(&priv->radar.lock);
 
     read = simple_read_from_buffer(user_buf, count, ppos, buf, ret);
 
@@ -1456,7 +1459,7 @@ static ssize_t aml_dbgfs_twt_request_write(struct file *file,
     /* Get the content of the file */
     while (line != NULL)
     {
-        if (sscanf(line, "%s = %d", param, &val) == 2)
+        if (sscanf(line, "%29s = %d", param, &val) == 2)
         {
             i = 0;
             found = false;
@@ -1473,7 +1476,7 @@ static ssize_t aml_dbgfs_twt_request_write(struct file *file,
 
             if (!found)
             {
-                dev_err(priv->dev, "%s: parameter %s is not valid\n", __func__, param);
+                AML_ERR("parameter %s is not valid\n", param);
                 goto out;
             }
 
@@ -1504,7 +1507,7 @@ static ssize_t aml_dbgfs_twt_request_write(struct file *file,
         }
         else
         {
-            dev_err(priv->dev, "%s: Impossible to read TWT configuration option\n", __func__);
+            AML_ERR("Impossible to read TWT configuration option\n");
             goto out;
         }
         line = strchr(line, ',');
@@ -1515,7 +1518,7 @@ static ssize_t aml_dbgfs_twt_request_write(struct file *file,
 
     if (setup_command == -1)
     {
-        dev_err(priv->dev, "%s: TWT missing setup command\n", __func__);
+        AML_ERR("TWT missing setup command\n");
         goto out;
     }
 
@@ -1584,7 +1587,7 @@ static ssize_t aml_dbgfs_twt_teardown_write(struct file *file,
 
     if (sscanf(line, "flow_id = %d", (int *) &twt_teardown.id) != 1)
     {
-        dev_err(priv->dev, "%s: Invalid TWT configuration\n", __func__);
+        AML_ERR("Invalid TWT configuration\n");
         return -EINVAL;
     }
 
@@ -1876,14 +1879,11 @@ error_after_dir:
     aml_debugfs->dir_twt_sta[sta->sta_idx] = NULL;
 
 error:
-    dev_err(aml_hw->dev,
-        "Error while registering debug entry for sta %d\n", sta->sta_idx);
+    AML_ERR("Error while registering debug entry for sta %d\n", sta->sta_idx);
 }
 
 static void _aml_dbgfs_unregister_sta(struct aml_debugfs *aml_debugfs, struct aml_sta *sta)
 {
-    struct aml_hw *aml_hw = container_of(aml_debugfs, struct aml_hw, debugfs);
-
     debugfs_remove_recursive(aml_debugfs->dir_sta[sta->sta_idx]);
 
     /* If fix rate was set for this station, save the configuration in case
@@ -1915,14 +1915,14 @@ static void aml_sta_work(struct work_struct *ws)
 
     sta_idx = aml_debugfs->sta_idx;
     if (sta_idx >= (NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX)) {
-        WARN(1, "Invalid sta index %d", sta_idx);
+        AML_ERR("Invalid sta index %d", sta_idx);
         return;
     }
 
     aml_debugfs->sta_idx = AML_STA_ID_UNKNOWN;
     sta = aml_hw->sta_table + sta_idx;
     if (!sta) {
-        WARN(1, "Invalid sta %d", sta_idx);
+        AML_ERR("Invalid sta index %d", sta_idx);
         return;
     }
 

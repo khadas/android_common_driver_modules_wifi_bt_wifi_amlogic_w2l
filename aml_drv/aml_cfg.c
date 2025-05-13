@@ -161,7 +161,8 @@ static void aml_cfg_store_tag(struct file *fp, const char *tag_name, const char 
         goto out;
     }
 
-    sprintf(lbuf, "%s=%s\n", tag_name, tag_value);
+    /*coverity[suspicious_sizeof]*/
+    snprintf(lbuf, sizeof(lbuf), "%s=%s\n", tag_name, tag_value);
     AML_INFO("store %s=%s(len=%d) tag to file\n", tag_name, tag_value, strlen(lbuf));
 
     aml_cfg_read(fp, fbuf, AML_CFG_FBUF_MAXLEN);
@@ -169,7 +170,8 @@ static void aml_cfg_store_tag(struct file *fp, const char *tag_name, const char 
         AML_ERR("store tag name exceed max file len(%d)", AML_CFG_FBUF_MAXLEN);
         goto out;
     }
-    sprintf(fbuf, "%s", lbuf);
+    /*coverity[suspicious_sizeof]*/
+    snprintf(fbuf, sizeof(fbuf), "%s", lbuf);
     aml_cfg_write(fp, fbuf, strlen(fbuf));
 
 out:
@@ -298,6 +300,7 @@ static int aml_cfg_to_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct fi
         }
 #endif
         /* get mac address from efuse */
+        /* coverity[value_overwrite] --Overwriting previous write to "ret"*/
         ret = aml_cfg_get_macaddr(aml_hw, vif0_mac);
         if (ret == 0 && !IS_BCST_MAC(vif0_mac) && !IS_ZERO_MAC(vif0_mac)) {
             aml_cfg_check_macaddr(vif0_mac, 0);
@@ -369,6 +372,7 @@ static int aml_cfg_from_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct 
         return -1;
     }
 
+    /* coverity[value_overwrite] --Overwriting previous write to "ret"*/
     ret = aml_cfg_read(fp, fbuf, AML_CFG_FBUF_MAXLEN);
     if (ret >= AML_CFG_FBUF_MAXLEN) {
         AML_ERR("read file data error");
@@ -417,7 +421,7 @@ static int aml_cfg_from_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct 
         tag_ptr = aml_cfg_find_tag(fbuf, strlen(fbuf),
                 "VIF0_MACADDR=", strlen("00:00:00:00:00:00"));
         if (tag_ptr) {
-            sscanf((const char *)tag_ptr,
+            ret = sscanf((const char *)tag_ptr,
                     "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
                     cfg->vif0_mac + 0, cfg->vif0_mac + 1,
                     cfg->vif0_mac + 2, cfg->vif0_mac + 3,
@@ -429,7 +433,7 @@ static int aml_cfg_from_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct 
         tag_ptr = aml_cfg_find_tag(fbuf, strlen(fbuf),
                 "VIF1_MACADDR=", strlen("00:00:00:00:00:00"));
         if (tag_ptr) {
-            sscanf((const char *)tag_ptr,
+            ret = sscanf((const char *)tag_ptr,
                     "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
                     cfg->vif1_mac + 0, cfg->vif1_mac + 1,
                     cfg->vif1_mac + 2, cfg->vif1_mac + 3,
@@ -441,7 +445,7 @@ static int aml_cfg_from_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct 
         tag_ptr = aml_cfg_find_tag(fbuf, strlen(fbuf),
                 "VIF2_MACADDR=", strlen("00:00:00:00:00:00"));
         if (tag_ptr) {
-            sscanf((const char *)tag_ptr,
+            ret = sscanf((const char *)tag_ptr,
                     "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
                     cfg->vif2_mac + 0, cfg->vif2_mac + 1,
                     cfg->vif2_mac + 2, cfg->vif2_mac + 3,
@@ -506,6 +510,7 @@ int aml_cfg_parse(struct aml_hw *aml_hw, struct aml_cfg *cfg)
     struct file *fp = NULL;
     int status = -1;
 
+    /* coverity[value_overwrite] --Overwriting previous write to "status"*/
     status = aml_cfg_create(path, &fp);
     switch (status) {
         case AML_CFG_EXIST:
@@ -542,7 +547,7 @@ int aml_get_mac_addr_from_conftxt(unsigned int *efuse_data_l, unsigned int *efus
         AML_ERR("kzalloc fbuf err\n");
         return -ENOMEM;
     }
-
+    /* coverity[value_overwrite] --Overwriting previous write to "ret"*/
     ret = aml_cfg_retrieve(path, fbuf, AML_CFG_FBUF_MAXLEN);
     if (ret >= AML_CFG_FBUF_MAXLEN) {
         AML_ERR("retrieve file data error\n");
@@ -719,7 +724,7 @@ int aml_cfg_parse_phy(struct aml_hw *aml_hw, const char *filename,
     struct file *fp; \
     int i;\
     for (i = 0; i < 4; i++) { \
-        sprintf(path, "/sys/class/net/%s/queues/rx-%d/rps_cpus", \
+        snprintf(path, sizeof(path), "/sys/class/net/%s/queues/rx-%d/rps_cpus", \
                 (is_sta == 1) ? "wlan0": "ap0", i); \
         fp = aml_cfg_open(path, O_RDWR, 0666); \
         if (!fp) return; \
@@ -733,7 +738,7 @@ int aml_cfg_parse_phy(struct aml_hw *aml_hw, const char *filename,
     struct file *fp; \
     int i;\
     for (i = 0; i < 4; i++) { \
-        sprintf(path, "/sys/class/net/%s/queues/rx-%d/rps_flow_cnt", \
+        snprintf(path, sizeof(path), "/sys/class/net/%s/queues/rx-%d/rps_flow_cnt", \
                 (is_sta == 1) ? "wlan0": "ap0", i); \
         fp = aml_cfg_open(path, O_RDWR, 0666); \
         if (!fp) return; \
@@ -745,7 +750,7 @@ int aml_cfg_parse_phy(struct aml_hw *aml_hw, const char *filename,
 #define AML_CFG_RPS_SOCK()  do { \
     char path[128]; \
     struct file *fp; \
-    sprintf(path, "/proc/sys/net/core/rps_sock_flow_entries"); \
+    snprintf(path, sizeof(path), "/proc/sys/net/core/rps_sock_flow_entries"); \
     fp = aml_cfg_open(path, O_RDWR, 0666); \
     if (!fp) return; \
     aml_cfg_write(fp, "16384", strlen("16384")); \

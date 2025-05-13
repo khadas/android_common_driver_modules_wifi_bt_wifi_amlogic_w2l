@@ -255,10 +255,7 @@ static inline int aml_usb_irq_task(struct aml_hw *aml_hw)
             if ((atomic_read(&g_wifi_pm.bus_suspend_cnt) == 0)
                 && (atomic_read(&g_wifi_pm.is_shut_down) == 0)
                 && (atomic_read(&g_wifi_pm.drv_suspend_cnt) == 0)
-#ifdef CONFIG_AML_RECOVERY
-                && (aml_recy->host_recy || !aml_recy->trigger)
-#endif
-                ) {
+                && ((!bus_state_detect.bus_err) && (!bus_state_detect.usb_disconnect) && (!bus_state_detect.bus_reset_ongoing))) {
                 ret = aml_usb_irq_urb_submit(aml_hw);
             }
 

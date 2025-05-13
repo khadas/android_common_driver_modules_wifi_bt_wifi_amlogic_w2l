@@ -170,10 +170,13 @@ enum aml_iwpriv_subcmd
     AML_IWP_GET_APF_STATUS = 161,
     AML_IWP_SET_APF_MAC_ADDR = 162,
 #endif
+    AML_IWP_LEGACY_SET_REG = 163,
+    AML_IWP_LEGACY_SET_RF_REG = 164,
 };
 
 #define IW_PRIV_INT_SIZE_MASK   0x01FF
 
 int aml_is_valid_mac_addr(const char* mac, int byte_length);
+int aml_dump_mem(struct aml_hw *aml_hw, int addr, int size);
 
 #endif

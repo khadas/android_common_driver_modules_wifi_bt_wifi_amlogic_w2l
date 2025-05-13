@@ -501,16 +501,13 @@ static int aml_send_msg(struct aml_hw *aml_hw, const void *msg_params,
     struct aml_cmd *cmd;
     bool nonblock;
     bool call_thread;
-    int ret;
+    int ret = 0;
     lmac_msg_id_t sub_id = 0xffff;
     bool is_suspend_resume_msg;
 
     msg = container_of((void *)msg_params, struct lmac_msg, param);
     if ((msg->param_len != 0) && (msg->id == MM_OTHER_REQ))
         sub_id = *(msg->param);
-
-    if (aml_cmd_print_subid_filter(sub_id))
-        AML_DBG(AML_FN_ENTRY_STR);
 
 #ifdef CONFIG_AML_RECOVERY
     if ((aml_bus_type != PCIE_MODE) && (bus_state_detect.bus_err)) {
@@ -595,7 +592,6 @@ static int aml_send_msg(struct aml_hw *aml_hw, const void *msg_params,
     if (!nonblock) {
         if (cmd) {
             kfree(cmd);
-            cmd = NULL;
         }
     }
 
@@ -962,7 +958,7 @@ int aml_send_cancel_roc(struct aml_hw *aml_hw)
 
     AML_DBG(AML_FN_ENTRY_STR);
 
-    aml_tx_cfm_wait_rsp(aml_hw, false, __func__, __LINE__);
+    aml_tx_cfm_wait_rsp(aml_hw, false, (u8 *)__func__, __LINE__);
     /* Build the MM_REMAIN_ON_CHANNEL_REQ message */
     req = aml_msg_zalloc(MM_REMAIN_ON_CHANNEL_REQ, TASK_MM, DRV_TASK_ID,
                           sizeof(struct mm_remain_on_channel_req));
@@ -1055,7 +1051,6 @@ int aml_send_p2p_noa_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
                           struct mm_set_p2p_noa_cfm *cfm)
 {
     struct mm_set_p2p_noa_req *p2p_noa_req;
-    int error;
 
     AML_DBG(AML_FN_ENTRY_STR);
 
@@ -1064,7 +1059,7 @@ int aml_send_p2p_noa_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
         count = 255;
 
     if (duration >= interval) {
-        dev_err(aml_hw->dev, "Invalid p2p NOA config: interval=%d <= duration=%d\n",
+        AML_ERR("Invalid p2p NOA config: interval=%d <= duration=%d\n",
                 interval, duration);
         return -EINVAL;
     }
@@ -1090,10 +1085,8 @@ int aml_send_p2p_noa_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     }
 
     /* Send the MM_SET_2P_NOA_REQ message to LMAC FW */
-    error = aml_send_msg(aml_hw, p2p_noa_req, 1, MM_SET_P2P_NOA_CFM, cfm);
     /* coverity[leaked_storage] - p2p_noa_req will be freed later */
-
-    return (error);
+    return  aml_send_msg(aml_hw, p2p_noa_req, 1, MM_SET_P2P_NOA_CFM, cfm);
 }
 #endif /* CONFIG_AML_P2P_DEBUGFS */
 
@@ -1705,7 +1698,7 @@ int aml_send_scan_req(struct aml_hw *aml_hw, struct ieee80211_vif *vif,
     if (param->ie) {
         if (aml_ipc_buf_a2e_alloc(aml_hw, &aml_hw->scan_ie,
                                    param->ie_len, param->ie)) {
-            dev_err(aml_hw->dev, "Failed to allocate IPC buffer for Scan IEs\n");
+            AML_ERR("Failed to allocate IPC buffer for Scan IEs\n");
             goto error;
         }
 
@@ -2127,6 +2120,9 @@ int aml_send_early_beacon_mode(struct aml_hw *aml_hw, struct early_bcn *early_bc
     struct early_bcn * early_bcn;
     early_bcn = aml_priv_msg_zalloc(MM_SUB_SET_EARLY_BEACON_MODE, sizeof(struct early_bcn));
 
+    if (!early_bcn)
+        return -ENOMEM;
+
     early_bcn->early_bcn_mode = early_bcn_set->early_bcn_mode;
     early_bcn->ie_counter = early_bcn_set->ie_counter;
     early_bcn->element_1 = early_bcn_set->element_1;
@@ -2265,7 +2261,7 @@ int aml_send_me_set_ps_mode(struct aml_hw *aml_hw, u8 ps_mode, bool is_suspend_r
     return ret;
 }
 
-struct element * aml_get_md_ie(struct aml_vif *vif, struct cfg80211_connect_params *sme)
+const struct element * aml_get_md_ie(struct aml_vif *vif, struct cfg80211_connect_params *sme)
 {
     if ((sme->auth_type == NL80211_AUTHTYPE_OPEN_SYSTEM) && (vif->sta.ft_assoc_ies)) {
         /*get mdie*/
@@ -2324,9 +2320,6 @@ int aml_send_sm_connect_req(struct aml_hw *aml_hw,
 
     if (sme->mfp == NL80211_MFP_REQUIRED)
         req->flags |= MFP_IN_USE;
-
-    if (sme->crypto.wpa_versions == 0)
-        req->flags |= OPEN_IN_USE;
 
     req->ctrl_port_ethertype = sme->crypto.control_port_ethertype;
 
@@ -2399,6 +2392,7 @@ int aml_send_sm_connect_req(struct aml_hw *aml_hw,
 
 invalid_param:
     aml_msg_free(aml_hw, req);
+     /* coverity[leaked_storage] - remove_if_req have already freed */
     return -EINVAL;
 }
 
@@ -2484,7 +2478,7 @@ int aml_send_apm_start_req(struct aml_hw *aml_hw, struct aml_vif *vif,
     const u8 *ht_cap_ie;
     u8 rate_len = 0;
     int var_offset = offsetof(struct ieee80211_mgmt, u.beacon.variable);
-    const u8 *var_pos;
+    u8 *var_pos;
     int len, i, error;
     unsigned int addr;
     enum nl80211_band band;
@@ -2551,7 +2545,7 @@ int aml_send_apm_start_req(struct aml_hw *aml_hw, struct aml_vif *vif,
 
     ht_cap_ie = cfg80211_find_ie(WLAN_EID_HT_CAPABILITY, var_pos, len);
     if (ht_cap_ie) {
-        struct ieee80211_ht_cap *ht_cap = ht_cap_ie + 2;
+        struct ieee80211_ht_cap *ht_cap = (struct ieee80211_ht_cap *)(ht_cap_ie + 2);
         ht_cap->cap_info &= ~(IEEE80211_HT_CAP_SGI_20 | IEEE80211_HT_CAP_SGI_40);
         ht_cap->cap_info |= aml_hw->mod_params->sgi ? IEEE80211_HT_CAP_SGI_20 : 0;
         ht_cap->cap_info |= aml_hw->mod_params->use_2040 ? IEEE80211_HT_CAP_SGI_40 : 0;
@@ -2725,7 +2719,7 @@ int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
             aml_hw->plat->hif_sdio_ops->hi_random_ram_write((unsigned char *)param->ie, (unsigned char *)SCANU_ADD_IE, param->ie_len);
         }
 #endif
-        if ((aml_vif->vif_index == AML_P2P_DEVICE_VIF_IDX)) {
+        if (aml_vif->vif_index == AML_P2P_DEVICE_VIF_IDX) {
             u8 *ies = (u8 *)param->ie;
             u8 direct_ie[] = "DIRECT-";
 
@@ -3345,11 +3339,10 @@ int aml_send_mu_group_update_req(struct aml_hw *aml_hw, struct aml_sta *aml_sta)
     group_sta_for_each(aml_sta, group_id, map) {
         int user_pos = aml_mu_group_sta_get_pos(aml_hw, aml_sta, group_id);
 
-        if (WARN((i >= aml_sta->group_info.cnt),
-                 "STA%d: Too much group (%d)\n",
-                 aml_sta->sta_idx, i + 1))
+        if (i >= aml_sta->group_info.cnt) {
+            AML_INFO("STA%d: Too much group (%d)\n", aml_sta->sta_idx, i + 1)
             break;
-
+        }
         req->groups[i].group_id = group_id;
         req->groups[i].user_pos = user_pos;
 
@@ -3882,8 +3875,14 @@ int aml_get_sched_scan_req(struct aml_vif *aml_vif, struct cfg80211_sched_scan_r
         sched_start_req->scan_plans[i].iterations = request->scan_plans[i].iterations;
     }
 
+     if (!request->match_sets)
+        return -EFAULT;
+
      for (i = 0; i < sched_start_req->match_count; i++) {
+#if LINUX_VERSION_CODE > KERNEL_VERSION(3,15,0)
         sched_start_req->match_sets[i].rssiThreshold = request->match_sets[i].rssi_thold;
+#endif
+
 #if (LINUX_VERSION_CODE > KERNEL_VERSION(5,2,0) && LINUX_VERSION_CODE < KERNEL_VERSION(6,9,0))
         sched_start_req->match_sets[i].per_band_rssi_thold[0] = request->match_sets[i].per_band_rssi_thold[0];
         sched_start_req->match_sets[i].per_band_rssi_thold[1] = request->match_sets[i].per_band_rssi_thold[1];
@@ -4028,20 +4027,19 @@ int aml_fw_reset(struct aml_hw *aml_hw, uint32_t mode)
 
     AML_INFO("%d", mode);
 
-    if (mode == 6) {
-        aml_recy->trigger = 1;
-        return 0;
+    if (mode == 0)
+        aml_recy->recy_en = 0;
+    else if (mode == 1)
+        aml_recy->recy_en = 1;
 
-    } else {
-        req = aml_priv_msg_zalloc(MM_SUB_FW_RESET, sizeof(struct fw_reset_req));
-        if (!req)
-            return -ENOMEM;
+    req = aml_priv_msg_zalloc(MM_SUB_FW_RESET, sizeof(struct fw_reset_req));
+    if (!req)
+        return -ENOMEM;
 
-        memset((void *)req, 0, sizeof(struct fw_reset_req));
-        req->mode = mode;
-        /* coverity[leaked_storage] - req will be freed later */
-        return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
-    }
+    memset((void *)req, 0, sizeof(struct fw_reset_req));
+    req->mode = mode;
+    /* coverity[leaked_storage] - req will be freed later */
+    return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
 }
 
 #ifdef SDIO_MODE_ON
@@ -4049,7 +4047,7 @@ int aml_sdio_fw_alive_detect(struct aml_hw *aml_hw)
 {
     void *void_param = NULL;
 
-    if (aml_bus_type != SDIO_MODE || aml_recy->host_recy || aml_recy->trigger)
+    if (aml_bus_type != SDIO_MODE || aml_recy->host_recy)
         return 0;
 
     void_param = aml_priv_msg_zalloc(MM_SUB_SDIO_REC_DETECT, 0);
@@ -4912,6 +4910,8 @@ int aml_set_mcc_ratio(struct aml_vif *aml_vif, int ratio)
 
     if (ratio < 1 || ratio > 9) {
         AML_INFO("ratio para error, should[1:9], set:%d,", ratio);
+        aml_priv_msg_free(aml_hw, mcc_ratio_param);
+        /* coverity[leaked_storage] - remove_if_req have already freed */
         return -ENOMEM;
     }
 
@@ -5220,6 +5220,7 @@ int aml_send_action(struct aml_vif *aml_vif, int type)
 
     send_action_param->type = type;
     send_action_param->vif_idx = aml_vif->vif_index;
+    /* coverity[leaked_storage] - req will be freed later */
     return aml_priv_send_msg(aml_hw, send_action_param, 0, 0, NULL);
 }
 
@@ -5270,24 +5271,28 @@ int aml_apf_add_filter(struct aml_hw *aml_hw, u8_l * program, uint32_t program_l
     if (aml_bus_type == USB_MODE) {
             aml_plat->hif_ops->hi_write_sram((unsigned char *)program,
                 (unsigned char *)(aml_hw->apf_params.apf_cap.apf_mem_addr), program_len, USB_EP4);
-        } else if (aml_bus_type == SDIO_MODE) {
-            align_size = program_len / 512 * 512;
-            if (align_size != 0)
-            {
-                aml_plat->hif_sdio_ops->hi_random_ram_write((unsigned char *)program,
-                    (unsigned char *)aml_hw->apf_params.apf_cap.apf_mem_addr, align_size);
-            }
+    }
+#ifdef SDIO_MODE_ON
+    else if (aml_bus_type == SDIO_MODE) {
+        align_size = program_len / 512 * 512;
+        if (align_size != 0)
+        {
+            aml_plat->hif_sdio_ops->hi_random_ram_write((unsigned char *)program,
+                (unsigned char *)aml_hw->apf_params.apf_cap.apf_mem_addr, align_size);
+        }
 
-            if (program_len % 512 != 0)
-            {
-                aml_plat->hif_sdio_ops->hi_random_ram_write((unsigned char *)program + align_size,
-                    (unsigned char *)(aml_hw->apf_params.apf_cap.apf_mem_addr + aml_hw->apf_params.apf_cap.max_len), program_len % 512);
-            }
-        } else {
-            dst_addr = AML_ADDR(aml_plat, AML_ADDR_CPU, aml_hw->apf_params.apf_cap.apf_mem_addr);
-            for (i = 0; i < program_len; i++) {
-                *(dst_addr)++ = *program++;
-            }
+        if (program_len % 512 != 0)
+        {
+            aml_plat->hif_sdio_ops->hi_random_ram_write((unsigned char *)program + align_size,
+                (unsigned char *)(aml_hw->apf_params.apf_cap.apf_mem_addr + aml_hw->apf_params.apf_cap.max_len), program_len % 512);
+        }
+    }
+#endif
+    else {
+        dst_addr = AML_ADDR(aml_plat, AML_ADDR_CPU, aml_hw->apf_params.apf_cap.apf_mem_addr);
+        for (i = 0; i < program_len; i++) {
+            *(dst_addr)++ = *program++;
+        }
     }
 
     // send msg

@@ -122,7 +122,6 @@ typedef signed char   S8;
 #define EFUSE_BASE_17 0x17
 #define EFUSE_BASE_07 0x07
 #define EFUSE_BASE_10 0x10
-#define EFUSE_BASE_0B 0x0B
 #define EFUSE_BASE_00 0x00
 #define EFUSE_BASE_06 0x06
 
@@ -149,6 +148,11 @@ char **aml_cmd_char_phrase(char sep, const char *str, int *size)
     }
 
     ret = (char **)kzalloc((++count) * sizeof(char *), GFP_KERNEL);
+    if (!ret) {
+        AML_ERR("kzalloc fail\n");
+        return 0;
+    }
+
 
     for (i = 0; i < strlen(str); i++) {
         if (str[i] == sep) {
@@ -411,7 +415,6 @@ int aml_get_reg(struct net_device *dev, char *str_addr, union iwreq_data *wrqu, 
 
 int aml_set_reg(struct net_device *dev, int addr, int val)
 {
-
     if (aml_bus_type != PCIE_MODE) {
         struct aml_vif *aml_vif = netdev_priv(dev);
         struct aml_hw *aml_hw = aml_vif->aml_hw;
@@ -702,7 +705,7 @@ int aml_set_csi_runtime(struct net_device *dev, char* arg_iw)
     }
 
     if (req.time_total == 0)
-        aml_send_csi_data_to_user(&(req.time_total), sizeof(req.time_total), AML_CSI_FUNC_STOP);
+        aml_send_csi_data_to_user((char *)&(req.time_total), sizeof(req.time_total), AML_CSI_FUNC_STOP);
 
     AML_INFO("csi set sample_time_interval:%d time_total:%d ping_time_interval:%d gateway_ip:0x%x", req.sample_time_interval, req.time_total, req.ping_time_interval, req.gateway_ip);
     aml_csi_runtime_set(dev, &req);
@@ -855,7 +858,7 @@ static int aml_log_levels_set(char *config, char *result)
         int l;
 
         line = skip_spaces(line);
-        if (line[0] == '\0' || line[0] == '#')
+        if (!line || (line[0] == '\0') || (line[0] == '#'))
             continue;
 
         name = strim(strsep(&line, "="));
@@ -979,6 +982,50 @@ static int aml_set_ps_mode(struct net_device *dev, int ps_mode)
     }
     AML_INFO("set ps_mode:0x%x success\n", ps_mode);
     return aml_send_me_set_ps_mode(aml_hw, ps_mode, false);
+}
+
+static int aml_set_reg_legacy(struct net_device *dev, char *str_param,
+    union iwreq_data *wrqu, char *extra)
+{
+    int set0 = 0;
+    int set1 = 0;
+    int set2 = 0;
+    int set3 = 0;
+    int legacy_set1 = 0;
+    int legacy_set2 = 0;
+
+    if (sscanf(str_param, "%08x %08x %08x %08x", &set0, &set1, &set2, &set3) != 4) {
+        AML_ERR("param error \n");
+    }
+
+    legacy_set1 = set1 | set0 << 16;
+    legacy_set2 = set3 | set2 << 16;
+    AML_INFO("%08x %08x %08x %08x, legacy_set1 %08x, legacy_set2 %08x", set0, set1, set2, set3, legacy_set1, legacy_set2);
+    aml_set_reg(dev, legacy_set1, legacy_set2);
+
+    return 0;
+}
+
+static int aml_set_rf_reg_legacy(struct net_device *dev, char *str_param,
+    union iwreq_data *wrqu, char *extra)
+{
+    int set0 = 0;
+    int set1 = 0;
+    int set2 = 0;
+    int set3 = 0;
+    int legacy_set1 = 0;
+    int legacy_set2 = 0;
+
+    if (sscanf(str_param, "%08x %08x %08x %08x", &set0, &set1, &set2, &set3) != 4) {
+        AML_ERR("param error \n");
+    }
+
+    legacy_set1 = set1 | set0 << 16;
+    legacy_set2 = set3 | set2 << 16;
+    AML_INFO("%08x %08x %08x %08x, legacy_set1 %08x, legacy_set2 %08x", set0, set1, set2, set3, legacy_set1, legacy_set2);
+    aml_rf_reg_write(dev, legacy_set1, legacy_set2);
+
+    return 0;
 }
 
 int aml_set_early_bcn_mode(struct net_device *dev, char *str_param, union iwreq_data *wrqu, char *extra)
@@ -1177,7 +1224,7 @@ int aml_print_acs_info(struct aml_hw *priv)
     int len = 0;
     int band, chan_cnt;
 
-    if ((buf = vmalloc(buf_size)) == NULL)
+    if ((buf = vzalloc(buf_size)) == NULL)
         return -1;
 
     mutex_lock(&priv->dbgdump.mutex);
@@ -1821,6 +1868,7 @@ static int aml_get_rssi(struct net_device *dev)
 
     AML_INFO("------------ rssi info ------------\n");
     AML_INFO("bcn_rssi: %d dbm, (wf0: %d dbm, wf1: %d dbm) \n", bcn_rssi - 256, ((rssi_indivaul & 0x0000ff00) >> 8) - 256, (rssi_indivaul & 0x000000ff) - 256);
+    return 0;
 }
 
 static int aml_set_txpage_once(struct net_device *dev, int txpage)
@@ -1908,7 +1956,6 @@ static int aml_set_tcp_delay_ack_rssi_thr(struct net_device *dev, int rssi_l_thr
 static int aml_set_cca_timer(struct net_device *dev, int timer1, int timer2, int cycle)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
-    struct aml_hw * aml_hw = aml_vif->aml_hw;
     if (!timer1 || !timer2) {
         return 0;
     }
@@ -1972,6 +2019,7 @@ static int aml_get_aggregation(struct net_device *dev)
 
     AML_INFO("amsdu_tx_num=%d, ampdu_tx_num=%d, amsdu_rx_en=%d, ampdu_rx_num=%d\n",
              aml_hw->mod_params->amsdu_maxnb, g_agg_parse.ampdu_tx, amsdu_rx, g_agg_parse.ampdu_rx);
+    return 0;
 }
 
 static int aml_set_max_drop_num(struct net_device *dev, int num)
@@ -1982,10 +2030,7 @@ static int aml_set_max_drop_num(struct net_device *dev, int num)
 
     if (num < 0)
     {
-        if (aml_bus_type == USB_MODE)
-            num = MAX_DROP_TCP_ACK_CNT_USB;
-        else
-            num = MAX_DROP_TCP_ACK_CNT;
+        num = MAX_DROP_TCP_ACK_CNT;
         atomic_set(&ack_mgr->max_drop_cnt, num);
         atomic_set(&ack_mgr->dynamic_adjust, 1);
     }
@@ -2054,14 +2099,12 @@ static int aml_set_bus_timeout_test(struct net_device *dev, int enable)
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     struct aml_plat *aml_plat = aml_hw->plat;
 
-    if (aml_bus_type == PCIE_MODE) {
+    if (aml_bus_type == PCIE_MODE)
         return 0;
-    }
 
     if (enable) {
         aml_wifi_power_on(0);
         reg = AML_REG_READ(aml_plat, AML_ADDR_SYSTEM, AGCCCCACAL0_ADDR_CT);
-        AML_INFO("++++++++++++++++enable bus timeout for recovery test !!!\n");
     }
 #endif
     return 0;
@@ -2137,6 +2180,68 @@ static int aml_get_stbc(struct net_device *dev)
     return 0;
 }
 
+static int aml_emb_la_dump(struct net_device *dev)
+{
+    struct aml_vif *aml_vif = netdev_priv(dev);
+    struct aml_hw *aml_hw = aml_vif->aml_hw;
+    struct aml_plat *aml_plat = aml_hw->plat;
+
+    int len = 0, i = 0;
+    char *la_buf = NULL;
+    u8 *map_address = NULL;
+    map_address = aml_pci_get_map_address(dev, LA_MEMORY_BASE_ADDRESS);
+    if (!map_address) {
+        AML_ERR("map_address erro\n");
+        return 0;
+    }
+
+    la_buf = kmalloc(LA_BUF_SIZE, GFP_ATOMIC);
+    if (!la_buf) {
+         AML_ERR("malloc buf erro\n");
+         return 0;
+    }
+
+    memset(la_buf, 0, LA_BUF_SIZE);
+
+    if (aml_bus_type == PCIE_MODE) {
+        for (i=0; i < 0x3fff; i+=2) {
+            len += scnprintf(&la_buf[len], (LA_BUF_SIZE - len), "%08x%08x\n",
+                aml_pci_readl(map_address+((1+i)*4)), aml_pci_readl(map_address+(i*4)));
+
+            if ((LA_BUF_SIZE - len) < 20) {
+                aml_send_log_to_user(la_buf, len, AML_LA_MACTRACE_UPLOAD);
+
+                len = 0;
+                memset(la_buf, 0, LA_BUF_SIZE);
+            }
+        }
+
+        if (len != 0) {
+             aml_send_log_to_user(la_buf, len, AML_LA_MACTRACE_UPLOAD);
+        }
+    } else {
+         for (i=0; i < 0x3fff; i+=2) {
+             len += scnprintf(&la_buf[len], (LA_BUF_SIZE - len), "%08x%08x\n",
+                 AML_REG_READ(aml_plat, 0, LA_MEMORY_BASE_ADDRESS+((1+i)*4)),
+                 AML_REG_READ(aml_plat, 0, LA_MEMORY_BASE_ADDRESS+(i*4)));
+
+             if ((LA_BUF_SIZE - len) < 20) {
+                 aml_send_log_to_user(la_buf, len, AML_LA_MACTRACE_UPLOAD);
+
+                 len = 0;
+                 memset(la_buf, 0, LA_BUF_SIZE);
+             }
+         }
+
+         if (len != 0) {
+             aml_send_log_to_user(la_buf, len, AML_LA_MACTRACE_UPLOAD);
+         }
+    }
+
+    kfree(la_buf);
+    return 0;
+}
+
 static int aml_dump_reg(struct net_device *dev, int addr, int size)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
@@ -2196,74 +2301,53 @@ static int aml_dump_reg(struct net_device *dev, int addr, int size)
         aml_send_log_to_user(la_buf, len, AML_MEM_DUMP_UPLOAD);
     }
 
-err:
     kfree(la_buf);
     return 0;
 }
 
-static int aml_emb_la_dump(struct net_device *dev)
+int aml_dump_mem(struct aml_hw *aml_hw, int addr, int size)
 {
-    struct file *fp = NULL;
-    struct aml_vif *aml_vif = netdev_priv(dev);
-    struct aml_hw *aml_hw = aml_vif->aml_hw;
     struct aml_plat *aml_plat = aml_hw->plat;
-
     int len = 0, i = 0;
     char *la_buf = NULL;
-    u8 *map_address = NULL;
-    map_address = aml_pci_get_map_address(dev, LA_MEMORY_BASE_ADDRESS);
-    if (!map_address) {
-        AML_ERR("map_address erro\n");
-        return 0;
-    }
+    u8 *address = (u8 *)(unsigned long)addr;
 
-    la_buf = kmalloc(LA_BUF_SIZE, GFP_ATOMIC);
+    if (aml_bus_type == PCIE_MODE)
+        return 0;
+
+    la_buf = kmalloc(REG_DUMP_SIZE, GFP_ATOMIC);
     if (!la_buf) {
          AML_ERR("malloc buf erro\n");
          return 0;
     }
 
-    memset(la_buf, 0, LA_BUF_SIZE);
+    AML_INFO("dump mem begin, from:0x%08x, size:0x%08x\n", addr, size);
+    memset(la_buf, 0, REG_DUMP_SIZE);
+    len += scnprintf(&la_buf[len], (REG_DUMP_SIZE - len), "========dump range [0x%x ---- 0x%x], Size 0x%x========\n",
+            address, address + size, size);
 
-    if (aml_bus_type == PCIE_MODE) {
-        for (i=0; i < 0x3fff; i+=2) {
-            len += scnprintf(&la_buf[len], (LA_BUF_SIZE - len), "%08x%08x\n",
-                aml_pci_readl(map_address+((1+i)*4)), aml_pci_readl(map_address+(i*4)));
+    for (i = 0; i < size / 4; i++) {
+        len += scnprintf(&la_buf[len], (REG_DUMP_SIZE - len), "addr 0x%x ----- value 0x%x\n",
+            address + i * 4, AML_REG_READ(aml_plat, 0, (u64)(address + i*4)));
 
-            if ((LA_BUF_SIZE - len) < 20) {
-                aml_send_log_to_user(la_buf, len, AML_LA_MACTRACE_UPLOAD);
+        if ((REG_DUMP_SIZE - len) < 38) {
+            aml_send_log_to_user(la_buf, len, AML_MEM_DUMP_UPLOAD);
 
-                len = 0;
-                memset(la_buf, 0, LA_BUF_SIZE);
-            }
+            len = 0;
+            memset(la_buf, 0, REG_DUMP_SIZE);
         }
-
-        if (len != 0) {
-             aml_send_log_to_user(la_buf, len, AML_LA_MACTRACE_UPLOAD);
-        }
-    } else {
-         for (i=0; i < 0x3fff; i+=2) {
-             len += scnprintf(&la_buf[len], (LA_BUF_SIZE - len), "%08x%08x\n",
-                 AML_REG_READ(aml_plat, 0, LA_MEMORY_BASE_ADDRESS+((1+i)*4)),
-                 AML_REG_READ(aml_plat, 0, LA_MEMORY_BASE_ADDRESS+(i*4)));
-
-             if ((LA_BUF_SIZE - len) < 20) {
-                 aml_send_log_to_user(la_buf, len, AML_LA_MACTRACE_UPLOAD);
-
-                 len = 0;
-                 memset(la_buf, 0, LA_BUF_SIZE);
-             }
-         }
-
-         if (len != 0) {
-             aml_send_log_to_user(la_buf, len, AML_LA_MACTRACE_UPLOAD);
-         }
     }
 
-err:
+    if (len != 0) {
+        aml_send_log_to_user(la_buf, len, AML_MEM_DUMP_UPLOAD);
+    }
+    AML_INFO("dump mem finished, from:0x%08x, size:0x%08x\n", addr, size);
+
     kfree(la_buf);
     return 0;
 }
+
+
 
 int aml_set_pt_calibration(struct net_device *dev, int pt_cali_val)
 {
@@ -3413,66 +3497,62 @@ U8 aml_country_pwr_limit(U8 tx_pwr, int prot, U8 rate, U8 bw, U8 channel)
     }
 
     if (channel > 14) { //5g
-  {
-            if (prot == 0x1) { //11a
-                limit_pwr = country_pwr_limit_cfg.wf5g_11a_limit[idx];
+        if (prot == 0x1) { //11a
+            limit_pwr = country_pwr_limit_cfg.wf5g_11a_limit[idx];
+        }
+        else if (prot == 0x2) { //11n
+            if (bw == 0x0) {
+                limit_pwr = country_pwr_limit_cfg.wf5g_ht20_limit[idx];
             }
-            else if (prot == 0x2) { //11n
-                if (bw == 0x0) {
-                    limit_pwr = country_pwr_limit_cfg.wf5g_ht20_limit[idx];
-                }
-                else {
-                    limit_pwr = country_pwr_limit_cfg.wf5g_ht40_limit[idx];
-                }
+            else {
+                limit_pwr = country_pwr_limit_cfg.wf5g_ht40_limit[idx];
             }
-            else if (prot == 0x3) { //11ac
-                if (bw == 0x0) {
-                    limit_pwr = country_pwr_limit_cfg.wf5g_vht20_limit[idx];
-                }
-                else if (bw == 0x1) {
-                    limit_pwr = country_pwr_limit_cfg.wf5g_vht40_limit[idx];
-                }
-                else {
-                    limit_pwr = country_pwr_limit_cfg.wf5g_vht80_limit[idx];
-                }
+        }
+        else if (prot == 0x3) { //11ac
+            if (bw == 0x0) {
+                limit_pwr = country_pwr_limit_cfg.wf5g_vht20_limit[idx];
             }
-            else if (prot == 0x4) { //11ax
-                if (bw == 0x0) {
-                    limit_pwr = country_pwr_limit_cfg.wf5g_he20_limit[idx];
-                }
-                else if (bw == 0x1) {
-                    limit_pwr = country_pwr_limit_cfg.wf5g_he40_limit[idx];
-                }
-                else {
-                    limit_pwr = country_pwr_limit_cfg.wf5g_he80_limit[idx];
-                }
+            else if (bw == 0x1) {
+                limit_pwr = country_pwr_limit_cfg.wf5g_vht40_limit[idx];
+            }
+            else {
+                limit_pwr = country_pwr_limit_cfg.wf5g_vht80_limit[idx];
+            }
+        }
+        else if (prot == 0x4) { //11ax
+            if (bw == 0x0) {
+                limit_pwr = country_pwr_limit_cfg.wf5g_he20_limit[idx];
+            }
+            else if (bw == 0x1) {
+                limit_pwr = country_pwr_limit_cfg.wf5g_he40_limit[idx];
+            }
+            else {
+                limit_pwr = country_pwr_limit_cfg.wf5g_he80_limit[idx];
             }
         }
     }
     else //2g
     {
- {
-            if (prot == 0x0) { //11b
-                limit_pwr = country_pwr_limit_cfg.wf2g_11b_limit[idx];
+        if ((prot == 0x0) && (idx < 4)) { //11b
+            limit_pwr = country_pwr_limit_cfg.wf2g_11b_limit[idx];
+        }
+        else if (prot == 0x1) { //11g
+            limit_pwr = country_pwr_limit_cfg.wf2g_11g_limit[idx];
+        }
+        else if (prot == 0x2) { //11n
+            if (bw == 0x0) {
+                limit_pwr = country_pwr_limit_cfg.wf2g_ht20_limit[idx];
             }
-            else if (prot == 0x1) { //11g
-                limit_pwr = country_pwr_limit_cfg.wf2g_11g_limit[idx];
+            else {
+                limit_pwr = country_pwr_limit_cfg.wf2g_ht40_limit[idx];
             }
-            else if (prot == 0x2) { //11n
-                if (bw == 0x0) {
-                    limit_pwr = country_pwr_limit_cfg.wf2g_ht20_limit[idx];
-                }
-                else {
-                    limit_pwr = country_pwr_limit_cfg.wf2g_ht40_limit[idx];
-                }
+        }
+        else if (prot == 0x4) { //11ax
+            if (bw == 0x0) {
+                limit_pwr = country_pwr_limit_cfg.wf2g_he20_limit[idx];
             }
-            else if (prot == 0x4) { //11ax
-                if (bw == 0x0) {
-                    limit_pwr = country_pwr_limit_cfg.wf2g_he20_limit[idx];
-                }
-                else {
-                    limit_pwr = country_pwr_limit_cfg.wf2g_he40_limit[idx];
-                }
+            else {
+                limit_pwr = country_pwr_limit_cfg.wf2g_he40_limit[idx];
             }
         }
     }
@@ -3507,7 +3587,9 @@ int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
         tx_pwr = aml_country_pwr_limit(tx_pwr, prot, rate, bw, channel);
     }
 
-    flag_bit = (tx_pwr & 0xff) >> 8;
+    AML_INFO("set_tx_prot_1:%d\n", tx_pwr);
+
+    flag_bit = (tx_pwr & 0xff) >> 7;
     if (flag_bit == 0) {
        u_int_pwr = tx_pwr / 4;
        u_frac_pwr = tx_pwr - u_int_pwr * 4;
@@ -3515,7 +3597,7 @@ int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
        s_tx_pwr = tx_pwr - 256;
        s_int_pwr = (s_tx_pwr - 3) / 4;
        s_frac_pwr = s_tx_pwr - s_int_pwr * 4;
-       u_int_pwr = s_tx_pwr + 256;
+       u_int_pwr = s_int_pwr + 256;
        u_frac_pwr = s_frac_pwr;
     }
     aml_set_reg(dev, 0x00a0e7f8, 0x00000000 | (u_frac_pwr << 4) | (1 & 0x0f));
@@ -3823,7 +3905,7 @@ int aml_get_xosc_offset(struct net_device *dev,union iwreq_data *wrqu, char *ext
 
     unsigned int aml_efuse_index_2[16] = {EFUSE_BASE_15, EFUSE_BASE_15, EFUSE_BASE_15, EFUSE_BASE_15, EFUSE_BASE_15, EFUSE_BASE_15,\
         EFUSE_BASE_16, EFUSE_BASE_16, EFUSE_BASE_16, EFUSE_BASE_16, EFUSE_BASE_16, EFUSE_BASE_17,\
-        EFUSE_BASE_17,EFUSE_BASE_17,EFUSE_BASE_17,EFUSE_BASE_17};;
+        EFUSE_BASE_17,EFUSE_BASE_17,EFUSE_BASE_17,EFUSE_BASE_17};
     unsigned int aml_efuse_mark_2[16] = {0, 5, 10, 16, 21, 26, 0, 5, 16, 21, 26, 0, 5, 10, 16, 21};
 
     U8 aml_efuse_area[16] = {0};
@@ -4056,7 +4138,6 @@ int aml_get_bt_mac_addr(struct net_device *dev,union iwreq_data *wrqu, char *ext
     unsigned int efuse_data_l = 0;
     unsigned int efuse_data_h = 0;
     struct aml_vif *aml_vif = netdev_priv(dev);
-    unsigned int efuse_data = 0;
 
     efuse_data_l = _aml_get_efuse(aml_vif, EFUSE_BASE_11);
     efuse_data_h = _aml_get_efuse(aml_vif, EFUSE_BASE_12);
@@ -4178,7 +4259,6 @@ int aml_get_15p4_mac_addr(struct net_device *dev,union iwreq_data *wrqu, char *e
     unsigned int efuse_data_l = 0;
     unsigned int efuse_data_h = 0;
     struct aml_vif *aml_vif = netdev_priv(dev);
-    unsigned int efuse_data = 0;
 
 #if 1
     efuse_data_l = _aml_get_efuse(aml_vif, EFUSE_BASE_13);
@@ -4294,7 +4374,7 @@ int aml_set_br_gain_idx_req(struct net_device *dev, unsigned char br_gain_idx)
     unsigned int efuse_data = 0;
     struct aml_vif *aml_vif = netdev_priv(dev);
 
-    if (!(br_gain_idx >= 0  && br_gain_idx <= 3)) {
+    if (br_gain_idx > 3) {
         AML_INFO("aml_set_br_gain_idx_req exit br_gain_idx:%d\n", br_gain_idx);
         return -1;
     }
@@ -4339,10 +4419,8 @@ int aml_get_all_efuse(struct net_device *dev,union iwreq_data *wrqu, char *extra
     unsigned int wifi_efuse_data = 0;
     unsigned int bt_efuse_data_l = 0;
     unsigned int bt_efuse_data_h = 0;
-    unsigned int bt_efuse_data = 0;
     unsigned int p154_efuse_data_l = 0;
     unsigned int p154_efuse_data_h = 0;
-    unsigned int p154_efuse_data = 0;
     unsigned int i = 0;
 
     reg_val = _aml_get_efuse(aml_vif, EFUSE_BASE_00);
@@ -4548,7 +4626,7 @@ int aml_set_second_offset_power_vld(struct net_device *dev)
     reg_val = _aml_get_efuse(aml_vif, EFUSE_BASE_18);
     reg_val = reg_val | 0xc0000000;
     _aml_set_efuse(aml_vif, EFUSE_BASE_18, reg_val);
-
+    return 0;
 }
 
 #ifdef CONFIG_AML_RECOVERY
@@ -4556,26 +4634,21 @@ int aml_set_recovery(struct net_device *dev, int recy_id)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw *aml_hw = aml_vif->aml_hw;
-    struct aml_cmd_mgr *cmd_mgr = &aml_hw->cmd_mgr;
 
     switch (recy_id) {
         case 0:
             AML_INFO("disable recovery detection");
-
-            if (1)
-                aml_fw_reset(aml_hw, 0);
-            else
+            if (aml_recy->host_recy)
                 aml_recy_disable();
-
+            else
+                aml_fw_reset(aml_hw, 0);
             break;
         case 1:
             AML_INFO("enable recovery detection");
-
-            if (1)
-                aml_fw_reset(aml_hw, 1);
-            else
+            if (aml_recy->host_recy)
                 aml_recy_enable(aml_hw);
-
+            else
+                aml_fw_reset(aml_hw, 1);
             break;
         case 2:
             AML_INFO("do simulate cmd queue crashed");
@@ -4583,11 +4656,11 @@ int aml_set_recovery(struct net_device *dev, int recy_id)
             aml_send_sync_trace(aml_hw);
             break;
         case 3:
-            AML_INFO("do recovery straightforward");
-            aml_recy_doit(aml_hw, NULL, 0);
+            AML_INFO("do simulate bus timeout");
+            aml_set_bus_timeout_test(dev, 1);
             break;
         case 4:
-            AML_INFO("do firmware soft reset");
+            AML_INFO("do firmware assert_rec");
             aml_fw_reset(aml_hw, 4);
             break;
         case 5:
@@ -4596,11 +4669,11 @@ int aml_set_recovery(struct net_device *dev, int recy_id)
             aml_recy_link_loss_test();
             break;
         case 6:
-            AML_INFO("do usb reset");
+            AML_INFO("fw assert");
             aml_fw_reset(aml_hw, 6);
             break;
         case 7:
-            AML_INFO("fw assert/exception");
+            AML_INFO("fw exception");
             aml_fw_reset(aml_hw, 7);
             break;
         default:
@@ -4823,6 +4896,7 @@ int aml_set_tx_len(struct net_device *dev, int len)
 int aml_set_tx_pwr(struct net_device *dev, int pwr)
 {
     tx_pwr = pwr;
+    tx_pwr = tx_pwr & 0x000000ff;
 
     if (tx_pwr > 0xff) {
         AML_ERR("set_tx_pwr error :%d\n", tx_pwr);
@@ -5208,6 +5282,7 @@ int aml_usb_max_speed_test_cmd(struct net_device *dev, int enable, int data_len)
 
     if (data_len > 800 * 1024) {
         AML_ERR("test data len too long data_len:%d\n", data_len);
+        kfree(usb_test_buf);
         return 1;
     }
 
@@ -5236,6 +5311,7 @@ int aml_usb_max_speed_test_cmd(struct net_device *dev, int enable, int data_len)
         AML_INFO("usb rx speed testing end, times:%d, data_len:%d\n", g_test_times, data_len);
     }
 
+    kfree(usb_test_buf);
     return 0;
 }
 
@@ -5451,11 +5527,11 @@ static int aml_iwpriv_send_para1(struct net_device *dev,
         case AML_IWP_SET_XOSC_CTUNE:
             aml_set_xosc_ctune(dev, wrqu, extra, set1);
             break;
-        if (aml_bus_type != PCIE_MODE) {
-            case AML_IWP_BUS_START_TEST:
+        case AML_IWP_BUS_START_TEST:
+            if (aml_bus_type != PCIE_MODE) {
                 aml_sdio_usb_start_test(dev, set1);
-                break;
-        }
+            }
+            break;
         case AML_IWP_SET_POWER_OFFSET:
             aml_set_power_offset(dev, wrqu, extra, set1);
             break;
@@ -5586,6 +5662,7 @@ static int aml_iwpriv_send_para2(struct net_device *dev,
     int sub_cmd = param[0];
     int set1 = param[1];
     int set2 = param[2];
+    uint8_t buf[1024] = {0};
 
     AML_INFO(" cmd:%d set1:%d set2:%d\n", sub_cmd, set1, set2);
 
@@ -5594,9 +5671,29 @@ static int aml_iwpriv_send_para2(struct net_device *dev,
             aml_set_legacy_rate(dev, set1, set2);
             break;
         case AML_IWP_SET_RF_REG:
+            if ((set1 == 0x7fffffff) || (set2 == 0x7fffffff)) {
+                scnprintf(buf, 1024,
+                    "*************************************************************************************************************\n"
+                    "* You are using a legacy iwpriv tool, strongly suggest using a latest iwpriv tool                           *\n"
+                    "* You also can using the legacy tool as below:                                                              *\n"
+                    "* iwpriv wlan0 set_reg 0xff000c80 0xff000c80 -> iwpriv wlan0 set_reg_legacy \"0xff00 0x00c80 0xff0 0x00c80\"  *\n"
+                    "*************************************************************************************************************\n");
+                AML_INFO("\n%s\n", buf);
+                break;
+            }
             aml_rf_reg_write(dev, set1, set2);
             break;
         case AML_IWP_SET_REG:
+            if ((set1 == 0x7fffffff) || (set2 == 0x7fffffff)) {
+                scnprintf(buf, 1024,
+                    "*************************************************************************************************************\n"
+                    "* You are using a legacy iwpriv tool, strongly suggest using a latest iwpriv tool                           *\n"
+                    "* You also can using the legacy tool as below:                                                              *\n"
+                    "* iwpriv wlan0 set_reg 0xff000c80 0xff000c80 -> iwpriv wlan0 set_rf_reg_leg \"0xff00 0x00c80 0xff0 0x00c80\"  *\n"
+                    "*************************************************************************************************************\n");
+                AML_INFO("\n%s\n", buf);
+                break;
+            }
             aml_set_reg(dev, set1, set2);
             break;
         case AML_IWP_SET_EFUSE:
@@ -5828,7 +5925,7 @@ static int aml_iwpriv_get_char(struct net_device *dev,
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     int sub_cmd = wrqu->data.flags;
 
-    char set[MAX_CHAR_SIZE] = {};
+    char set[MAX_CHAR_SIZE] = {0};
 
     if ((wrqu->data.length + 1) > sizeof(set))
         return -EFAULT;
@@ -5840,9 +5937,11 @@ static int aml_iwpriv_get_char(struct net_device *dev,
         }
     }
 
+    set[wrqu->data.length] = '\0';
+
     switch (sub_cmd) {
         case AML_IWP_PRINT_VERSION:
-            wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, "%s", aml_get_version()) + 1;
+            wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, "%s", aml_get_drv_version()) + 1;
             break;
         case AML_IWP_GET_REG:
             aml_get_reg(dev, set, wrqu, extra);
@@ -5948,6 +6047,13 @@ static int aml_iwpriv_get_char(struct net_device *dev,
         case AML_IWP_LOG_LEVELS:
             wrqu->data.length = aml_log_levels_set(set, extra);
             break;
+        case AML_IWP_LEGACY_SET_REG:
+            aml_set_reg_legacy(dev, set, wrqu, extra);
+            break;
+        case AML_IWP_LEGACY_SET_RF_REG:
+            aml_set_rf_reg_legacy(dev, set, wrqu, extra);
+            break;
+
         default:
             break;
     }
@@ -6559,6 +6665,12 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
     {
         AML_IWP_SET_EARLY_BEACON,
         IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "set_early_bcn"},
+    {
+        AML_IWP_LEGACY_SET_REG,
+        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "set_reg_legacy"},
+    {
+        AML_IWP_LEGACY_SET_RF_REG,
+        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "set_rf_reg_leg"},
 #ifdef CONFIG_AML_NAN_SUPPORT
     {
         AML_IWP_NAN_ENABLE,

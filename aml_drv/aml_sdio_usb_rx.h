@@ -104,6 +104,7 @@ enum {
     AML_RX_STATE_START,     /* fetch new RX data from firmware? */
     AML_RX_STATE_RESET,     /* firmware is reset or just resumed */
     AML_RX_STATE_READING,   /* host is reading new rx data */
+    AML_RX_STATE_NAPI_EN,   /* NAPI is enabled */
     AML_RX_STATE_NO_BUF,
     AML_RX_STATE_DEFERRED,
 };
@@ -168,18 +169,12 @@ struct aml_rx_amsdu {
     struct sk_buff_head msdus;  /* all msdus but the last one */
 };
 
-//defrag
-struct aml_defrag_t {
-    unsigned long deadline;     /* in jiffies. */
-    struct sk_buff *skb;
-    u16 sn            :12;
-    u16 next_fn       :4;
-};
-
 struct aml_skb_rxcb {
     struct aml_rx_amsdu *amsdu;
 
     struct aml_rhd_ext rhd_ext;
+    u64 pn;             /* must follow rhd_ext */
+
     u8 sta_idx;
     u8 dst_idx;
     u8 tid : 3,
@@ -245,5 +240,8 @@ void aml_sdio_usb_rx_restart(struct aml_rx *rx);
 
 int aml_sdio_usb_rx_init(struct aml_rx *rx);
 void aml_sdio_usb_rx_deinit(struct aml_rx *rx);
+
+struct aml_sta;
+void aml_rx_sta_deinit(struct aml_rx *rx, struct aml_sta *sta);
 
 #endif /* AML_SDIO_USB_RX_H_ */

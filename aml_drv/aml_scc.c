@@ -190,7 +190,7 @@ int aml_scc_change_beacon_ht_ie(struct wiphy *wiphy, struct net_device *dev, str
     int error;
     unsigned int addr;
     u8* ds_ie, *vht_ie, *ht_ie;
-    u8 len;
+    u16 len;
     u8 *var_pos;
     u32 target_freq = target_chdef.chan->center_freq;
     int var_offset = offsetof(struct ieee80211_mgmt, u.beacon.variable);
@@ -261,6 +261,8 @@ int aml_scc_change_beacon_ht_ie(struct wiphy *wiphy, struct net_device *dev, str
 #else
                     vhtop->center_freq_seg2_idx = aml_ieee80211_freq_to_chan(target_chdef.center_freq2, target_chdef.chan->band);
 #endif
+            break;
+            default:
             break;
         }
     }
@@ -436,7 +438,6 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
     struct aml_ipc_buf buf = {0};
     struct aml_bcn *bcn;
     struct aml_csa *csa;
-    struct net_device *dev = vif->ndev;
     u16 csa_oft[BCN_MAX_CSA_CPT];//csa offset,fw use to change csa cnt
     u8 *bcn_buf;
     int error = 0;
@@ -542,6 +543,9 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
     vif->ap.csa = csa;
     csa->vif = vif;
     csa->chandef = chan_def;
+#ifdef CONFIG_ROKU
+    csa->status = CSA_STARTED;
+#endif
     /* Send new Beacon. FW will extract channel and count from the beacon */
     error = aml_send_bcn_change(aml_hw, vif->vif_index, buf.dma_addr, bcn->len + idx, bcn->head_len, bcn->tim_len, csa_oft);
     if (error) {
@@ -617,7 +621,6 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
                     AML_INFO("GO mode do not switch scc\n");
                     break;
                 }
-#endif
 
                 if (target_chdef.chan->flags & IEEE80211_CHAN_RADAR) {
                     AML_INFO("target is radar chan");
@@ -638,6 +641,7 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
                     AML_INFO("not all peer support csa");
                     break;
                 }
+#endif
 
                 AML_INFO("chan %d, bw:%s --> chan %d, bw:%s ",
                     aml_ieee80211_freq_to_chan(cur_chdef.chan->center_freq, cur_chdef.chan->band),

@@ -78,6 +78,7 @@ static int aml_rps_map_set(struct netdev_rx_queue *queue, uint32_t cpu_mask)
 
     mutex_lock(&rps_map_mutex);
     old_map = rcu_dereference_protected(queue->rps_map, mutex_is_locked(&rps_map_mutex));
+    /* coverity[overrun-local] , because of [] */
     rcu_assign_pointer(queue->rps_map, map);
     if (map)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
@@ -184,7 +185,6 @@ static int aml_rps_dev_flow_table_set(struct netdev_rx_queue *queue, unsigned lo
     unsigned long mask;
     struct rps_dev_flow_table *table, *old_table;
     static DEFINE_SPINLOCK(rps_dev_flow_lock);
-    int rc;
 
     if (!capable(CAP_NET_ADMIN))
     {
@@ -233,6 +233,7 @@ static int aml_rps_dev_flow_table_set(struct netdev_rx_queue *queue, unsigned lo
     spin_lock(&rps_dev_flow_lock);
     old_table = rcu_dereference_protected(queue->rps_flow_table,
             lockdep_is_held(&rps_dev_flow_lock));
+    /* coverity[overrun-local] , because of [] */
     rcu_assign_pointer(queue->rps_flow_table, table);
     spin_unlock(&rps_dev_flow_lock);
 
@@ -275,8 +276,8 @@ static int aml_rps_sock_flow_sysctl_set(unsigned int size)
         return -EINVAL;
     }
     size = roundup_pow_of_two(size);
-    if (size != orig_size) {
-        sock_table = vmalloc(RPS_SOCK_FLOW_TABLE_SIZE(size));
+    if (size != orig_size && size > 0) {
+        sock_table = vmalloc(sizeof(u32) * (size + 1)/*RPS_SOCK_FLOW_TABLE_SIZE(size)*/);
         if (!sock_table) {
             mutex_unlock(&sock_flow_mutex);
             AML_INFO("alloc table fail\n");
@@ -295,8 +296,10 @@ static int aml_rps_sock_flow_sysctl_set(unsigned int size)
     }
 
     for (i = 0; i < size; i++)
+        /* coverity[overrun-local] , because of ents[0] */
         sock_table->ents[i] = RPS_NO_CPU;
 
+    /* coverity[overrun-local] , because of ents[0] */
     rcu_assign_pointer(orig_sock_table, sock_table);
     if (sock_table) {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)

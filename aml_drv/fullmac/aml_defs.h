@@ -362,6 +362,7 @@ struct aml_vif {
             int assoc_ssid_len;
             u8 connect_flags;
             u16 auth_status;
+            spinlock_t connect_flags_lock;
         } sta;
         struct
         {
@@ -528,7 +529,7 @@ struct aml_sta {
     struct twt_setup_ind twt_ind; /*TWT Setup indication*/
     u8 csa_support;
     struct aml_reo_session *reos[IEEE80211_NUM_UPS];
-    struct aml_defrag_t defrag[IEEE80211_NUM_UPS + 1]; /*+1 for non-qos*/
+    struct sk_buff *frags[IEEE80211_NUM_UPS + 1];    /* "+ 1" for non-QoS */
 };
 
 /**
@@ -553,6 +554,8 @@ struct aml_amsdu_stats {
 };
 #endif
 
+#define AMPDUS_RX_MAP_NUM           4
+
 /**
  * struct aml_stats - Global statistics
  *
@@ -569,7 +572,7 @@ struct aml_stats {
     int cfm_balance[NX_TXQ_CNT];
     int ampdus_tx[IEEE80211_MAX_AMPDU_BUF];
     int ampdus_rx[IEEE80211_MAX_AMPDU_BUF];
-    int ampdus_rx_map[4];
+    int ampdus_rx_map[AMPDUS_RX_MAP_NUM];
     int ampdus_rx_miss;
     int ampdus_rx_last;
 #ifdef CONFIG_AML_SPLIT_TX_BUF
@@ -1160,9 +1163,15 @@ struct aml_hw {
 #endif
 };
 
+extern unsigned int aml_partner_cust;
+
 #include "aml_hif.h"
 
-extern unsigned int aml_partner_cust;
+static inline struct aml_hw *aml_rx2hw(struct aml_rx *rx)
+{
+    return container_of(rx, struct aml_hw, rx);
+}
+
 u8 *aml_build_bcn(struct aml_bcn *bcn, struct cfg80211_beacon_data *new);
 
 void aml_chanctx_link(struct aml_vif *vif, u8 idx,

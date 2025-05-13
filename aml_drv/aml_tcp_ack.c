@@ -65,7 +65,7 @@ unsigned short tcp_checksum(void *data, int len, unsigned int sip, unsigned int 
 
     return sum;
 }
-#ifndef CONFIG_ROKU
+#if 0
 static int aml_get_tcp_window_scaling(struct net_device *dev)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
@@ -119,8 +119,11 @@ static void aml_send_tcp_ack(struct aml_tcp_ack_tx *tx_info)
         goto free;
     }
 #endif
+
+#ifdef SDIO_MODE_ON
     if (aml_bus_type == SDIO_MODE)
         sdio_checksum_process(aml_hw, skb, &hw_calc, &is_frag);
+#endif
 
     /* Prepare IPC buffer for DMA transfer */
     eth = (struct ethhdr *)skb->data;
@@ -244,10 +247,8 @@ static void aml_tcp_sess_ageout(struct aml_tcp_sess_mgr *ack_mgr)
             }
             write_sequnlock_bh(&tcp_info->seqlock);
         }
-        if (aml_bus_type == USB_MODE)
-            drop_cnt = MAX_DROP_TCP_ACK_CNT_USB;
-        else
-            drop_cnt = MAX_DROP_TCP_ACK_CNT;
+
+        drop_cnt = MAX_DROP_TCP_ACK_CNT;
 
         /* need enable dynamic adjust drop number when do rx throughput test with less than 10 pair */
         if (atomic_read(&ack_mgr->dynamic_adjust)) {
@@ -308,7 +309,7 @@ static int aml_get_tcp_ack_info(struct net_device *ndev, struct tcphdr *tcphdr, 
     int len = tcphdr->doff * 4;
     unsigned char *ptr;
 
-#ifndef CONFIG_ROKU
+#if 0
     int ws = 0;
 #endif
 
@@ -341,12 +342,12 @@ static int aml_get_tcp_ack_info(struct net_device *ndev, struct tcphdr *tcphdr, 
                 case TCPOPT_WINDOW:
                     if (*ptr < 15)
                     {
-#ifndef CONFIG_ROKU
+#if 0
                         ws = aml_get_tcp_window_scaling(ndev);
                         if (ws == 0xf) {
                             *ptr = *ptr - 1;
                         }
-                        else if(ws != 0) {
+                        else if (ws != 0) {
                             /* coverity[overflow_const]*/
                            *ptr = ws - 1;
                         }
@@ -378,8 +379,8 @@ static int aml_check_tcp_ack_type(struct aml_vif *aml_vif, unsigned char *data,
     struct ethhdr *ethhdr;
     struct iphdr *iphdr;
     struct tcphdr *tcphdr;
-    unsigned int *ipv4_addr = aml_vif->ipv4_addr;
-    unsigned int *subnet_mask = aml_vif->subnet_mask;
+    unsigned int *ipv4_addr = (unsigned int *)aml_vif->ipv4_addr;
+    unsigned int *subnet_mask = (unsigned int *)aml_vif->subnet_mask;
 
     ethhdr = (struct ethhdr *)data;
     if (ethhdr->h_proto != htons(ETH_P_IP))
@@ -495,15 +496,8 @@ void aml_tcp_delay_ack_init(struct aml_hw *aml_hw)
     /* coverity[side_effect_free] */
     spin_lock_init(&ack_mgr->lock);
     atomic_set(&ack_mgr->max_timeout, MAX_TCP_ACK_TIMEOUT);
-
-    if (aml_bus_type == USB_MODE) {
-        atomic_set(&ack_mgr->max_drop_cnt, MAX_DROP_TCP_ACK_CNT_USB);
-        atomic_set(&ack_mgr->dynamic_adjust, 0);
-    } else {
-        atomic_set(&ack_mgr->max_drop_cnt, MAX_DROP_TCP_ACK_CNT);
-        atomic_set(&ack_mgr->dynamic_adjust, 1);
-    }
-
+    atomic_set(&ack_mgr->max_drop_cnt, MAX_DROP_TCP_ACK_CNT);
+    atomic_set(&ack_mgr->dynamic_adjust, 0);
     ack_mgr->last_time = jiffies;
     /* coverity[missing_lock] */
     ack_mgr->total_drop_cnt = 0;
@@ -715,10 +709,7 @@ int aml_filter_tx_tcp_ack(struct net_device *dev,
     index = aml_alloc_tcp_sess(ack_mgr);
     if (index >= 0) {
         u8 drop_cnt;
-        if (aml_bus_type == USB_MODE)
-            drop_cnt = MAX_DROP_TCP_ACK_CNT_USB;
-        else
-            drop_cnt = MAX_DROP_TCP_ACK_CNT;
+        drop_cnt = MAX_DROP_TCP_ACK_CNT;
 
         tcp_info = ack_mgr->tcp_info + index;
         /* need enable dynamic adjust drop number when do rx throughput test with less than 10 pair */

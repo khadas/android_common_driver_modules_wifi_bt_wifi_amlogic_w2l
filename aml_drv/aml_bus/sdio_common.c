@@ -33,6 +33,7 @@ void sdio_reinit(void);
 unsigned char g_sdio_is_probe = 0;
 #endif
 struct aml_hwif_sdio g_hwif_sdio;
+struct aml_sdio_baddr adio_baddr;
 unsigned char g_sdio_wifi_bt_alive;
 unsigned char g_sdio_driver_insmoded;
 unsigned char g_sdio_after_porbe;
@@ -59,9 +60,7 @@ int (*host_suspend_req)(struct device *device);
 int (*host_resume_req)(struct device *device);
 extern void aml_sdio_random_word_write(unsigned int addr, unsigned int data);
 extern unsigned int aml_sdio_random_word_read(unsigned int addr);
-#if defined(CONFIG_AML_PLATFORM_ANDROID) && \
-    !defined(CONFIG_AML_SDIO_IRQ_VIA_GPIO) && \
-    LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0)
+#if defined(CONFIG_AML_PLATFORM_ANDROID) || defined(CONFIG_AML_SDIO_IRQ_VIA_GPIO)
 extern void sdio_clk_always_on(bool clk_aws_on);
 #endif
 extern struct aml_pm_type g_wifi_pm;
@@ -207,7 +206,22 @@ int _aml_sdio_request_buffer(unsigned char func_num,
     /* Release host controller */
     sdio_release_host(func);
     AML_PROF_CNT(cmd53, 0);
-
+    if (err_ret) {
+        if (func_num == SDIO_FUNC1)
+            AML_ERR("func1 baddr:0x%08x, addr:0x%08x\n", adio_baddr.func1_baddr, addr);
+        else if (func_num == SDIO_FUNC2)
+            AML_ERR("func2 baddr:0x%08x, addr:0x%08x\n", adio_baddr.func2_baddr, addr);
+        else if (func_num == SDIO_FUNC3)
+            AML_ERR("func3 baddr:0x%08x, addr:0x%08x\n", adio_baddr.func3_baddr, addr);
+        else if (func_num == SDIO_FUNC4)
+            AML_ERR("func4 baddr:0x%08x, addr:0x%08x\n", adio_baddr.func4_baddr, addr);
+        else if (func_num == SDIO_FUNC5)
+            AML_ERR("func5 baddr:0x%08x, addr:0x%08x\n", adio_baddr.func5_baddr, addr);
+        else if (func_num == SDIO_FUNC6)
+            AML_ERR("func6 baddr:0x%08x, addr:0x%08x\n", adio_baddr.func6_baddr, addr);
+        else if (func_num == SDIO_FUNC7)
+            AML_ERR("func7 baddr:0x%08x, addr:0x%08x\n", adio_baddr.func7_baddr, addr);
+    }
     return (err_ret == 0) ? SDIOH_API_RC_SUCCESS : SDIOH_API_RC_FAIL;
 }
 
@@ -232,10 +246,7 @@ int aml_sdio_probe(struct sdio_func *func, const struct sdio_device_id *id)
     if (ret)
         goto sdio_enable_error;
 
-    if (func->num == 4)
-        sdio_set_block_size(func, 512);
-    else
-        sdio_set_block_size(func, 512);
+    sdio_set_block_size(func, 512);
 
     AML_INFO(" func->num %d sdio block size=%d, \n", func->num,  func->cur_blksize);
 
@@ -417,6 +428,9 @@ int  aml_sdio_init(void)
     LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0)
     /* kernel-4.9 needs to set sdio clock always on for data1 interrupt */
     sdio_clk_always_on(1);
+#elif defined(CONFIG_AML_SDIO_IRQ_VIA_GPIO)
+    sdio_clk_always_on(0);
+    AML_INFO("aml sdio auto clk\n");
 #endif
 
     err = sdio_register_driver(&aml_sdio_driver);

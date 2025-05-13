@@ -390,8 +390,8 @@ static inline bool aml_txq_is_ready_for_push(struct aml_txq *txq)
          tid++, txq++)
 
 #define foreach_sta_txq_safe(sta, txq, tid, aml_hw)                          \
-    for (tid = 0, txq = aml_txq_sta_get(sta, 0, aml_hw);               \
-         txq && (tid < (is_multicast_sta(sta->sta_idx) ? 1 : NX_NB_TXQ_PER_STA)); \
+    for (tid = 0, sta && (txq = aml_txq_sta_get(sta, 0, aml_hw));               \
+         sta && txq && (tid < (is_multicast_sta(sta->sta_idx) ? 1 : NX_NB_TXQ_PER_STA)); \
          tid++, txq++)
 #endif
 
@@ -419,9 +419,9 @@ static inline bool aml_txq_is_ready_for_push(struct aml_txq *txq)
          i++, tid = nx_tid_prio[i % NX_NB_TXQ_PER_STA], txq = aml_txq_sta_get(sta, tid, aml_hw))
 
 #define foreach_sta_txq_prio_safe(sta, txq, tid, i, aml_hw)                          \
-    for (i = 0, tid = nx_tid_prio[0], txq = aml_txq_sta_get(sta, tid, aml_hw); \
+    for (i = 0, tid = nx_tid_prio[0], sta && (txq = aml_txq_sta_get(sta, tid, aml_hw)); \
          txq && i < NX_NB_TXQ_PER_STA;                                                  \
-         i++, tid = nx_tid_prio[i % NX_NB_TXQ_PER_STA], txq = aml_txq_sta_get(sta, tid, aml_hw))
+         i++, tid = nx_tid_prio[i % NX_NB_TXQ_PER_STA], sta && (txq = aml_txq_sta_get(sta, tid, aml_hw)))
 #endif
 
 /**

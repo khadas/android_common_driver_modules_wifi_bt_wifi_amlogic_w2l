@@ -56,8 +56,9 @@ EXPORT_SYMBOL(__aml_mem_prealloc);
 
 void aml_deinit_wlan_mem(void)
 {
-    AML_FN_ENTRY();
     int i;
+
+    AML_FN_ENTRY();
 
     for (i = 0; i < PREALLOC_BUF_TYPE_MAX; i++) {
         void *buf = pre_bufs[i].buf;
@@ -75,22 +76,23 @@ int aml_init_wlan_mem(void)
 
     for (i = 0; i < PREALLOC_BUF_TYPE_MAX; i++) {
         size_t size = pre_buf_infos[i].size;
-        void *buf = kzalloc(size, GFP_KERNEL | __GFP_NOFAIL);
+        void *buf = kzalloc(size, GFP_KERNEL);
 
         if (!buf && i == PREALLOC_BUF_TYPE_RXBUF) {
             /* after OTA upgrade, large memory may fail, try small one */
             size >>= 1;
-            buf = kzalloc(size, GFP_KERNEL | __GFP_NOFAIL);
+            buf = kzalloc(size, GFP_KERNEL);
             if (!buf) {
                 size >>= 1;
                 buf = kzalloc(size, GFP_KERNEL | __GFP_NOFAIL);
             }
             if (buf)
-                AML_WARN("PREALLOC_%s gets smaller!\n", pre_buf_infos[i].name, size);
+                AML_WARN("PREALLOC_%s gets smaller (%zd bytes)!\n", pre_buf_infos[i].name, size);
         }
 
-        if (!buf) {
-            AML_ERR("no memory for PREALLOC_%s (%d bytes)!\n", pre_buf_infos[i].name, size);
+        /* try again for no-RX buffer if system is temporarily out of resource */
+        if (!buf && !(buf = kzalloc(size, GFP_KERNEL | __GFP_NOFAIL))) {
+            AML_ERR("no memory for PREALLOC_%s (%zd bytes)!\n", pre_buf_infos[i].name, size);
             aml_deinit_wlan_mem();
             return -ENOMEM;
         }

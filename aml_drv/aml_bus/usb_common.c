@@ -114,10 +114,14 @@ static int auc_probe(struct usb_interface *interface, const struct usb_device_id
     if (auc_prob_cnt > 1) {
         AML_INFO("update udev new:0x%08x , old: 0x%08x, auc prob cnt %d\n", g_udev, g_usb_urb->dev, auc_prob_cnt);
 
-        if (!bus_state_detect.usb_suspend)
-            bus_state_detect.bus_err = 1;
-        else
+        if (bus_state_detect.usb_suspend)
+        {
+            bus_state_detect.bus_reset_ongoing = 0;
             suspend_need_fill_urb = true;
+        }
+        else
+            /*host recovery set 0, fw recovery set 1.*/
+            bus_state_detect.bus_err = 0;
 
         g_usb_urb->dev = g_udev;
     }
@@ -356,7 +360,8 @@ void aml_usb_set_bus_err(unsigned char bus_err)
 
     bus_state_detect.bus_err = bus_err;
 
-    AML_ERR("Bus error state updated: %d\n", bus_err);
+    if (bus_err)
+        AML_ERR("Bus error state updated: %d\n", bus_err);
 }
 EXPORT_SYMBOL(aml_usb_set_bus_err);
 

@@ -144,7 +144,7 @@ static inline char *__mdnsOffload_decode_qname(unsigned char *buf,
     unsigned char *p = NULL, *c = NULL;
     uint32_t n = 0, i = 0;
 
-    if (!buf || buf_len < 1 || offset < 0 || offset > buf_len - 1)
+    if (!buf || buf_len < 1 || (offset == 0) || offset > buf_len - 1)
         goto err;
     p = buf + offset;
     if (*p == 0)
@@ -250,7 +250,6 @@ static inline int __mdnsOffload_setOffloadState(struct wiphy *wiphy,
     struct wireless_dev *wdev, const void *data, int len)
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
-    struct aml_vif *vif = netdev_priv(wdev->netdev);
     int rem, type, err = 0;
     const struct nlattr *iter;
     u32_boolean enabled = 0;
@@ -296,7 +295,6 @@ static inline int __mdnsOffload_resetAll(struct wiphy *wiphy,
     struct wireless_dev *wdev, const void *data, int len)
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
-    struct aml_vif *vif = netdev_priv(wdev->netdev);
     int err = 0;
 
     AML_M_WARN(MDNS, "mdnsOffload: resetAll\n");
@@ -317,7 +315,6 @@ static inline int __mdnsOffload_addProtocolResponses(struct wiphy *wiphy,
     struct wireless_dev *wdev, const void *data, int len)
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
-    struct aml_vif *vif = netdev_priv(wdev->netdev);
     int rem, type, err = 0, i = 0, size = 0;
     const struct nlattr *iter;
     char ifname[32];
@@ -388,8 +385,13 @@ static inline int __mdnsOffload_addProtocolResponses(struct wiphy *wiphy,
     AML_M_INFO(MDNS, "mdnsOffload: addProtocolResponses: criteriaListNum:%u\n",
         criteriaListNum);
     for (i = 0; i < criteriaListNum; i++) {
+        /* coverity[value_overwrite] - ignore */
         qname = __mdnsOffload_decode_qname(pkt_data, pkt_len,
             criteriaList[i].nameOffset);
+        if (qname == NULL) {
+            err = -ENOMEM;
+            goto exit;
+        }
         AML_M_INFO(MDNS, "%d. type:%d\tnameOffset:%d\tname:%s\n", i + 1,
             criteriaList[i].type,
             criteriaList[i].nameOffset,
@@ -428,7 +430,6 @@ static inline int __mdnsOffload_removeProtocolResponses(struct wiphy *wiphy,
     struct wireless_dev *wdev, const void *data, int len)
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
-    struct aml_vif *vif = netdev_priv(wdev->netdev);
     int rem, type, err = 0;
     const struct nlattr *iter;
     int recordKey = -1;
@@ -471,7 +472,6 @@ static inline int __mdnsOffload_getAndResetHitCounter(struct wiphy *wiphy,
     struct wireless_dev *wdev, const void *data, int len)
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
-    struct aml_vif *vif = netdev_priv(wdev->netdev);
     int rem, type, err = 0;
     const struct nlattr *iter;
     int recordKey = -1;
@@ -518,7 +518,6 @@ static inline int __mdnsOffload_getAndResetMissCounter(struct wiphy *wiphy,
     struct wireless_dev *wdev, const void *data, int len)
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
-    struct aml_vif *vif = netdev_priv(wdev->netdev);
     int err = 0;
     int reply = 0;
 
@@ -543,7 +542,6 @@ static inline int __mdnsOffload_addToPassthroughList(struct wiphy *wiphy,
     struct wireless_dev *wdev, const void *data, int len)
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
-    struct aml_vif *vif = netdev_priv(wdev->netdev);
     int rem, type, err = 0;
     const struct nlattr *iter;
     char ifname[32];
@@ -597,7 +595,6 @@ static inline int __mdnsOffload_removeFromPassthroughList(struct wiphy *wiphy,
     struct wireless_dev *wdev, const void *data, int len)
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
-    struct aml_vif *vif = netdev_priv(wdev->netdev);
     int rem, type, err = 0;
     const struct nlattr *iter;
     char ifname[32];
@@ -648,7 +645,6 @@ static inline int __mdnsOffload_setPassthroughBehavior(struct wiphy *wiphy,
     struct wireless_dev *wdev, const void *data, int len)
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
-    struct aml_vif *vif = netdev_priv(wdev->netdev);
     int rem, type, err = 0;
     const struct nlattr *iter;
     char ifname[32];

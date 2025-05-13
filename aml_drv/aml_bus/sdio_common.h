@@ -95,6 +95,16 @@ enum SDIO_STD_FUNNUM {
     SDIO_FUNC7,
 };
 
+struct aml_sdio_baddr {
+    unsigned int func1_baddr;
+    unsigned int func2_baddr;
+    unsigned int func3_baddr;
+    unsigned int func4_baddr;
+    unsigned int func5_baddr;
+    unsigned int func6_baddr;
+    unsigned int func7_baddr;
+};
+
 extern struct aml_hwif_sdio g_hwif_sdio;
 
 struct aml_hwif_sdio {
