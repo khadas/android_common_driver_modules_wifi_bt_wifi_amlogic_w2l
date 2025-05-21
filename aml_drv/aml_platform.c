@@ -923,10 +923,8 @@ static void aml_term_restore_config(struct aml_plat *aml_plat,
 }
 
 #ifndef CONFIG_AML_FHOST
-int aml_usb_check_fw_compatibility(struct aml_hw *aml_hw)
+static int __aml_check_fw_compatibility(struct aml_hw *aml_hw, struct compatibility_tag *comp_info)
 {
-    struct ipc_shared_env_tag *shared = NULL;
-
     #ifdef CONFIG_AML_SOFTMAC
     struct wiphy *wiphy = aml_hw->hw->wiphy;
     #else //CONFIG_AML_SOFTMAC
@@ -939,430 +937,154 @@ int aml_usb_check_fw_compatibility(struct aml_hw *aml_hw)
     #endif //CONFIG_AML_OLD_IPC
     int res = 0;
 
-    shared = (struct ipc_shared_env_tag *)kzalloc(sizeof(struct ipc_shared_env_tag), GFP_KERNEL);
-    if (!shared) {
-        AML_ERR("alloc shared failed!\n");
-        return -ENOMEM;
-    }
-
-    aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)&(shared->comp_info),
-        (unsigned char *)&(aml_hw->ipc_env->shared->comp_info),
-        sizeof(struct compatibility_tag), USB_EP4);
-
-    if (shared->comp_info.ipc_shared_version != ipc_shared_version)
+    if (comp_info->ipc_shared_version != ipc_shared_version)
     {
         wiphy_err(wiphy, "Different versions of IPC shared version between driver and FW (%d != %d)\n ",
-                  ipc_shared_version, shared->comp_info.ipc_shared_version);
+                  ipc_shared_version, comp_info->ipc_shared_version);
         res = -1;
     }
 
-    if (shared->comp_info.radarbuf_cnt != IPC_RADARBUF_CNT)
+    if (comp_info->radarbuf_cnt != IPC_RADARBUF_CNT)
     {
         wiphy_err(wiphy, "Different number of host buffers available for Radar events handling "\
                   "between driver and FW (%d != %d)\n", IPC_RADARBUF_CNT,
-                  shared->comp_info.radarbuf_cnt);
+                  comp_info->radarbuf_cnt);
         res = -1;
     }
 
-    if (shared->comp_info.unsuprxvecbuf_cnt != IPC_UNSUPRXVECBUF_CNT)
+    if (comp_info->unsuprxvecbuf_cnt != IPC_UNSUPRXVECBUF_CNT)
     {
         wiphy_err(wiphy, "Different number of host buffers available for unsupported Rx vectors "\
                   "handling between driver and FW (%d != %d)\n", IPC_UNSUPRXVECBUF_CNT,
-                  shared->comp_info.unsuprxvecbuf_cnt);
+                  comp_info->unsuprxvecbuf_cnt);
         res = -1;
     }
 
     #ifdef CONFIG_AML_FULLMAC
-    if (shared->comp_info.rxdesc_cnt != IPC_RXDESC_CNT)
+    if (comp_info->rxdesc_cnt != IPC_RXDESC_CNT)
     {
         wiphy_err(wiphy, "Different number of shared descriptors available for Data RX handling "\
                   "between driver and FW (%d != %d)\n", IPC_RXDESC_CNT,
-                  shared->comp_info.rxdesc_cnt);
+                  comp_info->rxdesc_cnt);
         res = -1;
     }
     #endif /* CONFIG_AML_FULLMAC */
 
-    if (shared->comp_info.rxbuf_cnt != IPC_RXBUF_CNT)
+    if (comp_info->rxbuf_cnt != IPC_RXBUF_CNT)
     {
         wiphy_err(wiphy, "Different number of host buffers available for Data Rx handling "\
                   "between driver and FW (%d != %d)\n", IPC_RXBUF_CNT,
-                  shared->comp_info.rxbuf_cnt);
+                  comp_info->rxbuf_cnt);
         res = -1;
     }
 
-    if (shared->comp_info.msge2a_buf_cnt != IPC_MSGE2A_BUF_CNT)
+    if (comp_info->msge2a_buf_cnt != IPC_MSGE2A_BUF_CNT)
     {
         wiphy_err(wiphy, "Different number of host buffers available for Emb->App MSGs "\
                   "sending between driver and FW (%d != %d)\n", IPC_MSGE2A_BUF_CNT,
-                  shared->comp_info.msge2a_buf_cnt);
+                  comp_info->msge2a_buf_cnt);
         res = -1;
     }
 
-    if (shared->comp_info.dbgbuf_cnt != IPC_DBGBUF_CNT)
+    if (comp_info->dbgbuf_cnt != IPC_DBGBUF_CNT)
     {
         wiphy_err(wiphy, "Different number of host buffers available for debug messages "\
                   "sending between driver and FW (%d != %d)\n", IPC_DBGBUF_CNT,
-                  shared->comp_info.dbgbuf_cnt);
+                  comp_info->dbgbuf_cnt);
         res = -1;
     }
 
-    if (shared->comp_info.bk_txq != NX_TXDESC_CNT0)
+    if (comp_info->bk_txq != NX_TXDESC_CNT0)
     {
         wiphy_err(wiphy, "Driver and FW have different sizes of BK TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT0, shared->comp_info.bk_txq);
+                  NX_TXDESC_CNT0, comp_info->bk_txq);
         res = -1;
     }
 
-    if (shared->comp_info.be_txq != NX_TXDESC_CNT1)
+    if (comp_info->be_txq != NX_TXDESC_CNT1)
     {
         wiphy_err(wiphy, "Driver and FW have different sizes of BE TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT1, shared->comp_info.be_txq);
+                  NX_TXDESC_CNT1, comp_info->be_txq);
         res = -1;
     }
 
-    if (shared->comp_info.vi_txq != NX_TXDESC_CNT2)
+    if (comp_info->vi_txq != NX_TXDESC_CNT2)
     {
         wiphy_err(wiphy, "Driver and FW have different sizes of VI TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT2, shared->comp_info.vi_txq);
+                  NX_TXDESC_CNT2, comp_info->vi_txq);
         res = -1;
     }
 
-    if (shared->comp_info.vo_txq != NX_TXDESC_CNT3)
+    if (comp_info->vo_txq != NX_TXDESC_CNT3)
     {
         wiphy_err(wiphy, "Driver and FW have different sizes of VO TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT3, shared->comp_info.vo_txq);
+                  NX_TXDESC_CNT3, comp_info->vo_txq);
         res = -1;
     }
 
     #if NX_TXQ_CNT == 5
-    if (shared->comp_info.bcn_txq != NX_TXDESC_CNT4)
+    if (comp_info->bcn_txq != NX_TXDESC_CNT4)
     {
         wiphy_err(wiphy, "Driver and FW have different sizes of BCN TX queue (%d != %d)\n",
-                NX_TXDESC_CNT4, shared->comp_info.bcn_txq);
+                NX_TXDESC_CNT4, comp_info->bcn_txq);
         res = -1;
     }
     #else
-    if (shared->comp_info.bcn_txq > 0)
+    if (comp_info->bcn_txq > 0)
     {
         wiphy_err(wiphy, "BCMC enabled in firmware but disabled in driver\n");
         res = -1;
     }
     #endif /* NX_TXQ_CNT == 5 */
 
-    if (shared->comp_info.ipc_shared_size != sizeof(ipc_shared_env))
+    if (comp_info->ipc_shared_size != sizeof(ipc_shared_env))
     {
         wiphy_err(wiphy, "Different sizes of IPC shared between driver and FW (%zd != %d)\n",
-                  sizeof(ipc_shared_env), shared->comp_info.ipc_shared_size);
+                  sizeof(ipc_shared_env), comp_info->ipc_shared_size);
         res = -1;
     }
 
-    if (shared->comp_info.msg_api != MSG_API_VER)
+    if (comp_info->msg_api != MSG_API_VER)
     {
         wiphy_err(wiphy, "Different supported message API versions between "\
-                  "driver and FW (%d != %d)\n", MSG_API_VER, shared->comp_info.msg_api);
-        res = -1;
-    }
-
-    kfree(shared);
-
-    return res;
-}
-
-int aml_sdio_check_fw_compatibility(struct aml_hw *aml_hw)
-{
-    struct ipc_shared_env_tag *shared = NULL;
-    #ifdef CONFIG_AML_SOFTMAC
-    struct wiphy *wiphy = aml_hw->hw->wiphy;
-    #else //CONFIG_AML_SOFTMAC
-    struct wiphy *wiphy = aml_hw->wiphy;
-    #endif //CONFIG_AML_SOFTMAC
-    #ifdef CONFIG_AML_OLD_IPC
-    int ipc_shared_version = 10;
-    #else //CONFIG_AML_OLD_IPC
-    int ipc_shared_version = 11;
-    #endif //CONFIG_AML_OLD_IPC
-    int res = 0;
-
-    shared = (struct ipc_shared_env_tag *)kzalloc(sizeof(struct ipc_shared_env_tag), GFP_KERNEL);
-    if (!shared) {
-        AML_ERR("alloc shared failed!\n");
-        return -ENOMEM;
-    }
-
-    aml_hw->plat->hif_sdio_ops->hi_random_ram_read((unsigned char *)&(shared->comp_info), (unsigned char *)&(aml_hw->ipc_env->shared->comp_info),
-        sizeof(struct compatibility_tag));
-
-    if (shared->comp_info.ipc_shared_version != ipc_shared_version)
-    {
-        wiphy_err(wiphy, "Different versions of IPC shared version between driver and FW (%d != %d)\n ",
-                  ipc_shared_version, shared->comp_info.ipc_shared_version);
-        res = -1;
-    }
-
-    if (shared->comp_info.radarbuf_cnt != IPC_RADARBUF_CNT)
-    {
-        wiphy_err(wiphy, "Different number of host buffers available for Radar events handling "\
-                  "between driver and FW (%d != %d)\n", IPC_RADARBUF_CNT,
-                  shared->comp_info.radarbuf_cnt);
-        res = -1;
-    }
-
-    if (shared->comp_info.unsuprxvecbuf_cnt != IPC_UNSUPRXVECBUF_CNT)
-    {
-        wiphy_err(wiphy, "Different number of host buffers available for unsupported Rx vectors "\
-                  "handling between driver and FW (%d != %d)\n", IPC_UNSUPRXVECBUF_CNT,
-                  shared->comp_info.unsuprxvecbuf_cnt);
-        res = -1;
-    }
-
-    #ifdef CONFIG_AML_FULLMAC
-    if (shared->comp_info.rxdesc_cnt != IPC_RXDESC_CNT)
-    {
-        wiphy_err(wiphy, "Different number of shared descriptors available for Data RX handling "\
-                  "between driver and FW (%d != %d)\n", IPC_RXDESC_CNT,
-                  shared->comp_info.rxdesc_cnt);
-        res = -1;
-    }
-    #endif /* CONFIG_AML_FULLMAC */
-
-    if (shared->comp_info.rxbuf_cnt != IPC_RXBUF_CNT)
-    {
-        wiphy_err(wiphy, "Different number of host buffers available for Data Rx handling "\
-                  "between driver and FW (%d != %d)\n", IPC_RXBUF_CNT,
-                  shared->comp_info.rxbuf_cnt);
-        res = -1;
-    }
-
-    if (shared->comp_info.msge2a_buf_cnt != IPC_MSGE2A_BUF_CNT)
-    {
-        wiphy_err(wiphy, "Different number of host buffers available for Emb->App MSGs "\
-                  "sending between driver and FW (%d != %d)\n", IPC_MSGE2A_BUF_CNT,
-                  shared->comp_info.msge2a_buf_cnt);
-        res = -1;
-    }
-
-    if (shared->comp_info.dbgbuf_cnt != IPC_DBGBUF_CNT)
-    {
-        wiphy_err(wiphy, "Different number of host buffers available for debug messages "\
-                  "sending between driver and FW (%d != %d)\n", IPC_DBGBUF_CNT,
-                  shared->comp_info.dbgbuf_cnt);
-        res = -1;
-    }
-
-    if (shared->comp_info.bk_txq != NX_TXDESC_CNT0)
-    {
-        wiphy_err(wiphy, "Driver and FW have different sizes of BK TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT0, shared->comp_info.bk_txq);
-        res = -1;
-    }
-
-    if (shared->comp_info.be_txq != NX_TXDESC_CNT1)
-    {
-        wiphy_err(wiphy, "Driver and FW have different sizes of BE TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT1, shared->comp_info.be_txq);
-        res = -1;
-    }
-
-    if (shared->comp_info.vi_txq != NX_TXDESC_CNT2)
-    {
-        wiphy_err(wiphy, "Driver and FW have different sizes of VI TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT2, shared->comp_info.vi_txq);
-        res = -1;
-    }
-
-    if (shared->comp_info.vo_txq != NX_TXDESC_CNT3)
-    {
-        wiphy_err(wiphy, "Driver and FW have different sizes of VO TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT3, shared->comp_info.vo_txq);
-        res = -1;
-    }
-
-    #if NX_TXQ_CNT == 5
-    if (shared->comp_info.bcn_txq != NX_TXDESC_CNT4)
-    {
-        wiphy_err(wiphy, "Driver and FW have different sizes of BCN TX queue (%d != %d)\n",
-                NX_TXDESC_CNT4, shared->comp_info.bcn_txq);
-        res = -1;
-    }
-    #else
-    if (shared->comp_info.bcn_txq > 0)
-    {
-        wiphy_err(wiphy, "BCMC enabled in firmware but disabled in driver\n");
-        res = -1;
-    }
-    #endif /* NX_TXQ_CNT == 5 */
-
-    if (shared->comp_info.ipc_shared_size != sizeof(ipc_shared_env))
-    {
-        wiphy_err(wiphy, "Different sizes of IPC shared between driver and FW (%zd != %d)\n",
-                  sizeof(ipc_shared_env), shared->comp_info.ipc_shared_size);
-        res = -1;
-    }
-
-    if (shared->comp_info.msg_api != MSG_API_VER)
-    {
-        wiphy_err(wiphy, "Different supported message API versions between "\
-                  "driver and FW (%d != %d)\n", MSG_API_VER, shared->comp_info.msg_api);
-        res = -1;
-    }
-
-    kfree(shared);
-    return res;
-}
-
-static int aml_pci_check_fw_compatibility(struct aml_hw *aml_hw)
-{
-    struct ipc_shared_env_tag *shared = aml_hw->ipc_env->shared;
-    #ifdef CONFIG_AML_SOFTMAC
-    struct wiphy *wiphy = aml_hw->hw->wiphy;
-    #else //CONFIG_AML_SOFTMAC
-    struct wiphy *wiphy = aml_hw->wiphy;
-    #endif //CONFIG_AML_SOFTMAC
-    #ifdef CONFIG_AML_OLD_IPC
-    int ipc_shared_version = 10;
-    #else //CONFIG_AML_OLD_IPC
-    int ipc_shared_version = 11;
-    #endif //CONFIG_AML_OLD_IPC
-    int res = 0;
-
-    if (shared->comp_info.ipc_shared_version != ipc_shared_version)
-    {
-        wiphy_err(wiphy, "Different versions of IPC shared version between driver and FW (%d != %d)\n ",
-                  ipc_shared_version, shared->comp_info.ipc_shared_version);
-        res = -1;
-    }
-
-    if (shared->comp_info.radarbuf_cnt != IPC_RADARBUF_CNT)
-    {
-        wiphy_err(wiphy, "Different number of host buffers available for Radar events handling "\
-                  "between driver and FW (%d != %d)\n", IPC_RADARBUF_CNT,
-                  shared->comp_info.radarbuf_cnt);
-        res = -1;
-    }
-
-    if (shared->comp_info.unsuprxvecbuf_cnt != IPC_UNSUPRXVECBUF_CNT)
-    {
-        wiphy_err(wiphy, "Different number of host buffers available for unsupported Rx vectors "\
-                  "handling between driver and FW (%d != %d)\n", IPC_UNSUPRXVECBUF_CNT,
-                  shared->comp_info.unsuprxvecbuf_cnt);
-        res = -1;
-    }
-
-    #ifdef CONFIG_AML_FULLMAC
-    if (shared->comp_info.rxdesc_cnt != IPC_RXDESC_CNT)
-    {
-        wiphy_err(wiphy, "Different number of shared descriptors available for Data RX handling "\
-                  "between driver and FW (%d != %d)\n", IPC_RXDESC_CNT,
-                  shared->comp_info.rxdesc_cnt);
-        res = -1;
-    }
-    #endif /* CONFIG_AML_FULLMAC */
-
-    if (shared->comp_info.rxbuf_cnt != IPC_RXBUF_CNT)
-    {
-        wiphy_err(wiphy, "Different number of host buffers available for Data Rx handling "\
-                  "between driver and FW (%d != %d)\n", IPC_RXBUF_CNT,
-                  shared->comp_info.rxbuf_cnt);
-        res = -1;
-    }
-
-    if (shared->comp_info.msge2a_buf_cnt != IPC_MSGE2A_BUF_CNT)
-    {
-        wiphy_err(wiphy, "Different number of host buffers available for Emb->App MSGs "\
-                  "sending between driver and FW (%d != %d)\n", IPC_MSGE2A_BUF_CNT,
-                  shared->comp_info.msge2a_buf_cnt);
-        res = -1;
-    }
-
-    if (shared->comp_info.dbgbuf_cnt != IPC_DBGBUF_CNT)
-    {
-        wiphy_err(wiphy, "Different number of host buffers available for debug messages "\
-                  "sending between driver and FW (%d != %d)\n", IPC_DBGBUF_CNT,
-                  shared->comp_info.dbgbuf_cnt);
-        res = -1;
-    }
-
-    if (shared->comp_info.bk_txq != NX_TXDESC_CNT0)
-    {
-        wiphy_err(wiphy, "Driver and FW have different sizes of BK TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT0, shared->comp_info.bk_txq);
-        res = -1;
-    }
-
-    if (shared->comp_info.be_txq != NX_TXDESC_CNT1)
-    {
-        wiphy_err(wiphy, "Driver and FW have different sizes of BE TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT1, shared->comp_info.be_txq);
-        res = -1;
-    }
-
-    if (shared->comp_info.vi_txq != NX_TXDESC_CNT2)
-    {
-        wiphy_err(wiphy, "Driver and FW have different sizes of VI TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT2, shared->comp_info.vi_txq);
-        res = -1;
-    }
-
-    if (shared->comp_info.vo_txq != NX_TXDESC_CNT3)
-    {
-        wiphy_err(wiphy, "Driver and FW have different sizes of VO TX queue (%d != %d)\n",
-                  NX_TXDESC_CNT3, shared->comp_info.vo_txq);
-        res = -1;
-    }
-
-    #if NX_TXQ_CNT == 5
-    if (shared->comp_info.bcn_txq != NX_TXDESC_CNT4)
-    {
-        wiphy_err(wiphy, "Driver and FW have different sizes of BCN TX queue (%d != %d)\n",
-                NX_TXDESC_CNT4, shared->comp_info.bcn_txq);
-        res = -1;
-    }
-    #else
-    if (shared->comp_info.bcn_txq > 0)
-    {
-        wiphy_err(wiphy, "BCMC enabled in firmware but disabled in driver\n");
-        res = -1;
-    }
-    #endif /* NX_TXQ_CNT == 5 */
-
-    if (shared->comp_info.ipc_shared_size != sizeof(ipc_shared_env))
-    {
-        wiphy_err(wiphy, "Different sizes of IPC shared between driver and FW (%zd != %d)\n",
-                  sizeof(ipc_shared_env), shared->comp_info.ipc_shared_size);
-        res = -1;
-    }
-
-    if (shared->comp_info.msg_api != MSG_API_VER)
-    {
-        wiphy_err(wiphy, "Different supported message API versions between "\
-                  "driver and FW (%d != %d)\n", MSG_API_VER, shared->comp_info.msg_api);
+                  "driver and FW (%d != %d)\n", MSG_API_VER, comp_info->msg_api);
         res = -1;
     }
 
     return res;
 }
 
-int aml_check_fw_compatibility(struct aml_hw *aml_hw)
+static int aml_check_fw_compatibility(struct aml_hw *aml_hw)
 {
-    if (aml_bus_type == USB_MODE) {
-        return aml_usb_check_fw_compatibility(aml_hw);
-#ifdef SDIO_MODE_ON
-    } else if (aml_bus_type == SDIO_MODE) {
-        return aml_sdio_check_fw_compatibility(aml_hw);
-#endif
-    } else {
-        if (g_pci_shutdown) {
-            AML_INFO("pci shutdown");
+    struct compatibility_tag *comp_info = (struct compatibility_tag *)&aml_hw->ipc_env->shared->comp_info;
+
+    if (aml_bus_type == PCIE_MODE) {
+        if (atomic_read(&g_wifi_pm.bus_suspend_cnt) || g_pci_shutdown) {
+            AML_ERR("aml_check_fw_compatibility,bus_suspend_cnt = %x, g_pci_shutdown = %x\n",
+                    atomic_read(&g_wifi_pm.bus_suspend_cnt), g_pci_shutdown);
             return -1;
         }
-        else
-            return aml_pci_check_fw_compatibility(aml_hw);
+        return __aml_check_fw_compatibility(aml_hw, comp_info);
+    } else {
+        struct compatibility_tag *buf = kzalloc(sizeof(*buf), GFP_KERNEL);
+        int res;
+
+        if (!buf) {
+            AML_ERR("alloc compatibility_tag failed!\n");
+            return -ENOMEM;
+        }
+
+        hi_random_read(aml_hw, buf, (uintptr_t)comp_info, sizeof(*buf));
+        res = __aml_check_fw_compatibility(aml_hw, buf);
+        kfree(buf);
+
+        return res;
     }
 }
 
 #endif /* !CONFIG_AML_FHOST */
 
-unsigned int bbpll_init(struct aml_plat *aml_plat)
+static unsigned int bbpll_init(struct aml_plat *aml_plat)
 {
     RG_DPLL_A0_FIELD_T rg_dpll_a0;
     RG_DPLL_A1_FIELD_T rg_dpll_a1;
@@ -1396,7 +1118,7 @@ unsigned int bbpll_init(struct aml_plat *aml_plat)
     return 0;
 }
 
-unsigned int bbpll_start(struct aml_plat *aml_plat)
+static unsigned int bbpll_start(struct aml_plat *aml_plat)
 {
     //RG_DPLL_A0_FIELD_T rg_dpll_a0;
     RG_DPLL_A1_FIELD_T rg_dpll_a1;
@@ -1428,9 +1150,8 @@ unsigned int bbpll_start(struct aml_plat *aml_plat)
 
     //4.check PLL status
     rg_dpll_a6.data = AML_REG_READ(aml_plat, AML_ADDR_AON, RG_DPLL_A6);
-    if (rg_dpll_a6.b.ro_bbpll_done == 1)
-    {
-        AML_WARN("bbpll done !\n");
+    if (rg_dpll_a6.b.ro_bbpll_done == 1) {
+        AML_INFO("bbpll done !\n");
         return 1;
     }
     else
@@ -1440,7 +1161,7 @@ unsigned int bbpll_start(struct aml_plat *aml_plat)
     }
 }
 
-unsigned int bbpll_stop(struct aml_plat *aml_plat)
+static __always_unused unsigned int bbpll_stop(struct aml_plat *aml_plat)
 {
     RG_DPLL_A1_FIELD_T rg_dpll_a1;
     RG_DPLL_A3_FIELD_T rg_dpll_a3;
@@ -2342,7 +2063,7 @@ static u32 aml_usb_ack_irq(struct aml_hw *aml_hw)
     return istatus | aml_hw->rx.irq_pending;
 }
 
-int aml_sdio_intr_read(struct aml_hw *aml_hw, u32 *fw_rx_pos, u32 *istatus)
+static inline int aml_sdio_intr_read(struct aml_hw *aml_hw, u32 *fw_rx_pos, u32 *istatus)
 {
     int ret;
     u32 regs[2] = { 0 };

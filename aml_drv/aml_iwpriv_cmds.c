@@ -354,7 +354,8 @@ static int aml_set_scan_time(struct net_device *dev, int scan_duration)
     return 0;
 }
 
-int aml_get_reg_2(struct net_device *dev, unsigned int addr,union iwreq_data *wrqu, char *extra)
+static u32 aml_get_reg_2(struct net_device *dev, unsigned int addr,
+                         union iwreq_data *wrqu, char *extra)
 {
     unsigned int reg_val = 0;
     if (aml_bus_type == PCIE_MODE) {
@@ -381,7 +382,23 @@ int aml_get_reg_2(struct net_device *dev, unsigned int addr,union iwreq_data *wr
     return reg_val;
 }
 
-int aml_get_reg(struct net_device *dev, char *str_addr, union iwreq_data *wrqu, char *extra)
+int aml_get_rf_low_power_flag(struct net_device *dev, char *str_addr, union iwreq_data *wrqu, char *extra)
+{
+    struct aml_vif *aml_vif = netdev_priv(dev);
+    unsigned int reg_val = 0;
+    unsigned int lp_en = 0;
+
+    reg_val = _aml_get_efuse(aml_vif, EFUSE_BASE_07);
+    lp_en = ((reg_val >> 26) & 0x3);
+
+    wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, "&0x%08x", lp_en);
+    wrqu->data.length++;
+
+    return 0;
+}
+
+static int aml_get_reg(struct net_device *dev, char *str_addr,
+                       union iwreq_data *wrqu, char *extra)
 {
     unsigned int addr = 0;
     unsigned int reg_val = 0;
@@ -413,7 +430,7 @@ int aml_get_reg(struct net_device *dev, char *str_addr, union iwreq_data *wrqu, 
     return 0;
 }
 
-int aml_set_reg(struct net_device *dev, int addr, int val)
+static int aml_set_reg(struct net_device *dev, int addr, int val)
 {
     if (aml_bus_type != PCIE_MODE) {
         struct aml_vif *aml_vif = netdev_priv(dev);
@@ -645,7 +662,8 @@ int reg_cca_cond_get(struct aml_hw *aml_hw)
     return 0;
 }
 
-int aml_get_rf_reg(struct net_device *dev, char *str_addr, union iwreq_data *wrqu, char *extra)
+static int aml_get_rf_reg(struct net_device *dev,
+                          char *str_addr, union iwreq_data *wrqu, char *extra)
 {
     unsigned int addr = 0;
     unsigned int reg_val = 0;
@@ -1052,23 +1070,24 @@ int aml_set_early_bcn_mode(struct net_device *dev, char *str_param, union iwreq_
 
 static int aml_send_twt_req(struct net_device *dev, char *str_param, union iwreq_data *wrqu, char *extra)
 {
-    struct twt_conf_tag twt_conf;
+    struct twt_conf_tag twt_conf = {};
     struct twt_setup_cfm twt_setup_cfm;
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     u8 setup_type = MAC_TWT_SETUP_REQ;
     u8 vif_idx = aml_vif->vif_index;
+    u8 wake_dur_unit = 0;
 
-    twt_conf.flow_type = 0;
-    twt_conf.wake_int_exp = 0;
-    twt_conf.wake_dur_unit = 0;
-    twt_conf.min_twt_wake_dur = 0;
-    twt_conf.wake_int_mantissa = 0;
-
-    if (sscanf(str_param, "%d %d %d %d %d %d", &setup_type,
-        &twt_conf.flow_type, &twt_conf.wake_int_exp, &twt_conf.wake_dur_unit, &twt_conf.min_twt_wake_dur, &twt_conf.wake_int_mantissa) != 6) {
+    if (sscanf(str_param, "%hhd %hhd %hhd %hhd %hhd %hd",
+               &setup_type,
+               &twt_conf.flow_type,
+               &twt_conf.wake_int_exp,
+               &wake_dur_unit,
+               &twt_conf.min_twt_wake_dur,
+               &twt_conf.wake_int_mantissa) != 6) {
         AML_ERR("param erro \n");
     }
+    twt_conf.wake_dur_unit = wake_dur_unit;
 
     wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, "setup_type=%d flow_type=%d wake_int_exp=%d wake_dur_unit=%d min_twt_wake_dur=%d wake_int_mantissa=%d",
         setup_type, twt_conf.flow_type, twt_conf.wake_int_exp,  twt_conf.wake_dur_unit,  twt_conf.min_twt_wake_dur, twt_conf.wake_int_mantissa);
@@ -2125,7 +2144,7 @@ static int aml_send_twt_teardown(struct net_device *dev, int id)
     return _aml_send_twt_teardown(aml_hw, &twt_teardown, &twt_teardown_cfm);
 }
 
-int aml_set_macbypass(struct net_device *dev, unsigned int dpd_cfg)
+static int aml_set_macbypass(struct net_device *dev, unsigned int dpd_cfg)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
 
@@ -2136,7 +2155,7 @@ int aml_set_macbypass(struct net_device *dev, unsigned int dpd_cfg)
     return 0;
 }
 
-int aml_set_stop_macbypass(struct net_device *dev)
+static int aml_set_stop_macbypass(struct net_device *dev)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
 
@@ -2147,7 +2166,7 @@ int aml_set_stop_macbypass(struct net_device *dev)
     return 0;
 }
 
-int aml_set_stbc(struct net_device *dev, int stbc_on)
+static int aml_set_stbc(struct net_device *dev, int stbc_on)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw *aml_hw = aml_vif->aml_hw;
@@ -2170,6 +2189,18 @@ int aml_set_stbc(struct net_device *dev, int stbc_on)
     aml_set_ht_capa(aml_hw,  aml_hw->wiphy);
 
     return _aml_set_stbc(aml_hw, aml_vif->vif_index, stbc_on);
+}
+
+int aml_set_lp_flag(struct net_device *dev, int lp_en)
+{
+    struct aml_vif *aml_vif = netdev_priv(dev);
+    unsigned int reg_val = 0;
+
+    reg_val = _aml_get_efuse(aml_vif, EFUSE_BASE_07);
+    reg_val = reg_val | (lp_en << 26);
+    aml_set_efuse(dev, EFUSE_BASE_07, reg_val);
+
+    return 0;
 }
 
 static int aml_get_stbc(struct net_device *dev)
@@ -2349,7 +2380,7 @@ int aml_dump_mem(struct aml_hw *aml_hw, int addr, int size)
 
 
 
-int aml_set_pt_calibration(struct net_device *dev, int pt_cali_val)
+static int aml_set_pt_calibration(struct net_device *dev, int pt_cali_val)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
 
@@ -2366,7 +2397,7 @@ int aml_set_pt_calibration(struct net_device *dev, int pt_cali_val)
     return 0;
 }
 
-int aml_set_rx_start(struct net_device *dev)
+static int aml_set_rx_start(struct net_device *dev)
 {
     aml_set_reg(dev, 0X60C0600C, 0x00000001);
     aml_set_reg(dev, 0X60C06000, 0x00000117);
@@ -2376,7 +2407,7 @@ int aml_set_rx_start(struct net_device *dev)
     return 0;
 }
 
-int aml_set_rx_end(struct net_device *dev,union iwreq_data *wrqu, char *extra)
+static int aml_set_rx_end(struct net_device *dev,union iwreq_data *wrqu, char *extra)
 {
     int fcs_ok = 0;
     int fcs_err = 0;
@@ -2396,7 +2427,7 @@ int aml_set_rx_end(struct net_device *dev,union iwreq_data *wrqu, char *extra)
     return 0;
 }
 
-int aml_set_rx(struct net_device *dev, int antenna, int channel)
+static int aml_set_rx(struct net_device *dev, int antenna, int channel)
 {
     AML_INFO("set antenna :%x\n", antenna);
     aml_set_reg(dev, 0x00a0b1b8, 0xc0003000);
@@ -2465,7 +2496,7 @@ int aml_set_rx(struct net_device *dev, int antenna, int channel)
     return 0;
 }
 
-int aml_set_2G_dc_tone(struct net_device *dev, int wf_mode)
+static int aml_set_2G_dc_tone(struct net_device *dev, int wf_mode)
 {
     aml_set_reg(dev, 0x00a0e018, 0x01110f00);
     aml_set_reg(dev, 0x00a0e010, 0x00002110);
@@ -2509,7 +2540,7 @@ int aml_set_2G_dc_tone(struct net_device *dev, int wf_mode)
     return 0;
 }
 
-int aml_set_5G_dc_tone(struct net_device *dev, int wf_mode)
+static int aml_set_5G_dc_tone(struct net_device *dev, int wf_mode)
 {
     aml_set_reg(dev, 0x00a0f018, 0x01110f00);
     aml_set_reg(dev, 0x00a0f010, 0x00002110);
@@ -2554,7 +2585,7 @@ int aml_set_5G_dc_tone(struct net_device *dev, int wf_mode)
     return 0;
 }
 
-int aml_set_tone(struct net_device *dev, int signal, int wf_mode)
+static int aml_set_tone(struct net_device *dev, int signal, int wf_mode)
 {
     AML_INFO("set %d G, signal_mode %d\n", signal, wf_mode);
 
@@ -2573,7 +2604,7 @@ int aml_set_tone(struct net_device *dev, int signal, int wf_mode)
     return 0;
 }
 
-int aml_stop_dc_tone(struct net_device *dev)
+static void aml_stop_dc_tone(struct net_device *dev)
 {
     aml_set_reg(dev, 0x00a0e408, 0x88200000);
     aml_set_reg(dev, 0x00a0e40c, 0x88200000);
@@ -2583,7 +2614,6 @@ int aml_stop_dc_tone(struct net_device *dev)
     aml_set_reg(dev, 0x00a0f40c, 0x88200000);
     aml_set_reg(dev, 0x00a0f410, 0x00000000);
     aml_set_reg(dev, 0x00a0f008, 0x00000000);
-    return 0;
 }
 
 static unsigned int tx_path = 0;
@@ -2599,7 +2629,8 @@ static unsigned int tx_rate = 0;
 static unsigned int tx_param = 0;
 static unsigned int tx_param1 = 0;
 
-int aml_11b_siso_wf0_tx(struct net_device *dev, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_11b_siso_wf0_tx(struct net_device *dev,
+                               U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     if (rate == 1) {
         rate = 0x0;
@@ -2661,7 +2692,8 @@ int aml_11b_siso_wf0_tx(struct net_device *dev, U8 rate, U8 tx_pwr, U8 length, U
     return 0;
 }
 
-int aml_11b_siso_wf1_tx(struct net_device *dev, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_11b_siso_wf1_tx(struct net_device *dev,
+                               U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     if (rate == 1) {
         rate = 0x0;
@@ -2723,7 +2755,8 @@ int aml_11b_siso_wf1_tx(struct net_device *dev, U8 rate, U8 tx_pwr, U8 length, U
     return 0;
 }
 
-int aml_11ag_siso_wf0_tx(struct net_device *dev, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_11ag_siso_wf0_tx(struct net_device *dev,
+                                U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     if (rate == 6) {//6M
         rate = 0xb;
@@ -2794,7 +2827,8 @@ int aml_11ag_siso_wf0_tx(struct net_device *dev, U8 rate, U8 tx_pwr, U8 length, 
     return 0;
 }
 
-int aml_11ag_siso_wf1_tx(struct net_device *dev, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_11ag_siso_wf1_tx(struct net_device *dev,
+                                U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     if (rate == 6) {
         rate = 0xb;
@@ -2925,7 +2959,8 @@ int aml_ht_siso_wf0_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 len
 }
 
 //set ht 20/40m rate bw tx_pwr length
-int aml_ht_mimo_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_ht_mimo_tx(struct net_device *dev,
+                           U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     aml_set_reg(dev, 0x60c00840, 0x80010001);
     //aml_set_reg(dev, 0x00a0d084, 0x00020001);
@@ -2981,7 +3016,8 @@ int aml_ht_mimo_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 length,
     return 0;
 }
 
-int aml_ht_siso_wf1_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_ht_siso_wf1_tx(struct net_device *dev,
+                              U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     aml_set_reg(dev, 0x60c00840, 0x80010001);
     //aml_set_reg(dev, 0x00a0d084, 0x00020001);
@@ -3040,7 +3076,8 @@ int aml_ht_siso_wf1_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 len
     return 0;
 }
 
-int aml_vht_siso_wf0_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_vht_siso_wf0_tx(struct net_device *dev,
+                               U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     aml_set_reg(dev, 0x60c00840, 0x80010001);
     //aml_set_reg(dev, 0x00a0d084, 0x00020001);
@@ -3100,7 +3137,8 @@ int aml_vht_siso_wf0_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 le
     return 0;
 }
 
-int aml_vht_mimo_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_vht_mimo_tx(struct net_device *dev,
+                           U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     aml_set_reg(dev, 0x60c00840, 0x80010001);
     //aml_set_reg(dev, 0x00a0d084, 0x00020001);
@@ -3161,7 +3199,8 @@ int aml_vht_mimo_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 length
     return 0;
 }
 
-int aml_vht_siso_wf1_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_vht_siso_wf1_tx(struct net_device *dev,
+                               U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     aml_set_reg(dev, 0x60c00840, 0x80010001);
     //aml_set_reg(dev, 0x00a0d084, 0x00020001);
@@ -3221,7 +3260,8 @@ int aml_vht_siso_wf1_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 le
     return 0;
 }
 
-int aml_hesu_siso_wf0_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_hesu_siso_wf0_tx(struct net_device *dev,
+                                U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     aml_set_reg(dev, 0x60c00840, 0x80010001);
     //aml_set_reg(dev, 0x00a0d084, 0x00020001);
@@ -3298,7 +3338,8 @@ int aml_hesu_siso_wf0_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 l
     return 0;
 }
 
-int aml_hesu_mimo_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_hesu_mimo_tx(struct net_device *dev,
+                            U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     aml_set_reg(dev, 0x60c00840, 0x80010001);
     //aml_set_reg(dev, 0x00a0d084, 0x00020001);
@@ -3375,7 +3416,8 @@ int aml_hesu_mimo_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 lengt
     return 0;
 }
 
-int aml_hesu_siso_wf1_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
+static int aml_hesu_siso_wf1_tx(struct net_device *dev,
+                                U8 bw, U8 rate, U8 tx_pwr, U8 length, U8 length1, U8 length2)
 {
     aml_set_reg(dev, 0x60c00840, 0x80010001);
     //aml_set_reg(dev, 0x00a0d084, 0x00020001);
@@ -3452,7 +3494,7 @@ int aml_hesu_siso_wf1_tx(struct net_device *dev, U8 bw, U8 rate, U8 tx_pwr, U8 l
 }
 
 extern struct COUNTRY_PWR_LIMIT_CFG country_pwr_limit_cfg;
-U8 aml_country_pwr_limit(U8 tx_pwr, int prot, U8 rate, U8 bw, U8 channel)
+static U8 aml_country_pwr_limit(U8 tx_pwr, int prot, U8 rate, U8 bw, U8 channel)
 {
     U8 idx = 0;
     U8 limit_pwr = 0;
@@ -3565,7 +3607,7 @@ U8 aml_country_pwr_limit(U8 tx_pwr, int prot, U8 rate, U8 bw, U8 channel)
 }
 
 
-int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
+static int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
 {
     int model = (tx_pam & 0x00f00000) >> 20; //0x1 wf0 0x2 wf1 0x3 mimo
     int prot = (tx_pam & 0x000f0000) >> 16; //11b/11ag/ht/vht/hesu
@@ -3705,7 +3747,7 @@ int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
             {
 #ifdef RF_POWER_OPTI
                 aml_rf_reg_write(dev, 0x8000004c, 0x04800328);
-                aml_rf_reg_write(dev, 0x8000104c, 0x04800328);
+                aml_rf_reg_write(dev, 0x8000104c, 0x04800428);
 #else
                 aml_rf_reg_write(dev, 0x8000004c, 0x04800628);
                 aml_rf_reg_write(dev, 0x8000104c, 0x04800528);
@@ -3726,7 +3768,7 @@ int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
     return 0;
 }
 
-int aml_set_power_offset(struct net_device *dev,union iwreq_data *wrqu, char *extra, int pwr_offset)
+static int aml_set_power_offset(struct net_device *dev,union iwreq_data *wrqu, char *extra, int pwr_offset)
 {
     unsigned int offset = pwr_offset & 0x0000003f;
     unsigned int reference_pw;
@@ -3807,7 +3849,7 @@ int aml_set_ram_efuse(struct net_device *dev , unsigned int ram_efuse)
     return 0;
 }
 
-int aml_get_xosc_efuse_times(struct net_device *dev , union iwreq_data *wrqu, char *extra)
+static int aml_get_xosc_efuse_times(struct net_device *dev , union iwreq_data *wrqu, char *extra)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     unsigned int reg_val = 0;
@@ -3833,7 +3875,7 @@ int aml_get_xosc_efuse_times(struct net_device *dev , union iwreq_data *wrqu, ch
     return 0;
 }
 
-int aml_get_mac_efuse_times(struct net_device *dev , union iwreq_data *wrqu, char *extra)
+static int aml_get_mac_efuse_times(struct net_device *dev , union iwreq_data *wrqu, char *extra)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     unsigned int mac_val = 0;
@@ -3853,10 +3895,11 @@ int aml_get_mac_efuse_times(struct net_device *dev , union iwreq_data *wrqu, cha
     AML_INFO("aml_get_mac_efuse_times mac_val:%d, mac_val_second:%d times:%d\n", mac_val, mac_val_second, times);
     wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, "&0x%08x", times);
     wrqu->data.length++;
+
     return 0;
 }
 
-int aml_set_xosc_efuse(struct net_device *dev , int xosc_efuse)
+static int aml_set_xosc_efuse(struct net_device *dev , int xosc_efuse)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     unsigned int reg_val = 0;
@@ -3893,7 +3936,7 @@ int aml_set_xosc_efuse(struct net_device *dev , int xosc_efuse)
     return 0;
 }
 
-int aml_get_xosc_offset(struct net_device *dev,union iwreq_data *wrqu, char *extra)
+static int aml_get_xosc_offset(struct net_device *dev,union iwreq_data *wrqu, char *extra)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     unsigned int reg_val = 0;
@@ -3973,7 +4016,7 @@ int aml_get_xosc_offset(struct net_device *dev,union iwreq_data *wrqu, char *ext
     return 0;
 }
 
-void aml_set_wifi_mac_addr(struct net_device *dev, char* arg_iw)
+static void aml_set_wifi_mac_addr(struct net_device *dev, char* arg_iw)
 {
     char **mac_cmd;
     int cmd_arg;
@@ -4033,7 +4076,7 @@ void aml_set_wifi_mac_addr(struct net_device *dev, char* arg_iw)
     }
 }
 
-int aml_get_wifi_mac_addr(struct net_device *dev,union iwreq_data *wrqu, char *extra)
+static int aml_get_wifi_mac_addr(struct net_device *dev,union iwreq_data *wrqu, char *extra)
 {
     unsigned int efuse_data_l = 0;
     unsigned int efuse_data_h = 0;
@@ -4072,7 +4115,7 @@ int aml_get_wifi_mac_addr(struct net_device *dev,union iwreq_data *wrqu, char *e
     return 0;
 }
 
-void aml_set_bt_mac_addr(struct net_device *dev, char* arg_iw)
+static void aml_set_bt_mac_addr(struct net_device *dev, char* arg_iw)
 {
     char **mac_cmd;
     int cmd_arg;
@@ -4133,7 +4176,7 @@ void aml_set_bt_mac_addr(struct net_device *dev, char* arg_iw)
     }
 }
 
-int aml_get_bt_mac_addr(struct net_device *dev,union iwreq_data *wrqu, char *extra)
+static int aml_get_bt_mac_addr(struct net_device *dev,union iwreq_data *wrqu, char *extra)
 {
     unsigned int efuse_data_l = 0;
     unsigned int efuse_data_h = 0;
@@ -4254,7 +4297,7 @@ void aml_set_15p4_mac_addr(struct net_device *dev, char* arg_iw)
 
 }
 
-int aml_get_15p4_mac_addr(struct net_device *dev,union iwreq_data *wrqu, char *extra)
+static int aml_get_15p4_mac_addr(struct net_device *dev,union iwreq_data *wrqu, char *extra)
 {
     unsigned int efuse_data_l = 0;
     unsigned int efuse_data_h = 0;
@@ -4292,7 +4335,7 @@ int aml_get_15p4_mac_addr(struct net_device *dev,union iwreq_data *wrqu, char *e
     return 0;
 }
 
-int aml_get_bt_digital_gain_efuse_times(struct net_device *dev , union iwreq_data *wrqu, char *extra)
+static int aml_get_bt_digital_gain_efuse_times(struct net_device *dev , union iwreq_data *wrqu, char *extra)
 {
     unsigned int reg_val = 0;
     unsigned int times = 0;
@@ -4315,7 +4358,7 @@ int aml_get_bt_digital_gain_efuse_times(struct net_device *dev , union iwreq_dat
     return times;
 }
 
-int aml_set_bt_digital_gain_efuse(struct net_device *dev, unsigned char bdr_gain, unsigned char edr_gain)
+static int aml_set_bt_digital_gain_efuse(struct net_device *dev, unsigned char bdr_gain, unsigned char edr_gain)
 {
     unsigned int efuse_data = 0;
     struct aml_vif *aml_vif = netdev_priv(dev);
@@ -4326,15 +4369,15 @@ int aml_set_bt_digital_gain_efuse(struct net_device *dev, unsigned char bdr_gain
         return -1;
     }
 
+    _aml_set_efuse(aml_vif, EFUSE_BASE_0D, BIT(7));
     efuse_data = ((edr_gain << 8) | bdr_gain);
     _aml_set_efuse(aml_vif, EFUSE_BASE_1A, efuse_data);
-    _aml_set_efuse(aml_vif, EFUSE_BASE_0D, BIT(7));
     AML_INFO("aml_set_bt_digital_gain_efuse:0x%8x\n", efuse_data);
 
     return 0;
 }
 
-int aml_get_bt_digital_gain_efuse(struct net_device *dev , union iwreq_data *wrqu, char *extra)
+static int aml_get_bt_digital_gain_efuse(struct net_device *dev , union iwreq_data *wrqu, char *extra)
 {
     unsigned int efuse_data = 0;
     struct aml_vif *aml_vif = netdev_priv(dev);
@@ -4352,7 +4395,7 @@ int aml_get_bt_digital_gain_efuse(struct net_device *dev , union iwreq_data *wrq
     return 0;
 }
 
-int aml_get_br_gain_idx_req(struct net_device *dev , union iwreq_data *wrqu, char *extra)
+static int aml_get_br_gain_idx_req(struct net_device *dev , union iwreq_data *wrqu, char *extra)
 {
     unsigned int efuse_data = 0;
     struct aml_vif *aml_vif = netdev_priv(dev);
@@ -4369,7 +4412,7 @@ int aml_get_br_gain_idx_req(struct net_device *dev , union iwreq_data *wrqu, cha
     return 0;
 }
 
-int aml_set_br_gain_idx_req(struct net_device *dev, unsigned char br_gain_idx)
+static int aml_set_br_gain_idx_req(struct net_device *dev, unsigned char br_gain_idx)
 {
     unsigned int efuse_data = 0;
     struct aml_vif *aml_vif = netdev_priv(dev);
@@ -4392,7 +4435,7 @@ int aml_set_br_gain_idx_req(struct net_device *dev, unsigned char br_gain_idx)
     return 0;
 }
 
-int aml_get_all_efuse(struct net_device *dev,union iwreq_data *wrqu, char *extra)
+static int aml_get_all_efuse(struct net_device *dev,union iwreq_data *wrqu, char *extra)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     unsigned int reg_val = 0;
@@ -4545,7 +4588,7 @@ int aml_get_all_efuse(struct net_device *dev,union iwreq_data *wrqu, char *extra
     return 0;
 }
 
-int aml_set_offset_power_vld(struct net_device *dev)
+static int aml_set_offset_power_vld(struct net_device *dev)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     unsigned int reg_val = 0;
@@ -4577,7 +4620,7 @@ int aml_set_offset_power_vld(struct net_device *dev)
 }
 
 extern unsigned char g_fw_recovery_flag;
-int aml_set_tx_end(struct net_device *dev, union iwreq_data *wrqu, char *extra)
+static int aml_set_tx_end(struct net_device *dev, union iwreq_data *wrqu, char *extra)
 {
     unsigned char err_msg[] = " FW-error";
     struct aml_vif *aml_vif = netdev_priv(dev);
@@ -4630,7 +4673,7 @@ int aml_set_second_offset_power_vld(struct net_device *dev)
 }
 
 #ifdef CONFIG_AML_RECOVERY
-int aml_set_recovery(struct net_device *dev, int recy_id)
+static int aml_set_recovery(struct net_device *dev, int recy_id)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw *aml_hw = aml_vif->aml_hw;
@@ -4684,7 +4727,7 @@ int aml_set_recovery(struct net_device *dev, int recy_id)
 }
 #endif
 
-int aml_set_tx_path(struct net_device *dev, int path, int channel)
+static int aml_set_tx_path(struct net_device *dev, int path, int channel)
 {
     unsigned int reg_val = 0;
 
@@ -4740,7 +4783,7 @@ int aml_set_tx_path(struct net_device *dev, int path, int channel)
     return 0;
 }
 
-int aml_fix_tx_power(struct net_device *dev, int pwr)
+static int aml_fix_tx_power(struct net_device *dev, int pwr)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
 
@@ -4751,7 +4794,7 @@ int aml_fix_tx_power(struct net_device *dev, int pwr)
     return 0;
 }
 
-int aml_emb_la_capture(struct net_device *dev, int bus1, int bus2)
+static int aml_emb_la_capture(struct net_device *dev, int bus1, int bus2)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
 
@@ -4800,7 +4843,7 @@ int aml_emb_la_enable(struct net_device *dev, int enable)
 #endif
 }
 
-int aml_set_usb_trace_enable(struct net_device *dev, int enable)
+static int aml_set_usb_trace_enable(struct net_device *dev, int enable)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw *aml_hw = aml_vif->aml_hw;
@@ -4842,7 +4885,7 @@ int aml_set_usb_trace_enable(struct net_device *dev, int enable)
     return 0;
 }
 
-int aml_set_tx_mode(struct net_device *dev, int mode)
+static int aml_set_tx_mode(struct net_device *dev, int mode)
 {
     tx_mode = mode;
 
@@ -4857,7 +4900,7 @@ int aml_set_tx_mode(struct net_device *dev, int mode)
     return 0;
 }
 
-int aml_set_tx_bw(struct net_device *dev, int bw)
+static int aml_set_tx_bw(struct net_device *dev, int bw)
 {
     tx_bw = bw;
 
@@ -4868,7 +4911,7 @@ int aml_set_tx_bw(struct net_device *dev, int bw)
     return 0;
 }
 
-int aml_set_tx_rate(struct net_device *dev, int rate)
+static int aml_set_tx_rate(struct net_device *dev, int rate)
 {
     tx_rate = rate;
     tx_rate = tx_rate & 0x000000ff;
@@ -4878,7 +4921,7 @@ int aml_set_tx_rate(struct net_device *dev, int rate)
     return 0;
 }
 
-int aml_set_tx_len(struct net_device *dev, int len)
+static int aml_set_tx_len(struct net_device *dev, int len)
 {
     if (len > 0xfffff) {
         AML_ERR("set_tx_len error:%d\n", len);
@@ -4893,7 +4936,7 @@ int aml_set_tx_len(struct net_device *dev, int len)
     return 0;
 }
 
-int aml_set_tx_pwr(struct net_device *dev, int pwr)
+static int aml_set_tx_pwr(struct net_device *dev, int pwr)
 {
     tx_pwr = pwr;
     tx_pwr = tx_pwr & 0x000000ff;
@@ -4909,7 +4952,7 @@ int aml_set_tx_pwr(struct net_device *dev, int pwr)
     return 0;
 }
 
-int aml_set_olpc_pwr(struct net_device *dev,int tx_param1)
+static int aml_set_olpc_pwr(struct net_device *dev,int tx_param1)
 {
     int tx_pwr = tx_param1 & 0x000000ff;
     aml_set_reg(dev, MACBYP_TXV_ADDR + MACBYP_TXV_08, tx_pwr); //bit[7:0] : txv1_txpwr_level_idx
@@ -4917,7 +4960,7 @@ int aml_set_olpc_pwr(struct net_device *dev,int tx_param1)
     return 0;
 }
 
-int aml_set_xosc_ctune(struct net_device *dev,union iwreq_data *wrqu, char *extra, int xosc_param)
+static int aml_set_xosc_ctune(struct net_device *dev,union iwreq_data *wrqu, char *extra, int xosc_param)
 {
     unsigned int xosc = aml_get_reg_2(dev, XOSC_CTUNE_BASE, wrqu, extra);
     xosc = xosc & 0xfffff00f;
@@ -4934,10 +4977,9 @@ int aml_set_xosc_ctune(struct net_device *dev,union iwreq_data *wrqu, char *extr
     return 0;
 }
 
-int aml_set_tx_frame_delay(struct net_device *dev, int frame_delay)
+static __always_unused int aml_set_tx_frame_delay(struct net_device *dev, int frame_delay)
 {
-    aml_set_reg(dev, 0x60c06048, frame_delay);
-    return 0;
+    return aml_set_reg(dev, 0x60c06048, frame_delay);
 }
 
 static int aml_pcie_lp_switch(struct net_device *dev, int status)
@@ -5055,7 +5097,7 @@ static int aml_set_tcp_tcp_ack_window_scaling(struct net_device *dev, int win_sc
     return 0;
 }
 
-void aml_set_efuse_vendor_sn(struct net_device *dev, char *arg)
+static void aml_set_efuse_vendor_sn(struct net_device *dev, char *arg)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     char **argv;
@@ -5269,7 +5311,7 @@ int aml_sdio_max_speed_test_cmd(struct net_device *dev, int enable)
 }
 #endif
 
-int aml_usb_max_speed_test_cmd(struct net_device *dev, int enable, int data_len)
+static int aml_usb_max_speed_test_cmd(struct net_device *dev, int enable, int data_len)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw *aml_hw = aml_vif->aml_hw;
@@ -5456,7 +5498,7 @@ static int aml_iwpriv_send_para1(struct net_device *dev,
     int sub_cmd = param[0];
     int set1 = param[1];
 
-    AML_INFO(" cmd:%d set1:%d\n", sub_cmd, set1);
+    AML_INFO("cmd:%d set1:%d\n", sub_cmd, set1);
 
     switch (sub_cmd) {
         case AML_IWP_SET_RATE_LEGACY_OFDM:
@@ -5488,6 +5530,9 @@ static int aml_iwpriv_send_para1(struct net_device *dev,
              break;
         case AML_IWP_SET_STBC:
             aml_set_stbc(dev, set1);
+            break;
+        case AML_IWP_PT_SET_LOW_POWER_FLAG:
+            aml_set_lp_flag(dev, set1);
             break;
         case AML_IWP_SET_PT_CALIBRATION:
             aml_set_pt_calibration(dev, set1);
@@ -5676,7 +5721,7 @@ static int aml_iwpriv_send_para2(struct net_device *dev,
                     "*************************************************************************************************************\n"
                     "* You are using a legacy iwpriv tool, strongly suggest using a latest iwpriv tool                           *\n"
                     "* You also can using the legacy tool as below:                                                              *\n"
-                    "* iwpriv wlan0 set_reg 0xff000c80 0xff000c80 -> iwpriv wlan0 set_reg_legacy \"0xff00 0x00c80 0xff0 0x00c80\"  *\n"
+                    "* iwpriv wlan0 set_reg 0xff000c80 0xff000c80 -> iwpriv wlan0 set_rf_reg_leg \"0xff00 0x0c80 0xff00 0x0c80\"   *\n"
                     "*************************************************************************************************************\n");
                 AML_INFO("\n%s\n", buf);
                 break;
@@ -5689,7 +5734,7 @@ static int aml_iwpriv_send_para2(struct net_device *dev,
                     "*************************************************************************************************************\n"
                     "* You are using a legacy iwpriv tool, strongly suggest using a latest iwpriv tool                           *\n"
                     "* You also can using the legacy tool as below:                                                              *\n"
-                    "* iwpriv wlan0 set_reg 0xff000c80 0xff000c80 -> iwpriv wlan0 set_rf_reg_leg \"0xff00 0x00c80 0xff0 0x00c80\"  *\n"
+                    "* iwpriv wlan0 set_reg 0xff000c80 0xff000c80 -> iwpriv wlan0 set_reg_legacy \"0xff00 0x0c80 0xff00 0x0c80\"   *\n"
                     "*************************************************************************************************************\n");
                 AML_INFO("\n%s\n", buf);
                 break;
@@ -6052,6 +6097,9 @@ static int aml_iwpriv_get_char(struct net_device *dev,
             break;
         case AML_IWP_LEGACY_SET_RF_REG:
             aml_set_rf_reg_legacy(dev, set, wrqu, extra);
+            break;
+        case AML_IWP_GET_RF_LOW_POWER_FALG:
+            aml_get_rf_low_power_flag(dev, set, wrqu, extra);
             break;
 
         default:
@@ -6437,6 +6485,9 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
     {
         AML_IWP_SET_STBC,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_stbc"},
+    {
+        AML_IWP_PT_SET_LOW_POWER_FLAG,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_pt_lp_flag"},
     {
         AML_IWP_SET_PT_CALIBRATION,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_pt_cali"},
@@ -6825,6 +6876,9 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
             IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK,
             "log_levels"
         },
+        {
+        AML_IWP_GET_RF_LOW_POWER_FALG,
+        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "set_pt_lp_flag"},
 };
 #endif
 

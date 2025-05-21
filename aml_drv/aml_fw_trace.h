@@ -126,7 +126,7 @@ struct aml_fw_trace {
 
 struct log_file_info {
     uint8_t *log_buf;
-    uint8_t *ptr;
+    uint16_t *ptr;
     uint8_t *fail_buf;
     uint32_t len;
     struct mutex mutex;
@@ -159,7 +159,7 @@ int aml_fw_trace_buf_init(struct aml_fw_trace_buf *shared_buf,
                            struct aml_fw_trace_ipc_desc *ipc);
 
 int _aml_fw_trace_reset(struct aml_fw_trace *trace, bool lock);
-void _aml_fw_trace_dump(struct aml_hw *aml_hw, struct aml_fw_trace_buf *trace);
+void _aml_fw_trace_dump(struct aml_fw_trace_buf *trace);
 
 int aml_fw_trace_alloc_local(struct aml_fw_trace_local_buf *local,
                               int size);
@@ -199,5 +199,8 @@ static inline bool aml_fw_trace_empty(struct aml_fw_trace_buf *shared_buf)
 int aml_log_nl_init(void);
 void aml_log_nl_destroy(void);
 int aml_send_log_to_user(char *pbuf, int len, int msg_type);
+
+int aml_trace_buf_init(void);
+void aml_trace_buf_deinit(void);
 
 #endif /* _AML_FW_TRACE_H_ */

@@ -181,7 +181,8 @@ int aml_scc_change_beacon(struct aml_hw *aml_hw,struct aml_vif *vif)
  * This function change beacon frame's HT IE primary chan info
  *
  */
-int aml_scc_change_beacon_ht_ie(struct wiphy *wiphy, struct net_device *dev, struct cfg80211_chan_def target_chdef)
+static int aml_scc_change_beacon_ht_ie(struct wiphy *wiphy, struct net_device *dev,
+                                       struct cfg80211_chan_def target_chdef)
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
     struct aml_vif *vif = netdev_priv(dev);
@@ -328,7 +329,7 @@ void aml_scc_save_init_band(u32 init_band)
     sap_init_band = init_band;
 }
 
-u32 aml_scc_get_init_band(void)
+static u32 aml_scc_get_init_band(void)
 {
     return sap_init_band;
 }
@@ -517,7 +518,9 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
     memset(csa_oft, 0, sizeof(csa_oft));
     csa_oft[0] = bcn->len + 4;
     csa_oft[1] = bcn->len + 10;
-    AML_INFO("vif_type:%d, bcn_len:%d, tim_len:%d, idx:%d, csa_oft[0]:%d, csa_oft[1]:%d", AML_VIF_TYPE(vif), bcn->len, bcn->tim_len, idx, csa_oft[0], csa_oft[1]);
+    AML_INFO("vif_type:%d, bcn_len:%d, tim_len:%d, idx:%d, csa_oft[0]:%d, csa_oft[1]:%d",
+             AML_VIF_TYPE(vif), (int)bcn->len, (int)bcn->tim_len, idx, csa_oft[0], csa_oft[1]);
+
     if (aml_bus_type == PCIE_MODE) {
         if ((error = aml_ipc_buf_a2e_init(aml_hw, &buf, bcn_buf, bcn->len + idx))) {
             AML_INFO("ipc init fail");

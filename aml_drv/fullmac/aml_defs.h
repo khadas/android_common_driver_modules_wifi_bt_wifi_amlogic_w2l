@@ -17,10 +17,15 @@
 #include <linux/device.h>
 #include <linux/dmapool.h>
 #include <linux/skbuff.h>
-#include <net/cfg80211.h>
 #include <linux/slab.h>
 #include <linux/workqueue.h>
 #include <linux/pm_qos.h>
+#include <linux/wireless.h>
+#include <linux/platform_device.h>
+#include <net/cfg80211.h>
+#ifdef CONFIG_AML_APF
+#include <linux/amlogic/pm.h>
+#endif
 
 #include "aml_mod_params.h"
 #include "aml_debugfs.h"
@@ -38,11 +43,6 @@
 #include "aml_compat.h"
 #include "aml_task.h"
 #include "aml_tcp_ack.h"
-#include <linux/wireless.h>
-#ifdef CONFIG_AML_APF
-#include <linux/platform_device.h>
-#include <linux/amlogic/pm.h>
-#endif
 
 #define WPI_HDR_LEN    18
 #define WPI_PN_LEN     16

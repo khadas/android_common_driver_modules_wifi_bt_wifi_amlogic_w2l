@@ -539,8 +539,6 @@ static const int aml_hwq2uapsd[NL80211_NUM_ACS] = {
 struct COUNTRY_PWR_LIMIT_CFG country_pwr_limit_cfg;
 char aml_drv_ver_str[100] = AML_VERS_BANNER"\n";
 
-extern int aml_trace_buf_init(void);
-extern void aml_trace_buf_deinit(void);
 extern struct aml_bus_state_detect bus_state_detect;
 extern struct usb_device *g_udev;
 extern unsigned char g_wifi_in_insmod;
@@ -1064,26 +1062,24 @@ static int aml_open(struct net_device *dev)
     }
     aml_recy_flags_set(AML_RECY_OPEN_VIF_PROC);
 #endif
+
     // Check if it is the first opened VIF
     if (strncmp(dev->name, AML_IFNAME_STA, 4) == 0) {
-        memcpy(dev->dev_addr, aml_hw->wiphy->addresses[0].addr, ETH_ALEN);
+        eth_hw_addr_set(dev, aml_hw->wiphy->addresses[0].addr);
     } else if (strncmp(dev->name, AML_IFNAME_P2P, 3) == 0) {
-        memcpy(dev->dev_addr, aml_hw->wiphy->addresses[1].addr, ETH_ALEN);
+        eth_hw_addr_set(dev, aml_hw->wiphy->addresses[1].addr);
     } else if (strncmp(dev->name, AML_IFNAME_SAP, 2) == 0) {
-        memcpy(dev->dev_addr, aml_hw->wiphy->addresses[2].addr, ETH_ALEN);
-    }
+        eth_hw_addr_set(dev, aml_hw->wiphy->addresses[2].addr);
 #ifdef CONFIG_AML_NAN_SUPPORT
-    else if (strncmp(dev->name, AML_IFNAME_NAN, 3) == 0) {
-        memcpy(dev->dev_addr, aml_hw->wiphy->addresses[3].addr, ETH_ALEN);
-    }
+    } else if (strncmp(dev->name, AML_IFNAME_NAN, 3) == 0) {
+        eth_hw_addr_set(dev, aml_hw->wiphy->addresses[3].addr);
 #endif
-    else {
+    } else {
         AML_INFO("open netdev name(%s) error\n", dev->name);
         return -1;
     }
 
-    if (aml_hw->vif_started == 0)
-    {
+    if (aml_hw->vif_started == 0) {
         // Start the FW
        if ((error = aml_send_start(aml_hw))) {
 #ifdef CONFIG_AML_RECOVERY
@@ -1494,8 +1490,10 @@ static void aml_netdev_setup(struct net_device *dev)
                                                 + sizeof(rfc1042_header) + 2));
 #endif /* CONFIG_AML_AMSDUS_TX */
 
+#ifdef CONFIG_WIRELESS_EXT
     //add iwpriv_cmd module
     dev->wireless_handlers = &iw_handle;
+#endif
 
     dev->hw_features = 0;
 #ifdef SDIO_MODE_ON
@@ -1591,7 +1589,7 @@ static struct wireless_dev *aml_interface_add(struct aml_hw *aml_hw,
         INIT_LIST_HEAD(&vif->ap.proxy_list);
         vif->ap.mesh_pm = NL80211_MESH_POWER_ACTIVE;
         vif->ap.next_mesh_pm = NL80211_MESH_POWER_ACTIVE;
-        // no break
+        fallthrough;
     case NL80211_IFTYPE_AP:
     case NL80211_IFTYPE_P2P_GO:
         INIT_LIST_HEAD(&vif->ap.sta_list);
@@ -1627,30 +1625,16 @@ static struct wireless_dev *aml_interface_add(struct aml_hw *aml_hw,
     }
 
     if (strncmp(ndev->name, AML_IFNAME_STA, 4) == 0) {
-        memcpy(ndev->dev_addr, aml_hw->wiphy->addresses[0].addr, ETH_ALEN);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 1)
-        memcpy(ndev->dev_addr_shadow, aml_hw->wiphy->addresses[0].addr, ETH_ALEN);
-#endif
+        eth_hw_addr_set(ndev, aml_hw->wiphy->addresses[0].addr);
     } else if (strncmp(ndev->name, AML_IFNAME_P2P, 3) == 0) {
-        memcpy(ndev->dev_addr, aml_hw->wiphy->addresses[1].addr, ETH_ALEN);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 1)
-        memcpy(ndev->dev_addr_shadow, aml_hw->wiphy->addresses[1].addr, ETH_ALEN);
-#endif
+        eth_hw_addr_set(ndev, aml_hw->wiphy->addresses[1].addr);
     } else if (strncmp(ndev->name, AML_IFNAME_SAP, 2) == 0) {
-        memcpy(ndev->dev_addr, aml_hw->wiphy->addresses[2].addr, ETH_ALEN);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 1)
-        memcpy(ndev->dev_addr_shadow, aml_hw->wiphy->addresses[2].addr, ETH_ALEN);
-#endif
-    }
+        eth_hw_addr_set(ndev, aml_hw->wiphy->addresses[2].addr);
 #ifdef CONFIG_AML_NAN_SUPPORT
-    else if (strncmp(ndev->name, AML_IFNAME_NAN, 3) == 0) {
-        memcpy(ndev->dev_addr, aml_hw->wiphy->addresses[3].addr, ETH_ALEN);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 1)
-        memcpy(ndev->dev_addr_shadow, aml_hw->wiphy->addresses[3].addr, ETH_ALEN);
+    } else if (strncmp(ndev->name, AML_IFNAME_NAN, 3) == 0) {
+        eth_hw_addr_set(ndev, aml_hw->wiphy->addresses[3].addr);
 #endif
-    }
-#endif
-    else {
+    } else {
         AML_INFO("add interface name(%s) error\n", ndev->name);
         goto err;
     }
@@ -1874,7 +1858,7 @@ int aml_cfg80211_change_iface(struct wiphy *wiphy,
     case NL80211_IFTYPE_MESH_POINT:
         INIT_LIST_HEAD(&vif->ap.mpath_list);
         INIT_LIST_HEAD(&vif->ap.proxy_list);
-        // no break
+        fallthrough;
     case NL80211_IFTYPE_AP:
     case NL80211_IFTYPE_P2P_GO:
         aml_recy_flags_clr(AML_RECY_GO_ONGOING | AML_RECY_STOP_AP_PROC | AML_RECY_OPEN_VIF_PROC);
@@ -2991,12 +2975,14 @@ end:
  *	interface. This should reject the call when AP mode wasn't started.
  */
 static int aml_cfg80211_change_beacon(struct wiphy *wiphy, struct net_device *dev,
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 7, 0)
-                                       struct cfg80211_ap_update *info)
-#else
-                                       struct cfg80211_beacon_data *info)
-#endif
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 7, 0)
+                                      struct cfg80211_beacon_data *info)
 {
+#else
+                                      struct cfg80211_ap_update *ap_update)
+{
+        struct cfg80211_beacon_data *info = &ap_update->beacon;
+#endif
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
     struct aml_vif *vif = netdev_priv(dev);
     struct aml_bcn *bcn = &vif->ap.bcn;
@@ -3660,6 +3646,7 @@ static int aml_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
     switch (AML_VIF_TYPE(aml_vif)) {
         case NL80211_IFTYPE_AP_VLAN:
             aml_vif = aml_vif->ap_vlan.master;
+            fallthrough;
         case NL80211_IFTYPE_AP:
         case NL80211_IFTYPE_P2P_GO:
         case NL80211_IFTYPE_MESH_POINT:
@@ -4246,7 +4233,7 @@ static int aml_cfg80211_tdls_mgmt(struct wiphy *wiphy, struct net_device *dev,
             AML_INFO("only one TDLS link is supported!\n");
             status_code = WLAN_STATUS_REQUEST_DECLINED;
         }
-        /* fall-through */
+        fallthrough;
     case WLAN_TDLS_SETUP_REQUEST:
     case WLAN_TDLS_TEARDOWN:
     case WLAN_TDLS_DISCOVERY_REQUEST:
@@ -4527,6 +4514,7 @@ static int aml_fill_station_info(struct aml_sta *sta, struct aml_vif *vif,
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0) || (defined CONFIG_KERNEL_AX_PATCH)
         case FORMATMOD_HE_MU:
             sinfo->rxrate.he_ru_alloc = rx_vect1->he.ru_size;
+            fallthrough;
         case FORMATMOD_HE_SU:
         case FORMATMOD_HE_ER:
         case FORMATMOD_HE_TB:
@@ -5498,6 +5486,10 @@ void aml_check_usb_device_status(struct aml_hw *aml_hw)
     struct urb *urb = &aml_hw->usb->urb;
     struct usb_ctrlrequest *req = &aml_hw->usb->req;
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
+    struct device_link * dev_link = device_link_add(&aml_hw->wiphy->dev, &g_udev->dev, DL_FLAG_PM_RUNTIME);
+#endif
+
     // If the USB has been re-enumerated and the usb_dev has changed,
     // the device information corresponding to aml_hw needs to be updated,
     // and the URB needs to be refilled
@@ -5508,7 +5500,13 @@ void aml_check_usb_device_status(struct aml_hw *aml_hw)
         dev_set_drvdata(&g_udev->dev, aml_hw);
         aml_hw->dev = aml_platform_get_dev(aml_hw->plat);
         set_wiphy_dev(aml_hw->wiphy, aml_hw->dev);
-
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
+        if (!dev_link) {
+            AML_INFO("device_link_add fail\n");
+        } else {
+            AML_INFO("device_link_add success\n");
+        }
+#endif
         usb_fill_control_urb(urb,
            g_udev,
            usb_rcvctrlpipe(g_udev, USB_EP0),
@@ -7771,11 +7769,9 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
         goto err_debugfs;
     }
 
-    if (aml_partner_cust == ROKU_VER) {
-        if ((ret = customer_dbgfs_register(aml_hw, "priv"))) {
-            wiphy_err(wiphy, "Failed to register customer debugfs entries");
-            goto err_customer_init;
-        }
+    if ((ret = customer_dbgfs_register(aml_hw, "priv"))) {
+        wiphy_err(wiphy, "Failed to register customer debugfs entries");
+        goto err_customer_init;
     }
 #endif
 
@@ -7831,8 +7827,7 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
 
 err_add_interface:
 err_config:
-    if (aml_partner_cust == ROKU_VER)
-        customer_dbgfs_unregister(aml_hw);
+    customer_dbgfs_unregister(aml_hw);
 err_customer_init:
     aml_dbgfs_unregister(aml_hw);
 err_debugfs:
@@ -7876,8 +7871,7 @@ void aml_cfg80211_deinit(struct aml_hw *aml_hw)
     if (skb_queue_len(&aml_hw->napi_rx_pending_queue))
         skb_queue_purge(&aml_hw->napi_rx_pending_queue);
 #endif
-    if (aml_partner_cust == ROKU_VER)
-        customer_dbgfs_unregister(aml_hw);
+    customer_dbgfs_unregister(aml_hw);
 #ifndef CONFIG_PT_MODE
     aml_dbgfs_unregister(aml_hw);
 #endif

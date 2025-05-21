@@ -132,8 +132,9 @@ static void state_detect_cb(struct timer_list* t)
         AML_ERR("stop bus detected state timer\n");
     }
 }
+EXPORT_SYMBOL(aml_bus_state_detect_deinit);
 
-void aml_bus_state_detect_init()
+void aml_bus_state_detect_init(void)
 {
     bus_state_detect.bus_err = 0;
     bus_state_detect.bus_reset_ongoing = 0;
@@ -153,7 +154,7 @@ void aml_bus_state_detect_deinit(void)
 }
 
 void aml_bus_intf_rmmod(void);
-void init_custom_ver()
+void init_custom_ver(void)
 {
     if (strncmp(partner_cust, "roku", 4) == 0)
         aml_partner_cust = ROKU_VER;
@@ -240,7 +241,6 @@ void aml_bus_intf_rmmod(void)
 bt_shutdown_func g_bt_shutdown_func = NULL;
 lp_shutdown_func g_lp_wifi_shutdown_func = NULL;
 
-EXPORT_SYMBOL(aml_bus_state_detect_deinit);
 module_param(bus_type, charp,S_IRUSR | S_IRGRP | S_IROTH);
 MODULE_PARM_DESC(bus_type,"A string variable to adjust pci or sdio or usb bus interface");
 module_param(partner_cust, charp, S_IRUSR | S_IRGRP | S_IROTH);

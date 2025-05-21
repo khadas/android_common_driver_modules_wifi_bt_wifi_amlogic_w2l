@@ -22,7 +22,7 @@
 #include "aml_tx.h"
 #include "aml_compat.h"
 
-unsigned short tcp_checksum(void *data, int len, unsigned int sip, unsigned int dip)
+static unsigned short tcp_checksum(void *data, int len, unsigned int sip, unsigned int dip)
 {
     int sum, oddbyte, phlen;
     unsigned short *ptr;
@@ -163,32 +163,29 @@ static void aml_send_tcp_ack(struct aml_tcp_ack_tx *tx_info)
         /* store Tx info in skb headroom */
         txhdr = (struct aml_txhdr *)skb_push(skb, AML_TX_HEADROOM);
         txhdr->sw_hdr = sw_txhdr;
+    } else if (aml_bus_type == USB_MODE) {
+        /* store Tx info in skb headroom */
+        skb_pull(skb, sizeof(struct ethhdr));
+        usb_txhdr = (struct aml_usb_txhdr *)skb_push(skb, AML_USB_TX_HEADROOM);
+        usb_txhdr->sw_hdr = sw_txhdr;
     } else {
-        if (aml_bus_type == USB_MODE) {
-            /* store Tx info in skb headroom */
-            skb_pull(skb, sizeof(struct ethhdr));
-            usb_txhdr = (struct aml_usb_txhdr *)skb_push(skb, AML_USB_TX_HEADROOM);
-            usb_txhdr->sw_hdr = sw_txhdr;
-        } else {
-
-            skb_pull(skb, sizeof(struct ethhdr));
-            sdio_txhdr = (struct aml_sdio_txhdr *)skb_push(skb, AML_SDIO_TX_HEADROOM);
-            sdio_txhdr->sw_hdr = sw_txhdr;
-            sdio_txhdr->mpdu_buf_flag = 0;
-            sdio_txhdr->mpdu_buf_flag = HW_FIRST_MPDUBUF_FLAG | HW_LAST_MPDUBUF_FLAG | HW_FIRST_AGG_FLAG | HW_LAST_AGG_FLAG;
-            sdio_txhdr->mpdu_buf_flag |= HW_MPDU_LEN_SET(sw_txhdr->frame_len + SDIO_FRAME_TAIL_LEN);
-            sdio_txhdr->cksum_flag = SDIO_TX_CKSUM_DATA_FLAG;
-            if (hw_calc) {
-                sdio_txhdr->cksum_flag |= SDIO_TX_CKSUM_ENABLE;
-            }
-            if (is_frag) {
-                sdio_txhdr->cksum_flag |= SDIO_TX_CKSUM_FRAG_FLAG;
-            }
-            /* coverity[overrun-buffer-arg] */
-            memset(&sdio_txhdr->desc, 0, sizeof(struct txdesc_host) + AMSDU_LLC_LEN /*8 byte alignment*/);
+        skb_pull(skb, sizeof(struct ethhdr));
+        sdio_txhdr = (struct aml_sdio_txhdr *)skb_push(skb, AML_SDIO_TX_HEADROOM);
+        sdio_txhdr->sw_hdr = sw_txhdr;
+        sdio_txhdr->mpdu_buf_flag = HW_FIRST_MPDUBUF_FLAG | HW_LAST_MPDUBUF_FLAG |
+                                    HW_FIRST_AGG_FLAG | HW_LAST_AGG_FLAG |
+                                    HW_MPDU_LEN_SET(sw_txhdr->frame_len + SDIO_FRAME_TAIL_LEN);
+        sdio_txhdr->cksum_flag = SDIO_TX_CKSUM_DATA_FLAG;
+        if (hw_calc) {
+            sdio_txhdr->cksum_flag |= SDIO_TX_CKSUM_ENABLE;
         }
-
+        if (is_frag) {
+            sdio_txhdr->cksum_flag |= SDIO_TX_CKSUM_FRAG_FLAG;
+        }
+        /* coverity[overrun-buffer-arg] */
+        memset(&sdio_txhdr->desc, 0, sizeof(struct txdesc_host) + AMSDU_LLC_LEN /*8 byte alignment*/);
     }
+
     if (aml_bus_type != PCIE_MODE) {
         /* coverity[dereference] */
         AML_RLMT_INFO("ethertype:0x%04x, credits:%d, tid:%d, vif_idx:%d\n",
@@ -565,11 +562,11 @@ void aml_check_tcpack_skb(struct aml_hw *aml_hw, struct sk_buff *skb, u32 len)
     }
 }
 
-int aml_replace_tcp_ack(struct sk_buff *skb,
-                        struct aml_tcp_sess_mgr *ack_mgr,
-                        struct aml_tcp_sess_info *tcp_info,
-                        struct aml_pkt_info *pkt_info,
-                        int type)
+static int aml_replace_tcp_ack(struct sk_buff *skb,
+                               struct aml_tcp_sess_mgr *ack_mgr,
+                               struct aml_tcp_sess_info *tcp_info,
+                               struct aml_pkt_info *pkt_info,
+                               int type)
 {
     struct aml_pkt_info *old_pkt;
     int ret = 0;
@@ -650,7 +647,7 @@ void aml_set_tcp_ack_auto(struct aml_hw *aml_hw)
         return;
 
     atomic_set(&ack_mgr->enable, enable);
-    /* printk("%s, set enable %d\n", __func__, enable); */
+    /* AML_INFO("set enable %d\n", enable); */
 
     return;
 }

@@ -605,9 +605,10 @@ size_t aml_fw_trace_read(struct aml_fw_trace *trace,
  * Called when error is detected, output trace on dmesg directly read from
  * shared memory
  */
-void _aml_fw_trace_dump(struct aml_hw *aml_hw, struct aml_fw_trace_buf *trace_buf)
+void _aml_fw_trace_dump(struct aml_fw_trace_buf *trace_buf)
 {
 #define TRACE_BUF_LEN_MAX (28 * 1024)
+    struct aml_hw *aml_hw = container_of(trace_buf, struct aml_hw, debugfs.fw_trace.buf);
     uint16_t *ptr = NULL, *ptr_end = NULL, *ptr_limit = NULL, *next_ptr, *ptr_flag;
     char *buf = NULL;
     int buf_size = 1824;

@@ -1111,6 +1111,7 @@ void aml_sdio_calibration(void)
             }
         }
     }
+    AML_ERR("error: i:%d; j:%d, k:%d, l:%d\n", i, j, k, l);
 
     hif_ops->hi_self_define_domain_write8(0x2c2, 0);
     hif_ops->hi_self_define_domain_write8(0x2c3, 0);
@@ -1368,8 +1369,8 @@ unsigned char aml_sdio_download_host_cmd_fw(unsigned char cmd_index)
     }
 
     //test kmalloc buf content
-    AML_INFO("start host cmd download, kmalloc buf:%08x, data:%08x, cmd_index:%d\n",
-        kmalloc_buf, *(unsigned int *)&kmalloc_buf[0], cmd_index);
+    //AML_INFO("start host cmd download, kmalloc buf:%08x, data:%08x, cmd_index:%d\n",
+    //    kmalloc_buf, *(unsigned int *)&kmalloc_buf[0], cmd_index);
     hif_ops->hi_random_ram_write(kmalloc_buf, (unsigned char*)(SYS_TYPE)base_addr, len);
 
 #if 0

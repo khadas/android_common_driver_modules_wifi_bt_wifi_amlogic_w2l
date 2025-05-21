@@ -60,6 +60,9 @@ int aml_send_tdls_cancel_chan_switch_req(struct aml_hw *aml_hw,
                                           struct tdls_cancel_chan_switch_cfm *cfm);
 int aml_send_set_csi_data_done(struct aml_hw *aml_hw);
 
+int aml_send_me_set_enable_suspend_fw_trace(struct aml_hw *aml_hw, int trace_enable);
+int aml_send_me_shutdown(struct aml_hw *aml_hw);
+
 #ifdef CONFIG_AML_P2P_DEBUGFS
 int aml_send_p2p_oppps_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
                             u8 ctw, struct mm_set_p2p_oppps_cfm *cfm);
@@ -119,6 +122,7 @@ int aml_send_me_sta_add(struct aml_hw *aml_hw, struct station_parameters *params
                          const u8 *mac, u8 inst_nbr, struct me_sta_add_cfm *cfm);
 int aml_send_me_sta_del(struct aml_hw *aml_hw, u8 sta_idx, bool tdls_sta);
 int aml_send_me_traffic_ind(struct aml_hw *aml_hw, u8 sta_idx, bool uapsd, u8 tx_status);
+
 int aml_send_twt_request(struct aml_hw *aml_hw,
                           u8 setup_type, u8 vif_idx,
                           struct twt_conf_tag *conf,
@@ -232,8 +236,17 @@ int _aml_set_tx_lft(struct aml_hw *aml_hw, u32 tx_lft);
 int aml_set_ldpc_tx(struct aml_hw *aml_hw, struct aml_vif *aml_vif);
 int _aml_set_stbc(struct aml_hw *aml_hw, u8 vif_idx, u8 stbc_on);
 int aml_set_temp_start(struct aml_hw *aml_hw);
+
+int aml_mdns_reset_all(struct aml_hw *aml_hw);
+int aml_mdns_set_offload_state(struct aml_hw *aml_hw, int enable);
+int aml_mdns_set_passthrough_behavior(struct aml_hw *aml_hw, int behavior);
+int aml_mdns_get_reset_hit_counter(struct aml_hw *aml_hw, int index);
+int aml_mdns_add_passthrough_list(struct aml_hw *aml_hw, uint8_t *qname, int length);
+int aml_mdns_remove_passthrough_list(struct aml_hw *aml_hw, uint8_t *qname, int length);
+
 int aml_coex_cmd(struct net_device *dev, u32_l coex_cmd, u32_l cmd_ctxt_1, u32_l cmd_ctxt_2);
 int aml_tko_activate(struct aml_hw *aml_hw, struct aml_vif *vif, u8 active);
+int aml_coex_get_status(struct net_device *dev);
 int _aml_set_pt_calibration(struct aml_vif *aml_vif, int pt_cali_val);
 int aml_send_notify_ip(struct aml_vif *aml_vif,u8_l ip_ver,u8_l*ip_addr);
 int _aml_enable_wf(struct aml_vif *aml_vif, u32 addr);

@@ -576,8 +576,8 @@ int ipc_host_rxbuf_push(struct ipc_host_env_tag *env, struct aml_ipc_buf *buf)
 
 #ifdef DEBUG_CODE
     if (addr_null_happen) {
-        ANL_PRINTK(AML_DBG_MODULES_RX, "push rxbuf, idx:%d, host_id:0x%x, buf:%08x, addr:%08x, dma_addr:%08x\n",
-                env->rxbuf_idx, host_rxbuf->hostid, buf, buf->addr, buf->dma_addr);
+        AML_INFO("push rxbuf, idx:%d, host_id:0x%x, buf:%p, addr:%p, dma_addr:%px\n",
+                 env->rxbuf_idx, host_rxbuf->hostid, buf, buf->addr, (void *)buf->dma_addr);
     }
 
     if (aml_bus_type == PCIE_MODE) {
@@ -735,7 +735,8 @@ int ipc_host_msgbuf_push(struct ipc_host_env_tag *env, struct aml_ipc_buf *buf)
     shared_env->msg_e2a_hostbuf_addr[env->msgbuf_idx] = buf->dma_addr;
     env->msgbuf[env->msgbuf_idx] = buf;
     if (shared_env->msg_e2a_hostbuf_addr[env->msgbuf_idx] != buf->dma_addr) {
-        AML_ERR("error:msg_e2a_hostbuf_addr=0x%X,dma_addr=0x%x,msgbuf_idx=%d\n",shared_env->msg_e2a_hostbuf_addr[env->msgbuf_idx],buf->dma_addr,env->msgbuf_idx);
+        AML_ERR("error:msg_e2a_hostbuf_addr=0x%x, dma_addr=%px, msgbuf_idx=%d\n",
+                shared_env->msg_e2a_hostbuf_addr[env->msgbuf_idx], (void *)buf->dma_addr, env->msgbuf_idx);
     }
     record_push_msg_buf(env,buf);
     env->msgbuf_idx = (env->msgbuf_idx + 1) % IPC_MSGE2A_BUF_CNT;
@@ -868,7 +869,6 @@ extern cfm_log cfmlog;
 uint32_t ipc_host_tx_host_ptr_to_id(struct ipc_host_env_tag *env, void *host_ptr)
 {
     struct ipc_hostid *tx_hostid;
-    struct aml_hw *aml_hw = (struct aml_hw *)env->pthis;
     /* coverity[overrun-local] --ignore */
     tx_hostid = list_first_entry_or_null(&env->tx_hostid_available,
                                          struct ipc_hostid, list);
@@ -877,13 +877,16 @@ uint32_t ipc_host_tx_host_ptr_to_id(struct ipc_host_env_tag *env, void *host_ptr
 
     list_del(&tx_hostid->list);
 
-#ifdef CONFIG_SDIO_TX_ENH
 #ifdef SDIO_MODE_ON
-    if (aml_bus_type == SDIO_MODE)
+#ifdef CONFIG_SDIO_TX_ENH
+    if (aml_bus_type == SDIO_MODE) {
+        struct aml_hw *aml_hw = (struct aml_hw *)env->pthis;
+
         aml_hw->txcfm_param.hostid_pushed++;
-#endif
 #ifdef SDIO_TX_ENH_DBG
-    cfmlog.hostid_pushed = aml_hw->txcfm_param.hostid_pushed;
+        cfmlog.hostid_pushed = aml_hw->txcfm_param.hostid_pushed;
+#endif
+    }
 #endif
 #endif
 

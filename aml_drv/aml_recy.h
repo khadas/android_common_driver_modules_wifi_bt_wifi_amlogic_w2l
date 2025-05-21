@@ -121,5 +121,7 @@ int aml_recy_connect_retry(void);
 bool aml_recy_check_aml_vif_exit(struct aml_hw *aml_hw, struct aml_vif *aml_vif);
 void aml_recy_trigger(struct aml_hw *aml_hw, u8 reason);
 
+int aml_recy_fw_reload_for_usb_sdio(struct aml_hw *aml_hw);
+
 #endif  // CONFIG_AML_RECOVERY
 #endif  //__AML_RECY__

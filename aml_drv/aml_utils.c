@@ -636,8 +636,8 @@ void aml_buf_addr_null_debug_fn(struct aml_hw *aml_hw)
     {
         struct aml_ipc_buf *buf = aml_hw->rxbufs + last_push_index;
 
-        AML_INFO("host_id:%d, buf:%08x, addr:%08x, dma_addr:%08x\n",
-                 last_push_index, buf, buf->addr, buf->dma_addr);
+        AML_INFO("host_id:%d, buf:%p, addr:%p, dma_addr:%px\n",
+                 last_push_index, buf, buf->addr, (void *)buf->dma_addr);
         last_push_index = (last_push_index + 1 ) % AML_RXBUFF_MAX;
     }
 }
@@ -1581,8 +1581,8 @@ void aml_ipc_msg_push(struct aml_hw *aml_hw, void *msg_buf, uint16_t len)
  * @skb: TX Buffer associated. Pointer saved in ipc env to retrieve it upon confirmation.
  * @hw_queue: Hw queue to push txdesc to
  */
-void aml_sdio_ipc_txdesc_push(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txhdr,
-                          struct sk_buff *skb, int hw_queue)
+static void aml_sdio_ipc_txdesc_push(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txhdr,
+                                     struct sk_buff *skb, int hw_queue)
 {
     struct txdesc_host *txdesc_host = &sw_txhdr->desc;
     txdesc_host->ctrl.hwq = hw_queue;
@@ -1600,8 +1600,8 @@ void aml_sdio_ipc_txdesc_push(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txh
     up(&aml_hw->aml_tx_sem);
 }
 
-void aml_pci_ipc_txdesc_push(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txhdr,
-                          struct sk_buff *skb, int hw_queue)
+static void aml_pci_ipc_txdesc_push(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txhdr,
+                                    struct sk_buff *skb, int hw_queue)
 {
     struct txdesc_host *txdesc_host = &sw_txhdr->desc;
     struct aml_ipc_buf *ipc_desc = &sw_txhdr->ipc_desc;
@@ -1766,7 +1766,8 @@ void aml_get_noparammsg_info(struct aml_hw *aml_hw, struct ipc_e2a_msg *msg)
 
 struct debug_proc_msginfo debug_proc_msgbug[DEBUG_MSGE2A_BUF_CNT];
 u8 debug_proc_idx = 0;
-void record_proc_msg_buf(struct ipc_host_env_tag *env, struct aml_ipc_buf *buf,struct ipc_e2a_msg *msg)
+static void record_proc_msg_buf(struct ipc_host_env_tag *env,
+                                struct aml_ipc_buf *buf,struct ipc_e2a_msg *msg)
 {
     debug_proc_msgbug[debug_proc_idx].addr = buf->dma_addr;
     debug_proc_msgbug[debug_proc_idx].idx = env->msgbuf_idx;
@@ -1930,8 +1931,8 @@ static u8 aml_msgackind(void *pthis, void *hostid)
     if (aml_hw->cmd_mgr.state == AML_CMD_MGR_STATE_DEINIT) {
         return 0;
     }
-    if (aml_cmd_print_subid_filter(((struct aml_cmd *)hostid)->mm_sub_id))
-        AML_INFO("msg ack hostid=0x%lx\n", hostid);
+    //if (aml_cmd_print_subid_filter(((struct aml_cmd *)hostid)->mm_sub_id))
+    //    AML_INFO("msg ack hostid=0x%lx\n", hostid);
     aml_hw->cmd_mgr.llind(&aml_hw->cmd_mgr, (struct aml_cmd *)hostid);
 
     return -1;

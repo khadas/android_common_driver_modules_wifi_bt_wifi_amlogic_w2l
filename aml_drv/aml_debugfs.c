@@ -1771,7 +1771,7 @@ void aml_fw_trace_dump(struct aml_hw *aml_hw)
     if (!aml_hw->debugfs.fw_trace.buf.data)
         return;
 
-    _aml_fw_trace_dump(aml_hw, &aml_hw->debugfs.fw_trace.buf);
+    _aml_fw_trace_dump(&aml_hw->debugfs.fw_trace.buf);
 }
 
 void aml_fw_trace_reset(struct aml_hw *aml_hw)

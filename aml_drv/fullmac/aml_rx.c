@@ -173,13 +173,8 @@ static int aml_rx_data_skb(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
                 int count;
 
                 skb_put(skb, le32_to_cpu(rxhdr->hwvect.len));
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 3, 0)
-                ieee80211_amsdu_to_8023s(skb, &list, aml_vif->ndev->dev_addr,
-                                 AML_VIF_TYPE(aml_vif), 0, NULL, NULL);
-#else
-                ieee80211_amsdu_to_8023s(skb, &list, aml_vif->ndev->dev_addr,
-                                 AML_VIF_TYPE(aml_vif), 0, NULL, NULL, 0);
-#endif
+                aml_amsdu_to_8023s(skb, &list, aml_vif->ndev->dev_addr,
+                                   AML_VIF_TYPE(aml_vif), 0);
                 count = skb_queue_len(&list);
                 if (count > ARRAY_SIZE(aml_hw->stats->amsdus_rx))
                     count = ARRAY_SIZE(aml_hw->stats->amsdus_rx);

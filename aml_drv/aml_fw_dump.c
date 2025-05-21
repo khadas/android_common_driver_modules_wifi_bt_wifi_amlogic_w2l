@@ -467,8 +467,6 @@ DEBUGFS_READ_WRITE_FILE_OPS(um_helper);
 #ifdef CONFIG_AML_DEBUGFS
 int aml_um_helper(struct aml_debugfs *aml_debugfs, const char *cmd)
 {
-    struct aml_hw *aml_hw = container_of(aml_debugfs, struct aml_hw,
-                                           debugfs);
     char *envp[] = { "PATH=/sbin:/usr/sbin:/bin:/usr/bin", NULL };
     char **argv;
     int argc = 0, ret = 0;
@@ -503,9 +501,6 @@ static void aml_um_helper_work(struct work_struct *ws)
 
 int aml_trigger_um_helper(struct aml_debugfs *aml_debugfs)
 {
-    struct aml_hw *aml_hw = container_of(aml_debugfs, struct aml_hw,
-                                           debugfs);
-
     spin_lock_bh(&aml_debugfs->umh_lock);
     if (aml_debugfs->helper_scheduled == true) {
         spin_unlock_bh(&aml_debugfs->umh_lock);

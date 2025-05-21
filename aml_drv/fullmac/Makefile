@@ -212,7 +212,14 @@ ccflags-y += -w
 # kernel-4.9 compile
 ifeq ($(shell test $(VERSION) -eq 4; echo $$?),0)
 ccflags-y += -Wno-error=array-bounds
+ifneq ($(shell $(CROSS_COMPILE)gcc -v --help 2>/dev/null|grep missing-attributes),)
 ccflags-y += -Wno-error=missing-attributes
+endif
+endif
+
+ifeq ($(CONFIG_PT_MODE),y)
+# FIXME: relax PT build for now
+ccflags-y += -Wno-error
 endif
 
 # For old kernel (<=3.19)

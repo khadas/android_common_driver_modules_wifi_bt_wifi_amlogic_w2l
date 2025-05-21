@@ -1221,11 +1221,7 @@ void aml_custregd(struct aml_hw *aml_hw, struct wiphy *wiphy)
     if (!aml_hw->mod_params->custregd)
         return;
 
-#if LINUX_VERSION_CODE <= KERNEL_VERSION(6, 3, 12)
     wiphy->regulatory_flags |= REGULATORY_IGNORE_STALE_KICKOFF;
-#else
-    wiphy->regulatory_flags |= (REGULATORY_WIPHY_SELF_MANAGED >> 1);
-#endif
     wiphy->regulatory_flags |= REGULATORY_WIPHY_SELF_MANAGED;
 
     rtnl_lock();

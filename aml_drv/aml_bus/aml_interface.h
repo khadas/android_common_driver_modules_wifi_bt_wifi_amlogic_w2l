@@ -1,6 +1,17 @@
 #ifndef _AML_INTERFACE_H_
 #define _AML_INTERFACE_H_
 
+#include <linux/version.h>
+#include <linux/atomic.h>
+#include <linux/timer.h>
+#include <linux/workqueue.h>
+
+/* for sched_clock() */
+#include <linux/sched.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
+#include <linux/sched/clock.h>
+#endif
+
 #define AML_SDIO_STATE_MON_INTERVAL   (5 *HZ)
 #define ICCM_RAM_LEN (192 * 1024)
 #define ICCM_ROM_LEN (256 * 1024)
@@ -60,5 +71,7 @@ typedef void (*bt_shutdown_func)(void);
 typedef void (*lp_shutdown_func)(void);
 
 void aml_wifi_power_on(int on);
+
+void aml_bus_state_detect_deinit(void);
 
 #endif

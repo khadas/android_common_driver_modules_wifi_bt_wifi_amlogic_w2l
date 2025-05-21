@@ -46,7 +46,7 @@ static const char *sp_frame_status_trace[] = {
     [SP_STATUS_TX_FAIL] = "[SP FRAME TX FAIL]",
 };
 
-const char *dpp_pub_action_trace_name(int type)
+static const char *dpp_pub_action_trace_name(int type)
 {
    /*Table 31-DPP Public Action Frame Type [easy connect v2.0]*/
    static const char *dpp_pub_action_trace[] = {
@@ -385,6 +385,7 @@ u16 aml_select_txq(struct aml_vif *aml_vif, struct sk_buff *skb)
         /* AP_VLAN interface is not used for a 4A STA,
            fallback searching sta amongs all AP's clients */
         aml_vif = aml_vif->ap_vlan.master;
+        fallthrough;
     case NL80211_IFTYPE_AP:
     case NL80211_IFTYPE_P2P_GO:
     {
@@ -1184,9 +1185,9 @@ static void aml_amsdu_dismantle(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_t
             skb_pull(skb, sizeof(struct ethhdr));
             sdio_txhdr = (struct aml_sdio_txhdr *)skb_push(skb, AML_SDIO_TX_HEADROOM);
             sdio_txhdr->sw_hdr = sw_txhdr;
-            sdio_txhdr->mpdu_buf_flag = 0;
-            sdio_txhdr->mpdu_buf_flag = HW_FIRST_MPDUBUF_FLAG|HW_LAST_MPDUBUF_FLAG|HW_FIRST_AGG_FLAG|HW_LAST_AGG_FLAG;
-            sdio_txhdr->mpdu_buf_flag |= HW_MPDU_LEN_SET(sw_txhdr->frame_len + SDIO_FRAME_TAIL_LEN);
+            sdio_txhdr->mpdu_buf_flag = HW_FIRST_MPDUBUF_FLAG | HW_LAST_MPDUBUF_FLAG |
+                                        HW_FIRST_AGG_FLAG | HW_LAST_AGG_FLAG |
+                                        HW_MPDU_LEN_SET(sw_txhdr->frame_len + SDIO_FRAME_TAIL_LEN);
             sdio_txhdr->cksum_flag = SDIO_TX_CKSUM_DATA_FLAG;
             if (hw_calc) {
                 sdio_txhdr->cksum_flag |= SDIO_TX_CKSUM_ENABLE;
@@ -1209,7 +1210,6 @@ static void aml_amsdu_dismantle(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_t
         skb_prev = skb;
     }
 }
-
 
 /**
  * aml_amsdu_update_len - Update length allowed for A-MSDU on a TXQ
@@ -1834,9 +1834,9 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
             skb_pull(skb, sizeof(struct ethhdr));
             sdio_txhdr = (struct aml_sdio_txhdr *)skb_push(skb, AML_SDIO_TX_HEADROOM);
             sdio_txhdr->sw_hdr = sw_txhdr;
-            sdio_txhdr->mpdu_buf_flag = 0;
-            sdio_txhdr->mpdu_buf_flag = HW_FIRST_MPDUBUF_FLAG|HW_LAST_MPDUBUF_FLAG|HW_FIRST_AGG_FLAG|HW_LAST_AGG_FLAG;
-            sdio_txhdr->mpdu_buf_flag |= HW_MPDU_LEN_SET(sw_txhdr->frame_len + SDIO_FRAME_TAIL_LEN);
+            sdio_txhdr->mpdu_buf_flag = HW_FIRST_MPDUBUF_FLAG | HW_LAST_MPDUBUF_FLAG |
+                                        HW_FIRST_AGG_FLAG | HW_LAST_AGG_FLAG |
+                                        HW_MPDU_LEN_SET(sw_txhdr->frame_len + SDIO_FRAME_TAIL_LEN);
 
             sdio_txhdr->cksum_flag = SDIO_TX_CKSUM_DATA_FLAG;
             if (hw_calc) {
@@ -2042,9 +2042,9 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
         } else {
             sdio_txhdr = (struct aml_sdio_txhdr *)skb_push(skb, tx_headroom);
             sdio_txhdr->sw_hdr = sw_txhdr;
-            sdio_txhdr->mpdu_buf_flag = 0;
-            sdio_txhdr->mpdu_buf_flag = HW_FIRST_MPDUBUF_FLAG|HW_LAST_MPDUBUF_FLAG|HW_FIRST_AGG_FLAG|HW_LAST_AGG_FLAG;
-            sdio_txhdr->mpdu_buf_flag |= HW_MPDU_LEN_SET(sw_txhdr->frame_len + SDIO_FRAME_TAIL_LEN);
+            sdio_txhdr->mpdu_buf_flag = HW_FIRST_MPDUBUF_FLAG | HW_LAST_MPDUBUF_FLAG |
+                                        HW_FIRST_AGG_FLAG | HW_LAST_AGG_FLAG |
+                                        HW_MPDU_LEN_SET(sw_txhdr->frame_len + SDIO_FRAME_TAIL_LEN);
             sdio_txhdr->cksum_flag = 0;
             memset(&sdio_txhdr->desc, 0, sizeof(struct txdesc_host)/*8 byte alignment*/);
         }
@@ -2155,7 +2155,8 @@ else if (aml_bus_type == SDIO_MODE) {
 
 
 #ifdef CONFIG_SDIO_TX_ENH
-void txcfm_analyze_handler(struct aml_hw *aml_hw, uint32_t cur_tags, uint32_t pre_tags, uint32_t txcfm_idx)
+static void txcfm_analyze_handler(struct aml_hw *aml_hw,
+                                  uint32_t cur_tags, uint32_t pre_tags, uint32_t txcfm_idx)
 {
     uint32_t relative_idx = (txcfm_idx + 1) % TAGS_IN_SDIO_BLK;
     uint32_t cur_blk_idx = (txcfm_idx) / TAGS_IN_SDIO_BLK;
@@ -2779,7 +2780,7 @@ void aml_txq_credit_update(struct aml_hw *aml_hw, int sta_idx, u8 tid, s8 update
     aml_spin_unlock(&aml_hw->tx_lock);
 }
 
-void aml_tx_cfm_wait_rsp(struct aml_hw *aml_hw, bool ack, u8* func, u32 line)
+void aml_tx_cfm_wait_rsp(struct aml_hw *aml_hw, bool ack, const char *func, u32 line)
 {
     struct aml_vif *vif;
     struct aml_roc *roc = aml_hw->roc;

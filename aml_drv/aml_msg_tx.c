@@ -610,8 +610,8 @@ static int aml_send_msg(struct aml_hw *aml_hw, const void *msg_params,
  * @return status
  ******************************************************************************
  */
-int aml_priv_send_msg(struct aml_hw *aml_hw, const void *msg_params,
-                         int reqcfm, lmac_msg_id_t reqid, void *cfm)
+static int aml_priv_send_msg(struct aml_hw *aml_hw, const void *msg_params,
+                             int reqcfm, lmac_msg_id_t reqid, void *cfm)
 {
     void *msg;
 
@@ -707,7 +707,7 @@ int aml_send_add_if(struct aml_hw *aml_hw, const unsigned char *mac,
     #ifdef CONFIG_AML_FULLMAC
     case NL80211_IFTYPE_P2P_CLIENT:
         add_if_req_param->p2p = true;
-        // no break
+        fallthrough;
     #endif /* CONFIG_AML_FULLMAC */
     case NL80211_IFTYPE_STATION:
         add_if_req_param->type = MM_STA;
@@ -720,7 +720,7 @@ int aml_send_add_if(struct aml_hw *aml_hw, const unsigned char *mac,
     #ifdef CONFIG_AML_FULLMAC
     case NL80211_IFTYPE_P2P_GO:
         add_if_req_param->p2p = true;
-        // no break
+        fallthrough;
     #endif /* CONFIG_AML_FULLMAC */
     case NL80211_IFTYPE_AP:
         add_if_req_param->type = MM_AP;
@@ -2261,7 +2261,7 @@ int aml_send_me_set_ps_mode(struct aml_hw *aml_hw, u8 ps_mode, bool is_suspend_r
     return ret;
 }
 
-const struct element * aml_get_md_ie(struct aml_vif *vif, struct cfg80211_connect_params *sme)
+static const struct element *aml_get_md_ie(struct aml_vif *vif, struct cfg80211_connect_params *sme)
 {
     if ((sme->auth_type == NL80211_AUTHTYPE_OPEN_SYSTEM) && (vif->sta.ft_assoc_ies)) {
         /*get mdie*/
@@ -3798,8 +3798,9 @@ int aml_send_arp_agent_req(struct aml_hw *aml_hw, struct aml_vif *vif, u8 enable
     return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
 }
 
-int aml_get_sched_scan_req(struct aml_vif *aml_vif, struct cfg80211_sched_scan_request *request,
-    struct scanu_sched_scan_start_req *sched_start_req)
+static int aml_get_sched_scan_req(struct aml_vif *aml_vif,
+                                  struct cfg80211_sched_scan_request *request,
+                                  struct scanu_sched_scan_start_req *sched_start_req)
 {
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     struct scanu_start_req *req = &sched_start_req->scanu_req;

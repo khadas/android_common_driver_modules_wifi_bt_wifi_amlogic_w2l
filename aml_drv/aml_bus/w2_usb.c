@@ -1331,8 +1331,8 @@ unsigned char aml_usb_download_host_cmd_fw(unsigned char cmd_index)
     }
 
     //test kmalloc buf content
-    AML_INFO("start host cmd download, kmalloc buf:%08x, data:%08x, cmd_index:%d\n",
-        kmalloc_buf, *(unsigned int *)&kmalloc_buf[0], cmd_index);
+    //AML_INFO("start host cmd download, kmalloc buf:%08x, data:%08x, cmd_index:%d\n",
+    //    kmalloc_buf, *(unsigned int *)&kmalloc_buf[0], cmd_index);
     hif_ops->hi_write_sram((unsigned char *)kmalloc_buf, (unsigned char *)HOST_CMD_CODE_ADDR, len, USB_EP4);
 
 #if 0

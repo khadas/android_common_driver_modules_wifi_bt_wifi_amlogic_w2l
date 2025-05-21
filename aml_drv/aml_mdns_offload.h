@@ -21,6 +21,10 @@ typedef uint32_t u32_boolean;
 #define u32_true 1
 #define u32_false 0
 
+/// The maximum number of response data that can be added
+#define MDNS_INDEX_ERR              (-1)
+#define MDNS_INDEX_MAX              (3)
+
 typedef enum {
     WIFI_MDNS_OFFLOAD_SET_STATE = 0x1664,
     WIFI_MDNS_OFFLOAD_RESET_ALL,

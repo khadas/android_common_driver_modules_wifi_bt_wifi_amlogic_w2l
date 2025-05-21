@@ -172,6 +172,8 @@ enum aml_iwpriv_subcmd
 #endif
     AML_IWP_LEGACY_SET_REG = 163,
     AML_IWP_LEGACY_SET_RF_REG = 164,
+    AML_IWP_PT_SET_LOW_POWER_FLAG = 165,
+    AML_IWP_GET_RF_LOW_POWER_FALG = 166,
 };
 
 #define IW_PRIV_INT_SIZE_MASK   0x01FF

@@ -58,8 +58,8 @@ static void cmd_complete(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
     list_del(&cmd->list);
     cmd_mgr->queue_sz--;
 
-    if (aml_cmd_print_subid_filter(cmd->mm_sub_id))
-        CMD_PRINT(cmd);
+    //if (aml_cmd_print_subid_filter(cmd->mm_sub_id))
+    //    CMD_PRINT(cmd);
 
     /*recovery happen when aml open, but AML_DEV_STARTED is not set*/
     if ((cmd->id == MM_START_REQ) && (cmd->reqid == MM_START_CFM)) {
@@ -356,8 +356,8 @@ static int cmd_mgr_llind(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
     struct aml_hw *aml_hw = container_of(cmd_mgr, struct aml_hw, cmd_mgr);
     bool defer_push = true;
 
-    if ((aml_bus_type != USB_MODE) && (aml_cmd_print_subid_filter(cmd->mm_sub_id)))
-        CMD_PRINT(cmd);
+    //if ((aml_bus_type != USB_MODE) && (aml_cmd_print_subid_filter(cmd->mm_sub_id)))
+    //    CMD_PRINT(cmd);
     aml_spin_lock(&cmd_mgr->lock);
     list_for_each_entry(cur, &cmd_mgr->cmds, list) {
         if (!acked) {
