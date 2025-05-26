@@ -233,6 +233,7 @@ void pcie_addr_map(struct pci_dev *pci_dev, u64 src_addr, u64 trsl_addr, u64 tab
     aml_pcie_write(g_pcie_bar0_base_addr + address + 0x10, trsl_param);
 }
 
+#ifdef CONFIG_PCI_MSI
 static void aml_v7_platform_deinit(struct aml_plat_pci *aml_plat_pci)
 {
     struct aml_v7 *aml_v7 = (struct aml_v7 *)aml_plat_pci->priv;
@@ -247,6 +248,7 @@ static void aml_v7_platform_deinit(struct aml_plat_pci *aml_plat_pci)
     pci_disable_msi(aml_plat_pci->pci_dev);
     kfree(aml_plat_pci);
 }
+#endif
 
 /* aml w2 wifi/bt Recommend PCIe 1.0 */
 void aml_pcie_speed_check(struct pci_dev *dev)
@@ -267,6 +269,9 @@ void aml_pcie_speed_check(struct pci_dev *dev)
 
 int aml_v7_platform_init(struct pci_dev *pci_dev, struct aml_plat_pci **aml_plat_pci)
 {
+#ifndef CONFIG_PCI_MSI
+    return -1;
+#else
     struct aml_v7 *aml_v7;
     int ret = -ENOMEM;
     unsigned long bar2_base_addr;
@@ -389,6 +394,7 @@ int aml_v7_platform_init(struct pci_dev *pci_dev, struct aml_plat_pci **aml_plat
   out_bar0:
     kfree(*aml_plat_pci);
     return ret;
+#endif
 }
 
 #endif

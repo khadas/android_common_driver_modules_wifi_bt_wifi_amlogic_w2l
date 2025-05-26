@@ -79,8 +79,9 @@
 
 /*sdio max block count when we use scatter/gather list.*/
 
-#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#ifndef MIN
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
+#endif
 
 typedef unsigned long SYS_TYPE;
 

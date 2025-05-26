@@ -588,7 +588,9 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
                 struct aml_vif *target_vif ;
                 struct cfg80211_chan_def target_chdef;
                 struct cfg80211_chan_def cur_chdef;
-                u8 all_csa_support = true;
+#ifndef CONFIG_ROKU
+                bool all_csa_support = true;
+#endif
 
 #ifdef CONFIG_AML_RECOVERY
                 if (aml_recy_flags_chk(AML_RECY_STOP_AP_PROC)) {
@@ -619,14 +621,21 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
                     break;
                 }
 
+                if (target_chdef.chan->flags & IEEE80211_CHAN_RADAR) {
+#ifdef CONFIG_ROKU
+                    if (!(cur_chdef.chan->flags & IEEE80211_CHAN_RADAR)) {
+                        AML_INFO("target_chdef is radar chan and cur_chdef is not, save original chan");
+                        vif->go_home_channel = cur_chdef;
+                    }
+#else
+                    AML_INFO("target is radar chan");
+                    break;
+#endif
+                }
+
 #ifndef CONFIG_ROKU
                 if (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO) {
                     AML_INFO("GO mode do not switch scc\n");
-                    break;
-                }
-
-                if (target_chdef.chan->flags & IEEE80211_CHAN_RADAR) {
-                    AML_INFO("target is radar chan");
                     break;
                 }
 
@@ -694,6 +703,57 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
     }
     return 0;
 }
+
+#ifdef CONFIG_ROKU
+int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr)
+{
+    struct aml_vif *vif;
+
+    list_for_each_entry(vif, &aml_hw->vifs, list) {
+        switch (AML_VIF_TYPE(vif)) {
+            case NL80211_IFTYPE_AP:
+            case NL80211_IFTYPE_P2P_GO:
+            {
+                struct cfg80211_chan_def cur_chdef;
+                struct cfg80211_chan_def target_chdef;
+                struct mm_scc_cfm scc_cfm;
+
+                cur_chdef = vif->aml_hw->chanctx_table[vif->ch_index].chan_def;
+                target_chdef = vif->go_home_channel;
+                if ((cur_chdef.chan->flags & IEEE80211_CHAN_RADAR) && cfg80211_chandef_valid(&target_chdef)) {
+                    AML_INFO("chan %d, bw:%s --> chan %d, bw:%s ",
+                        aml_ieee80211_freq_to_chan(cur_chdef.chan->center_freq, cur_chdef.chan->band),
+                        chan_width_trace[cur_chdef.width],
+                        aml_ieee80211_freq_to_chan(target_chdef.chan->center_freq, target_chdef.chan->band),
+                        chan_width_trace[target_chdef.width]);
+                }
+                else {
+                    AML_INFO("switch to home chan fail!");
+                    return 0;
+                }
+
+                if (!(list_empty(&vif->ap.sta_list)) && scc_use_csa) {
+                    struct aml_sta *sta, *tmp;
+                    list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
+                        if (sta->valid) {
+                            int ret;
+                            aml_ps_bh_enable(aml_hw, sta, 1);//we always consider peer is sleep
+                            ret = aml_csa_send_action(aml_hw, vif, sta, target_chdef);
+                            AML_INFO("send csa action to :%pM, ret:%d", sta->mac_addr, ret);
+                        }
+                    }
+                }
+                aml_scc_channel_switch(aml_hw, vif, target_chdef);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+    return 0;
+}
+
+#endif
 
 void aml_scc_init(void)
 {

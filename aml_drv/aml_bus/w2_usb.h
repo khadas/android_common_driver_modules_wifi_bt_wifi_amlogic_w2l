@@ -47,7 +47,7 @@ int auc_cmd_rxrd_set(u32 rxrd);
 
 int wifi_fw_download(char *firmware_filename);
 int start_wifi(void);
-int aml_usb_download_suspend_or_rf_fw(unsigned char fw_type);
+int aml_usb_download_suspend_or_rf_fw(unsigned char fw_type, unsigned int fw_download_timeout);
 unsigned char aml_usb_download_host_cmd_fw(unsigned char cmd_index);
 
 void auc_write_word_by_ep_for_wifi(unsigned int addr,unsigned int data, unsigned int ep);

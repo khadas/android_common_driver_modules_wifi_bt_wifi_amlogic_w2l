@@ -708,9 +708,9 @@ static ssize_t aml_dbgfs_sys_stats_read(struct file *file,
     len += scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
                      "\nSystem statistics:\n");
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "  CPU sleep [%%]: %d.%d\n", sleep_int, sleep_frac);
+                     "  CPU sleep [%%]: %lld.%lld\n", sleep_int, sleep_frac);
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "  Doze      [%%]: %d.%d\n", doze_int, doze_frac);
+                     "  Doze      [%%]: %lld.%lld\n", doze_int, doze_frac);
 
     read = simple_read_from_buffer(user_buf, count, ppos, buf, len);
 

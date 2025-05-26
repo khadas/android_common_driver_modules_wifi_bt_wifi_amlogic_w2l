@@ -63,7 +63,6 @@ void chip_function_select_usb(void) {
 
         case W2lu_W255U1_PRODUCT_B_AMLOGIC_EFUSE:
             g_chip_function_ctrl |= CHIP_FUNCTION_DISABLE_154;
-            g_chip_function_ctrl |= CHIP_FUNCTION_DISABLE_11AX;
             break;
 
         case W2lu_W265U2M_PRODUCT_B_AMLOGIC_EFUSE:
@@ -112,7 +111,7 @@ static int auc_probe(struct usb_interface *interface, const struct usb_device_id
 #endif
 
     if (auc_prob_cnt > 1) {
-        AML_INFO("update udev new:0x%08x , old: 0x%08x, auc prob cnt %d\n", g_udev, g_usb_urb->dev, auc_prob_cnt);
+        AML_INFO("update udev new:%px , old: %px, auc prob cnt %d\n", g_udev, g_usb_urb->dev, auc_prob_cnt);
 
         if (bus_state_detect.usb_suspend)
         {

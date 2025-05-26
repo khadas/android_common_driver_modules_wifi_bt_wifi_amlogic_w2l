@@ -1173,20 +1173,83 @@ static void aml_set_rf_params(struct aml_hw *aml_hw, struct wiphy *wiphy)
 #endif /* CONFIG_AML_SDM */
 }
 
-extern unsigned char g_chip_function_ctrl;
-void disable_chip_function(struct aml_hw *aml_hw) {
-    AML_INFO("function ctrl:%02x\n", g_chip_function_ctrl);
 
-    if (g_chip_function_ctrl & CHIP_FUNCTION_DISABLE_11AX) {
+extern struct ieee80211_rate aml_ratetable[];
+void aml_set_wiphy_hw_mode_params(struct aml_hw *aml_hw, struct wiphy *wiphy)
+{
+    if (aml_hw->hw_mode == AML_HW_MODE_B) {
+        wiphy->bands[NL80211_BAND_2GHZ]->n_bitrates = 4;
+        aml_hw->mod_params->ht_on = false;
+        aml_hw->mod_params->vht_on = false;
         aml_hw->mod_params->he_on = false;
+        aml_hw->mod_params->he_ul_on = false;
+        aml_hw->mod_params->use_80 = false;
+        aml_hw->mod_params->use_2040 = false;
+
+    } else if(aml_hw->hw_mode == AML_HW_MODE_BG) {
+        aml_hw->mod_params->ht_on = false;
+        aml_hw->mod_params->ht_on = false;
+        aml_hw->mod_params->vht_on = false;
+        aml_hw->mod_params->he_on = false;
+        aml_hw->mod_params->he_ul_on = false;
+        aml_hw->mod_params->use_80 = false;
+        aml_hw->mod_params->use_2040 = false;
+    } else if(aml_hw->hw_mode == AML_HW_MODE_BGN) {
+        aml_hw->mod_params->ht_on = true;
+        aml_hw->mod_params->vht_on = false;
+        aml_hw->mod_params->he_on = false;
+        aml_hw->mod_params->he_ul_on = false;
+        aml_hw->mod_params->use_80 = false;
+        aml_hw->mod_params->use_2040 = false;
+
+    }   else if(aml_hw->hw_mode == AML_HW_MODE_A) {
+        aml_hw->mod_params->ht_on = false;
+        aml_hw->mod_params->vht_on = false;
+        aml_hw->mod_params->he_on = false;
+        aml_hw->mod_params->he_ul_on = false;
+        aml_hw->mod_params->use_80 = false;
+        aml_hw->mod_params->use_2040 = false;
+
+    }   else if(aml_hw->hw_mode == AML_HW_MODE_AN) {
+
+        aml_hw->mod_params->ht_on = true;
+        aml_hw->mod_params->vht_on = false;
+        aml_hw->mod_params->he_on = false;
+        aml_hw->mod_params->he_ul_on = false;
+        aml_hw->mod_params->use_80 = false;
+        aml_hw->mod_params->use_2040 = false;
+    } else if(aml_hw->hw_mode == AML_HW_MODE_AN_AC) {
+
+        aml_hw->mod_params->ht_on = true;
+        aml_hw->mod_params->vht_on = true;
+        aml_hw->mod_params->he_on = false;
+        aml_hw->mod_params->he_ul_on = false;
+        aml_hw->mod_params->use_80 = false;
+        aml_hw->mod_params->use_2040 = false;
+    } else if(aml_hw->hw_mode == AML_HW_MODE_MIXED) {
+
+        aml_hw->mod_params->ht_on = true;
+        aml_hw->mod_params->vht_on = true;
+        aml_hw->mod_params->he_on = true;
+        aml_hw->mod_params->he_ul_on = true;
+        aml_hw->mod_params->use_80 = true;
+        aml_hw->mod_params->use_2040 = true;
     }
+    /* Set VHT capabilities */
+    aml_set_vht_capa(aml_hw, wiphy);
+
+    /* Set HE capabilities */
+    aml_set_he_capa(aml_hw, wiphy);
+
+    /* Set HT capabilities */
+    aml_set_ht_capa(aml_hw, wiphy);
+
 }
 
 int aml_handle_dynparams(struct aml_hw *aml_hw, struct wiphy *wiphy)
 {
     int ret;
 
-    disable_chip_function(aml_hw);
     /* Check compatibility between requested parameters and HW/SW features */
     ret = aml_check_fw_hw_feature(aml_hw, wiphy);
     if (ret)
@@ -1200,15 +1263,7 @@ int aml_handle_dynparams(struct aml_hw *aml_hw, struct wiphy *wiphy)
     /* Set wiphy parameters */
     aml_set_wiphy_params(aml_hw, wiphy);
 
-    /* Set VHT capabilities */
-    aml_set_vht_capa(aml_hw, wiphy);
-
-    /* Set HE capabilities */
-    aml_set_he_capa(aml_hw, wiphy);
-
-    /* Set HT capabilities */
-    aml_set_ht_capa(aml_hw, wiphy);
-
+    aml_set_wiphy_hw_mode_params(aml_hw, wiphy);
     /* Set RF specific parameters (shall be done last as it might change some
        capabilities previously set) */
     aml_set_rf_params(aml_hw, wiphy);

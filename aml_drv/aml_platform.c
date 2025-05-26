@@ -59,7 +59,7 @@ extern unsigned char g_usb_after_probe;
 extern unsigned char wifi_drv_rmmod_ongoing;
 extern unsigned int trace_flag;
 extern struct aml_trace_nl_info g_trace_nl_info;
-extern unsigned int flag_end;
+extern struct log_file_info trace_log_file_info;
 
 #ifndef CONFIG_AML_FPGA_PCIE
 extern struct pcie_mem_map_struct pcie_ep_addr_range[PCIE_TABLE_NUM];
@@ -212,7 +212,7 @@ static int aml_plat_agc_download(struct aml_plat *aml_plat, u8* fw_addr)
     size = sizeof(agc_ram);
     dst = (u32 *)fw_addr;
 
-    AML_INFO("src addr 0x%x, size %d\n", fw_addr, size);
+    AML_INFO("src addr %px, size %d\n", fw_addr, size);
 
     /* check potential platform bug on multiple stores vs memcpy */
     if (aml_bus_type == USB_MODE) {
@@ -269,7 +269,7 @@ static int aml_plat_fw_upload(struct aml_plat *aml_plat, u8* fw_addr,
         size = ICCM_ALL_LEN;
     }
 
-    AML_INFO("iccm dst %x\n", dst);
+    AML_INFO("iccm dst %px\n", dst);
     AML_INFO("iccm len %d\n", size/1024);
     for (i = 1; i <= size / 4; i += 1) {
         IHEX_READ32(data);
@@ -289,7 +289,7 @@ static int aml_plat_fw_upload(struct aml_plat *aml_plat, u8* fw_addr,
 #else
     dst = (u32 *)AML_ADDR(aml_plat, AML_ADDR_CPU, DCCM_RAM_ADDR);
 #endif
-    AML_INFO("dccm dst %x, size %d\n", dst, size/1024);
+    AML_INFO("dccm dst %px, size %d\n", dst, size/1024);
     for (i = 1; i <= size / 4; i += 1) {
         IHEX_READ32(data);
         *dst = __swab32(data);
@@ -1245,7 +1245,7 @@ static inline struct task_struct *aml_kthread_run(int (*threadfn)(void *data), v
     else
         task = kthread_create(threadfn, data, "%s", name);
     if (IS_ERR_OR_NULL(task)) {
-        AML_ERR("create %s on cpu %d error %d!!!\n", name, cpu, PTR_ERR(task));
+        AML_ERR("create %s on cpu %d error %ld!!!\n", name, cpu, PTR_ERR(task));
         return NULL;
     }
 
@@ -1517,7 +1517,7 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
     if (bus_state_detect.is_recy_ongoing) {
         AML_INFO("get trace log before download fw\n");
         aml_traceind(aml_hw);
-        flag_end = 0;
+        trace_log_file_info.flag_end = 0;
     }
 
     if (aml_bus_type == USB_MODE) {
@@ -2549,7 +2549,7 @@ static int aml_pci_get_config_reg(struct aml_plat *aml_plat, const u32 **list)
 static int wifi_reboot_fn(struct notifier_block *nb, unsigned long action, void *data)
 {
     g_pci_msg_suspend = 1;
-    AML_WARN("action: %d =====>\n", action);
+    AML_WARN("action: %ld =====>\n", action);
     return NOTIFY_OK;
 }
 

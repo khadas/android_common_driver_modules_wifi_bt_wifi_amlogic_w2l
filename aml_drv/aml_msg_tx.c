@@ -4138,14 +4138,14 @@ int aml_send_sched_scan_req(struct aml_vif *aml_vif,
     struct scanu_sched_scan_start_req *sched_start_req;
 
     if ((request->match_sets == NULL) || (request->n_match_sets == 0)) {
-        AML_INFO("match_sets %x n_match_sets %d\n",request->match_sets, request->n_match_sets);
+        AML_INFO("match_sets %px n_match_sets %d\n",request->match_sets, request->n_match_sets);
         return -ENOMEM;
     }
 
     sched_start_req =  aml_priv_msg_zalloc(SCANU_SCHED_START_REQ, sizeof(struct scanu_sched_scan_start_req));
     if (!sched_start_req)
         return -ENOMEM;
-    AML_INFO("aml_vif %x,req %x\n", aml_vif, request);
+    AML_INFO("aml_vif %px,req %px\n", aml_vif, request);
 
     if (aml_get_sched_scan_req(aml_vif, request, sched_start_req)) {
         aml_priv_msg_free(aml_hw, sched_start_req);
@@ -4614,6 +4614,7 @@ int aml_apf_set_mac_addr(struct net_device *dev, u8 mac_addr3, u8 mac_addr4, u8 
     apf_macaddr3 = mac_addr3;
     apf_macaddr4 = mac_addr4;
     apf_macaddr5 = mac_addr5;
+    return 0;
 }
 #endif
 
@@ -4725,7 +4726,7 @@ int aml_send_sync_trace(struct aml_hw *aml_hw)
 
     sync_trace->token = sync_token++;
     sync_trace->time = ktime_get_ns();
-    AML_INFO("sync token[%d] time[%llu]", sync_trace->token, sync_trace->time);
+    //AML_INFO("sync token[%d] time[%llu]", sync_trace->token, sync_trace->time);
 
     /* coverity[leaked_storage] - sync_trace will be freed later */
     return aml_priv_send_msg(aml_hw, sync_trace, 0, 0, NULL);

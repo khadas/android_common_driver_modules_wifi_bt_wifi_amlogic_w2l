@@ -121,6 +121,16 @@ enum wifi_module_sn {
       MODULE_FN_LINK,
 };
 
+enum aml_hw_mode {
+    AML_HW_MODE_B,
+    AML_HW_MODE_BG,
+    AML_HW_MODE_BGN,
+    AML_HW_MODE_A,
+    AML_HW_MODE_AN,
+    AML_HW_MODE_AN_AC,
+    AML_HW_MODE_MIXED,
+};
+
 /**
  * struct aml_bcn - Information of the beacon in used (AP mode)
  *
@@ -345,6 +355,9 @@ struct aml_vif {
     u8 p2p_negotiation_state;
     struct tx_cfm_wait_rsp tx_cfm_wait;
     struct iw_statistics wstats;
+#ifdef CONFIG_ROKU
+    struct cfg80211_chan_def go_home_channel;
+#endif
     union
     {
         struct
@@ -442,6 +455,7 @@ struct aml_rx_data_rssi {
  */
 struct aml_sta_stats {
     u32 rx_pkts;
+    u32 rx_fails;
     u32 tx_pkts;
     u32 tx_fails;
     u64 rx_bytes;
@@ -1161,6 +1175,8 @@ struct aml_hw {
     struct early_suspend wifi_early_suspend;
     struct apf_param apf_params;
 #endif
+    unsigned int hw_mode;
+    struct timer_list wifi_info_tmr;
 };
 
 extern unsigned int aml_partner_cust;

@@ -195,11 +195,13 @@ static void aml_pci_shutdown(struct pci_dev *pdev)
     aml_pci_write_for_bt(aml_pci_read_for_bt(AML_ADDR_AON, RG_AON_A16) | BIT(28), AML_ADDR_AON, RG_AON_A16);
     g_pci_shutdown = 1;
 
+#ifdef CONFIG_PCI_MSI
     if (pci_is_enabled(pdev))
     {
         msleep(100);
         pci_disable_device(pdev);
     }
+#endif
     AML_FN_EXIT();
 }
 

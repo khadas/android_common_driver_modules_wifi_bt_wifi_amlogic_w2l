@@ -29,7 +29,8 @@ extern char *bus_type;
 int aml_cmd_print_subid_filter(u16_l mm_sub_id)
 {
     if ((mm_sub_id == MM_SUB_CSI_DATA_DONE) ||
-        (mm_sub_id == MM_SUB_SDIO_REC_DETECT))
+        (mm_sub_id == MM_SUB_SDIO_REC_DETECT) ||
+        (mm_sub_id == MM_SYNC_TRACE))
         return false;
 
     return true;
@@ -454,7 +455,7 @@ static int cmd_mgr_msgind(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd_e2amsg *ms
                 if (AML_CMD_WAIT_COMPLETE(cmd->flags)) {
                     if (cmd->list.next != &cmd_mgr->cmds) {
                         next = (struct aml_cmd *)cmd->list.next;
-                        AML_INFO("next 0x%x \n", next);
+                        AML_INFO("next %px \n", next);
                     }
                     cmd_complete(cmd_mgr, cmd);
                 }

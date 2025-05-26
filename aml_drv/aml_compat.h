@@ -97,32 +97,37 @@ static inline void eth_hw_addr_set(struct net_device *dev, const u8 *addr)
 /******************************************************************************
  * CFG80211
  *****************************************************************************/
+#if !defined(CONFIG_AML_PLATFORM_ANDROID) || defined(CONFIG_LINUX_UPSTREAM)
+/* CFG80211_VANILLA indicates to apply Linux vanilla cfg802.11 APIs w/o Amlogic patch */
+#define CFG80211_VANILLA
+#endif
+
 #if defined(IEEE80211_MLD_MAX_NUM_LINKS)
   #define CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT 1
 #endif
 
-#if (defined(CONFIG_AML_PLATFORM_ANDROID) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)) || \
-    (!defined(CONFIG_AML_PLATFORM_ANDROID) && LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0))
+#if (defined(CFG80211_VANILLA) && LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)) || \
+    (!defined(CFG80211_VANILLA) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
 #define AML_CFG80211_PARAM_LINK_ID          , link_id
 #else
 #define AML_CFG80211_PARAM_LINK_ID
 #endif
 
-#if (defined(CONFIG_AML_PLATFORM_ANDROID) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)) || \
-    (!defined(CONFIG_AML_PLATFORM_ANDROID) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0))
+#if (defined(CFG80211_VANILLA) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)) || \
+    (!defined(CFG80211_VANILLA) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
 #define AML_CFG80211_PARAM_QUIET            , quiet
 #else
 #define AML_CFG80211_PARAM_QUIET
 #endif
 
-#if (defined(CONFIG_AML_PLATFORM_ANDROID) && LINUX_VERSION_CODE > KERNEL_VERSION(5, 15, 137)) || \
-    (!defined(CONFIG_AML_PLATFORM_ANDROID) && LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0))
+#if (defined(CFG80211_VANILLA) && LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)) || \
+    (!defined(CFG80211_VANILLA) && LINUX_VERSION_CODE > KERNEL_VERSION(5, 15, 137) \
+                                && LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0))
 #define AML_CFG80211_PARAM_PUNCT_BITMAP     , 0         /* punct_bitmap */
 #else
 #define AML_CFG80211_PARAM_PUNCT_BITMAP
 #endif
 
-#if 0
 static inline void aml_cfg80211_ch_switch_notify(struct net_device *dev,
 	struct cfg80211_chan_def *chandef, unsigned int link_id)
 {
@@ -135,48 +140,11 @@ static inline void aml_cfg80211_ch_switch_started_notify(struct net_device *dev,
 	struct cfg80211_chan_def *chandef, unsigned int link_id, u8 count, bool quiet)
 {
     return cfg80211_ch_switch_started_notify(dev, chandef
-                                             AML_CFG80211_PARAM_LINK_ID
-                                             , count
+                                             AML_CFG80211_PARAM_LINK_ID,
+                                             count
                                              AML_CFG80211_PARAM_QUIET
                                              AML_CFG80211_PARAM_PUNCT_BITMAP);
 }
-
-#else
-
-static inline void aml_cfg80211_ch_switch_notify(struct net_device *dev,
-    struct cfg80211_chan_def *chandef, unsigned int link_id)
-{
-#if (!defined (CONFIG_LINUX_UPSTREAM) && \
-    (defined (CONFIG_AMLOGIC_KERNEL_VERSION) && defined (AML_KERNEL_VERSION)) && (\
-    (CONFIG_AMLOGIC_KERNEL_VERSION == 13515 && AML_KERNEL_VERSION >= 15)\
-    || (CONFIG_AMLOGIC_KERNEL_VERSION == 14515 && AML_KERNEL_VERSION >= 12) ) )\
-    || (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 9, 0))
-    return cfg80211_ch_switch_notify(dev, chandef, link_id, 0);
-#elif (defined (CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)) || (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 2))
-    return cfg80211_ch_switch_notify(dev, chandef, link_id);
-#else
-    return cfg80211_ch_switch_notify(dev, chandef);
-#endif
-}
-
-static inline void aml_cfg80211_ch_switch_started_notify(struct net_device *dev,
-    struct cfg80211_chan_def *chandef, unsigned int link_id, u8 count, bool quiet)
-{
-#if (!defined (CONFIG_LINUX_UPSTREAM) && \
-    (defined (CONFIG_AMLOGIC_KERNEL_VERSION) && defined (AML_KERNEL_VERSION)) && (\
-    (CONFIG_AMLOGIC_KERNEL_VERSION == 13515 && AML_KERNEL_VERSION >= 15)\
-    || (CONFIG_AMLOGIC_KERNEL_VERSION == 14515 && AML_KERNEL_VERSION >= 12) ) )\
-    || (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 9, 0))
-    return cfg80211_ch_switch_started_notify(dev, chandef, link_id, count, quiet, 0);
-#elif (defined (CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)) || (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0))
-    return cfg80211_ch_switch_started_notify(dev, chandef, link_id, count, quiet);
-#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0))
-    return cfg80211_ch_switch_started_notify(dev, chandef, count, quiet);
-#else
-    return cfg80211_ch_switch_started_notify(dev, chandef, count);
-#endif
-}
-#endif
 
 #ifdef CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT
   #define LINK_STA_PARAMS(x, y) x.link_sta_params.y
@@ -457,17 +425,6 @@ enum {
 #endif // 4.17
 
 #if CFG80211_VERSION_CODE < KERNEL_VERSION(4, 12, 0)
-#if LINUX_VERSION_CODE > KERNEL_VERSION(4, 10, 0)
-#define aml_cfg80211_add_iface(wiphy, name, name_assign_type, type, params) \
-    aml_cfg80211_add_iface(wiphy, name, name_assign_type, type, u32 *flags, params)
-
-#define aml_cfg80211_change_iface(wiphy, dev, type, params) \
-    aml_cfg80211_change_iface(wiphy, dev, type, u32 *flags, params)
-
-#define nla_parse(tb, maxtype, head, len, policy, extack)       \
-    nla_parse(tb, maxtype, head, len, policy)
-
-#endif
 #define CCFS0(vht) vht->center_freq_seg1_idx
 #define CCFS1(vht) vht->center_freq_seg2_idx
 

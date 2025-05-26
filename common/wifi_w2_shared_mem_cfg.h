@@ -46,6 +46,7 @@ LA ON: rx buffer large size 0x30000, small size: 0x20000
 
 #define TRX_BUF_SIZE        (0x60080000 - RXBUF_START_ADDR)
 
+#define DCCM_TRACE_MID_ADDR         (0X828BF0)
 #define DCCM_TRACE_START_ADDR       (0x828BF4)
 #define HOST_DCCM_TRACE_SAME_ADDR   (0xd28BF8)
 #define DCCM_TRACE_SAME_ADDR        (0x828BF8)

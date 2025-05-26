@@ -210,7 +210,7 @@ static int aml_rps_dev_flow_table_set(struct netdev_rx_queue *queue, unsigned lo
         }
 #else
         if (mask > (ULONG_MAX - RPS_DEV_FLOW_TABLE_SIZE(1)) / sizeof(struct rps_dev_flow)) {
-            AML_INFO("check mask fail %x, max %x\n", mask,
+            AML_INFO("check mask fail %lx, max %lx\n", mask,
                     (ULONG_MAX - RPS_DEV_FLOW_TABLE_SIZE(1)) / sizeof(struct rps_dev_flow));
             /* Enforce a limit to prevent overflow */
             return -EINVAL;

@@ -1963,7 +1963,7 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
     /* Copy data in skb buffer */
     data = skb_put(skb, frame_len);
     memcpy(data, params->buf, frame_len);
-    sp_mgmt_ret = aml_filter_sp_mgmt_frame(vif, data, SP_STATUS_TX_START, frame_len, &len_diff, (u64)skb);
+    sp_mgmt_ret = aml_filter_sp_mgmt_frame(vif, data, SP_STATUS_TX_START, frame_len, &len_diff, (uintptr_t)skb);
     if ((sp_mgmt_ret & AML_DPP_ACTION_FRAME) && offchan) {
         txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
         AML_INFO("DPP change txq ---> off chan");
@@ -2393,7 +2393,7 @@ int aml_tx_cfm_task(void *data)
                 if (ieee80211_is_action(mgmt->frame_control)) {
                     u32 len_diff = sw_txhdr->frame_len;
 
-                    sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm.status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (u64)skb);
+                    sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm.status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (uintptr_t)skb);
                     sw_txhdr->frame_len = len_diff;
                     if (sp_ret & AML_CSA_ACTION_FRAME) {
                         AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
@@ -2424,7 +2424,7 @@ int aml_tx_cfm_task(void *data)
                 if (cfm.status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME)) {
                     sw_txhdr->aml_vif->tx_cfm_wait.skb = skb_copy(skb, GFP_ATOMIC);
                     if (sw_txhdr->aml_vif->tx_cfm_wait.skb) {
-                        sw_txhdr->aml_vif->tx_cfm_wait.cookie = (u64)skb;
+                        sw_txhdr->aml_vif->tx_cfm_wait.cookie = (uintptr_t)skb;
                         sw_txhdr->aml_vif->tx_cfm_wait.len = sw_txhdr->frame_len;
                         sw_txhdr->aml_vif->tx_cfm_wait.wdev = &sw_txhdr->aml_vif->wdev;
                         cfm_tx_status = false;
@@ -2594,7 +2594,7 @@ int aml_txdatacfm(void *pthis, void *arg)
         if (ieee80211_is_action(mgmt->frame_control)) {
             u32 len_diff = sw_txhdr->frame_len;
 
-            sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm->status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (u64)skb);
+            sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm->status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (uintptr_t)skb);
             sw_txhdr->frame_len = len_diff;
             if (sp_ret & AML_CSA_ACTION_FRAME) {
                 AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
@@ -2625,7 +2625,7 @@ int aml_txdatacfm(void *pthis, void *arg)
         if (cfm->status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME)) {
             sw_txhdr->aml_vif->tx_cfm_wait.skb = skb_copy(skb, GFP_ATOMIC);
             if (sw_txhdr->aml_vif->tx_cfm_wait.skb) {
-                sw_txhdr->aml_vif->tx_cfm_wait.cookie = (u64)skb;
+                sw_txhdr->aml_vif->tx_cfm_wait.cookie = (uintptr_t)skb;
                 sw_txhdr->aml_vif->tx_cfm_wait.len = sw_txhdr->frame_len;
                 sw_txhdr->aml_vif->tx_cfm_wait.wdev = &sw_txhdr->aml_vif->wdev;
                 cfm_tx_status = false;

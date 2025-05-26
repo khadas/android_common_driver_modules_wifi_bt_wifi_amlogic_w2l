@@ -1051,6 +1051,7 @@ int aml_set_early_bcn_mode(struct net_device *dev, char *str_param, union iwreq_
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw * aml_hw = aml_vif->aml_hw;
     struct early_bcn early_beacon;
+    int early_bcn_mode = 0;
 
     early_beacon.early_bcn_mode = 0;
     early_beacon.ie_counter = 0;
@@ -1059,10 +1060,11 @@ int aml_set_early_bcn_mode(struct net_device *dev, char *str_param, union iwreq_
     early_beacon.element_3 = 0;
     early_beacon.element_4 = 0;
 
-    if (sscanf(str_param, "%d %d %d %d %d %d", &early_beacon.early_bcn_mode,
+    if (sscanf(str_param, "%d %hhd %hhd %hhd %hhd %hhd", &early_bcn_mode,
         &early_beacon.ie_counter, &early_beacon.element_1, &early_beacon.element_2, &early_beacon.element_3, &early_beacon.element_4) != 6) {
         AML_ERR("set_early_beacon_end erro \n");
     }
+    early_beacon.early_bcn_mode = early_bcn_mode;
 
     AML_INFO("set early beacon mode: 0x%x success\n", early_beacon.early_bcn_mode);
     return aml_send_early_beacon_mode(aml_hw, &early_beacon);
@@ -1861,10 +1863,11 @@ static int aml_set_buf_state(struct net_device *dev, int buf_state)
 
 static int aml_get_tcp_ack_info(struct net_device *dev)
 {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     struct aml_tcp_sess_mgr *ack_mgr = &aml_hw->ack_mgr;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
+
     AML_INFO("ack_mgr->max_drop_cnt=%u\n", atomic_read(&ack_mgr->max_drop_cnt));
     AML_INFO("ack_mgr->enable=%u\n", atomic_read(&ack_mgr->enable));
     AML_INFO("ack_mgr->max_timeout=%u\n", atomic_read(&ack_mgr->max_timeout));
@@ -2277,7 +2280,6 @@ static int aml_dump_reg(struct net_device *dev, int addr, int size)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw *aml_hw = aml_vif->aml_hw;
-    struct aml_plat *aml_plat = aml_hw->plat;
 
     int len = 0, i = 0;
     char *la_buf = NULL;
@@ -2300,12 +2302,12 @@ static int aml_dump_reg(struct net_device *dev, int addr, int size)
     }
 
     memset(la_buf, 0, REG_DUMP_SIZE);
-    len += scnprintf(&la_buf[len], (REG_DUMP_SIZE - len), "========dump range [0x%x ---- 0x%x], Size 0x%x========\n",
+    len += scnprintf(&la_buf[len], (REG_DUMP_SIZE - len), "========dump range [%px ---- %px], Size 0x%x========\n",
             address, address + size, size);
 
     if (aml_bus_type == PCIE_MODE) {
         for (i = 0; i < size / 4; i++) {
-            len += scnprintf(&la_buf[len], (REG_DUMP_SIZE - len), "addr 0x%x ----- value 0x%x\n",
+            len += scnprintf(&la_buf[len], (REG_DUMP_SIZE - len), "addr %px ----- value 0x%x\n",
                 address + i * 4, aml_pci_readl(map_address+ i*4));
 
             if ((REG_DUMP_SIZE - len) < 38) {
@@ -2318,7 +2320,7 @@ static int aml_dump_reg(struct net_device *dev, int addr, int size)
     } else {
         for (i = 0; i < size / 4; i++) {
             len += scnprintf(&la_buf[len], (REG_DUMP_SIZE - len), "addr 0x%x ----- value 0x%x\n",
-                address + i * 4, AML_REG_READ(aml_plat, 0, (u64)(address + i*4)));
+                             addr + i * 4, hi_reg_read(aml_hw, addr + i*4));
 
             if ((REG_DUMP_SIZE - len) < 38) {
                 aml_send_log_to_user(la_buf, len, AML_MEM_DUMP_UPLOAD);
@@ -2338,10 +2340,8 @@ static int aml_dump_reg(struct net_device *dev, int addr, int size)
 
 int aml_dump_mem(struct aml_hw *aml_hw, int addr, int size)
 {
-    struct aml_plat *aml_plat = aml_hw->plat;
     int len = 0, i = 0;
     char *la_buf = NULL;
-    u8 *address = (u8 *)(unsigned long)addr;
 
     if (aml_bus_type == PCIE_MODE)
         return 0;
@@ -2355,11 +2355,11 @@ int aml_dump_mem(struct aml_hw *aml_hw, int addr, int size)
     AML_INFO("dump mem begin, from:0x%08x, size:0x%08x\n", addr, size);
     memset(la_buf, 0, REG_DUMP_SIZE);
     len += scnprintf(&la_buf[len], (REG_DUMP_SIZE - len), "========dump range [0x%x ---- 0x%x], Size 0x%x========\n",
-            address, address + size, size);
+            addr, addr + size, size);
 
     for (i = 0; i < size / 4; i++) {
         len += scnprintf(&la_buf[len], (REG_DUMP_SIZE - len), "addr 0x%x ----- value 0x%x\n",
-            address + i * 4, AML_REG_READ(aml_plat, 0, (u64)(address + i*4)));
+                addr + i * 4, hi_reg_read(aml_hw, addr + i*4));
 
         if ((REG_DUMP_SIZE - len) < 38) {
             aml_send_log_to_user(la_buf, len, AML_MEM_DUMP_UPLOAD);
@@ -4556,7 +4556,7 @@ static int aml_get_all_efuse(struct net_device *dev,union iwreq_data *wrqu, char
         p154_efuse_data_h = _aml_get_efuse(aml_vif, EFUSE_BASE_05);
     }
     if (p154_efuse_data_l != 0 || p154_efuse_data_h != 0) {
-        AML_INFO(" 15p4 MAC addr is: %02x:%02x:%02x:%02x:%02x:%02x:0x2x:0x2x\n",
+        AML_INFO(" 15p4 MAC addr is: %02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x\n",
             (p154_efuse_data_h & 0xff000000) >> 24,(p154_efuse_data_h & 0x00ff0000) >> 16,
             (p154_efuse_data_h & 0xff00) >> 8, p154_efuse_data_h & 0xff,
             (p154_efuse_data_l & 0xff000000) >> 24, (p154_efuse_data_l & 0x00ff0000) >> 16,
@@ -5203,7 +5203,7 @@ void aml_datarate_monitor(void)
         start_flag = 0;
         payload_total = 0;
         g_test_times--;
-        AML_ERR(">>>inteface_speed :%d mbps, time:%d\n", sdio_speed, (jiffies - in_time));
+        AML_ERR(">>>interface_speed :%d mbps, time:%ld\n", sdio_speed, (jiffies - in_time));
     }
 }
 
@@ -6116,6 +6116,7 @@ static int aml_iwpriv_get_int(struct net_device *dev,
 
     char set[MAX_CHAR_SIZE];
 
+    set[0] = '\0';
     if (wrqu->data.length > 0) {
         if (copy_from_user(set,
             wrqu->data.pointer, wrqu->data.length)) {
@@ -6150,8 +6151,11 @@ int iw_standard_set_mode(struct net_device *dev, struct iw_request_info *info,
     struct aml_hw *aml_hw = vif->aml_hw;
 
     AML_INFO("param:%d", wrqu->param.value);
-    aml_cfg80211_change_iface(aml_hw->wiphy, dev,
-            (enum nl80211_iftype)wrqu->param.value, NULL);
+    aml_cfg80211_change_iface(aml_hw->wiphy, dev, (enum nl80211_iftype)wrqu->param.value,
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)
+                              NULL,
+#endif
+                              NULL);
 
     return 0;
 }
@@ -6290,7 +6294,7 @@ static struct iw_statistics *aml_get_wireless_stats(struct net_device *dev)
             if (aml_vif->sta.ap && aml_vif->sta.ap->valid) {
                 aml_survey = &aml_hw->survey[aml_freq_to_idx(aml_hw, aml_vif->sta.ap->center_freq)];
                 wstats->qual.qual = 0;
-                wstats->qual.level = AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_RSSI) & 0xffff - 256;
+                wstats->qual.level = (AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_RSSI) & 0xffff) - 256;
                 wstats->qual.noise = aml_survey->noise_dbm;
                 wstats->qual.updated = IW_QUAL_ALL_UPDATED | IW_QUAL_DBM;
             }
@@ -6877,8 +6881,8 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
             "log_levels"
         },
         {
-        AML_IWP_GET_RF_LOW_POWER_FALG,
-        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "set_pt_lp_flag"},
+            AML_IWP_GET_RF_LOW_POWER_FALG,
+            IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "get_pt_lp_flag"},
 };
 #endif
 

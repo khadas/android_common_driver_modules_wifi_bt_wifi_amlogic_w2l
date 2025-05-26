@@ -1123,7 +1123,7 @@ int w2_usb_read_tx_cfm(unsigned char *pdata, unsigned int len, unsigned int *act
     //ret = auc_bulk_msg(udev, usb_rcvbulkpipe(udev, USB_EP5), (void *)pdata, len, actual_length, 100);
     ret = usb_bulk_msg(udev, usb_rcvbulkpipe(udev, USB_EP5), (void *)pdata, len, actual_length, 100);
     if (ret) {
-        AML_ERR("Failed to usb_bulk_msg, ret %d, len: %d, addr:%08x\n", ret, len, pdata);
+        AML_ERR("Failed to usb_bulk_msg, ret %d, len: %d, addr:%px\n", ret, len, pdata);
         return -1;
     }
 
@@ -1271,7 +1271,7 @@ int wifi_dccm_download(unsigned char* addr, unsigned int len, unsigned int start
     return 0;
 }
 
-int aml_usb_download_suspend_or_rf_fw(unsigned char fw_type)
+int aml_usb_download_suspend_or_rf_fw(unsigned char fw_type, unsigned int fw_download_timeout)
 {
     unsigned int len = WIFI_SUSPEND_CODE_LEN;
     unsigned char *kmalloc_buf = NULL;
@@ -1287,7 +1287,7 @@ int aml_usb_download_suspend_or_rf_fw(unsigned char fw_type)
         kmalloc_buf += len;
 
     //test kmalloc buf content
-    AML_INFO("start fw:%d download, kmalloc buf:%08x, data:%08x\n", fw_type, kmalloc_buf, *(unsigned int *)&kmalloc_buf[0]);
+    AML_INFO("start fw:%d download, data:%08x, timeout:%d\n", fw_type, *(unsigned int *)&kmalloc_buf[0], fw_download_timeout);
     hif_ops->hi_write_sram((unsigned char *)kmalloc_buf, (unsigned char *)WIFI_SUSPEND_CODE_ADDR, len, USB_EP4);
 
 #if 0
@@ -1388,7 +1388,7 @@ int wifi_fw_download(char * firmware_filename)
         src += BYTE_IN_LINE;
     }
 
-    AML_INFO("start iccm download!, kmalloc_buf:%08x\n", kmalloc_buf);
+    AML_INFO("start iccm download!, kmalloc_buf:%px\n", kmalloc_buf);
     wifi_iccm_download(kmalloc_buf, len);
 
     memset(kmalloc_buf, 0, len);

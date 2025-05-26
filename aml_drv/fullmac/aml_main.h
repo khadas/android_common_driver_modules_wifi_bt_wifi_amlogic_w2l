@@ -27,7 +27,12 @@
 int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data);
 void aml_cfg80211_deinit(struct aml_hw *aml_hw);
 int aml_cfg80211_change_iface(struct wiphy *wiphy,
-        struct net_device *dev, enum nl80211_iftype type, struct vif_params *params);
+                              struct net_device *dev,
+                              enum nl80211_iftype type,
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)
+                              u32 *flags,
+#endif
+                              struct vif_params *params);
 char *aml_get_version(void);
 char *aml_get_drv_version(void);
 void aml_cfg80211_sched_scan_results(struct wiphy *wiphy, uint64_t reqid);

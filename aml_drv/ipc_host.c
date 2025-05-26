@@ -30,6 +30,10 @@
 #include "aml_cmds.h"
 #include "aml_strs.h"
 #include "aml_iwpriv_cmds.h"
+extern struct aml_trace_nl_info g_trace_nl_info;
+extern struct log_file_info trace_log_file_info;
+
+#define DBG_TRACE_LEN  0x200  //1*1024 byte date
 
 /*
  * TYPES DEFINITION
@@ -274,7 +278,7 @@ static void ipc_pci_host_msgack_handler(struct ipc_host_env_tag *env)
 {
     void *hostid = env->msga2e_hostid;
 
-    AML_INFO("a2e msg hostid=0x%lx count=%d\n", env->msga2e_hostid, env->msga2e_cnt);
+    AML_INFO("a2e msg hostid=%px count=%d\n", env->msga2e_hostid, env->msga2e_cnt);
     if (!hostid) {
         struct aml_hw *aml_hw = (struct aml_hw *)env->pthis;
         struct aml_vif *aml_vif = aml_hw->vif_table[0];
@@ -1076,7 +1080,7 @@ uint8_t aml_get_dbg_info(struct aml_hw *aml_hw)
         res = scnprintf(fbuf, size,
             "assert info:\n"
             "type(0:assert err 1:assert_rec)     %d\n"
-            "ts                                  %ld\n"
+            "ts                                  %d\n"
             "func_reg                            %08x\n"
             "trace_file_id                       %d\n"
             "line                                %d\n",
@@ -1110,10 +1114,80 @@ uint8_t aml_get_dbg_info(struct aml_hw *aml_hw)
         memset(dbg_info, 0, DBG_INFO_LEN);
     }
 
+    if (ret == 1) {
+        aml_get_dbg_trace_date(aml_hw);
+    }
 out:
     kfree(dbg_info);
     kfree(fbuf);
     return ret;
+}
+
+uint8_t aml_get_dbg_trace_date(struct aml_hw *aml_hw)
+{
+    unsigned int end = 0;
+    unsigned int mid = 0;
+    uint16_t *ptr_flag = NULL;
+    uint16_t *ptr_start = NULL;
+    uint16_t *ptr_end = NULL;
+    unsigned int loop_flag = 0;
+    unsigned int base_len;
+
+    memset(trace_log_file_info.assert_ptr, 0, PREALLOC_ASSERT_PTR_EXPEND_SIZE);
+    ptr_flag = (uint16_t *)trace_log_file_info.assert_ptr;
+
+    if (aml_bus_type == USB_MODE) {
+        aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)ptr_flag,
+            (unsigned char *)(SYS_TYPE)(DCCM_TRACE_MID_ADDR | 0x500000), TRACE_TOTAL_SIZE + 16, USB_EP2);
+#ifdef SDIO_MODE_ON
+    } else if (aml_bus_type == SDIO_MODE) {
+        aml_hw->plat->hif_sdio_ops->hi_random_ram_read((unsigned char *)ptr_flag,
+            (unsigned char *)(SYS_TYPE)(DCCM_TRACE_MID_ADDR | 0x500000), TRACE_TOTAL_SIZE + 16);
+#endif
+    }
+
+    memcpy(&mid, ptr_flag, sizeof(mid));
+    ptr_flag += 6;
+
+    memcpy(&end, ptr_flag, sizeof(end));
+    ptr_flag += 2;
+
+    base_len = DBG_TRACE_LEN;
+
+    AML_INFO("end:%d base_len:%d mid:%d", end, base_len, mid);
+    if (end >= base_len) {
+        ptr_start = ptr_flag + mid;
+        ptr_end = ptr_flag + end;
+        AML_INFO(">base mid:%d end:%d", mid, end);
+    } else {
+        AML_INFO("<base mid:%d end:%d", mid, end);
+
+        if (mid == 0) {  //first not cycle
+            loop_flag = 0;
+            ptr_start = ptr_flag;
+            ptr_end = ptr_flag + end;
+        } else {    //cycle
+            loop_flag = 1;
+            ptr_start = ptr_flag + mid;
+            ptr_end = ptr_flag + TRACE_MAX_SIZE;
+        }
+    }
+
+    AML_INFO("ptr_start:%x ptr_end:%x ptr_flag:%x wei:%x",
+          ptr_start, ptr_end, ptr_flag, ptr_flag + TRACE_MAX_SIZE);
+
+    get_dccm_date(ptr_start, ptr_end);
+
+    if (loop_flag == 1) {
+        ptr_start = ptr_flag;
+        ptr_end = ptr_flag + end;
+
+        AML_INFO("cycle ptr_start:%x ptr_end:%x", ptr_start, ptr_end);
+
+        get_dccm_date(ptr_start, ptr_end);
+    }
+
+    return 0;
 }
 
 void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)

@@ -1033,6 +1033,14 @@ int aml_trace_buf_init(void)
             AML_ERR("prealloc trace fail_buf failed");
             ret = -1;
         }
+
+        trace_log_file_info.assert_ptr = aml_prealloc_get(PREALLOC_ASSERT_PTR_EXPEND,
+                                                   PREALLOC_ASSERT_PTR_EXPEND_SIZE);
+        if (!trace_log_file_info.assert_ptr) {
+            AML_ERR("prealloc assert_ptr failed");
+            ret = -1;
+        }
+
 #else
         trace_log_file_info.ptr = kzalloc(PREALLOC_TRACE_PTR_EXPEND_SIZE, GFP_KERNEL);
         if (!trace_log_file_info.ptr) {
@@ -1063,6 +1071,24 @@ int aml_trace_buf_init(void)
             AML_INFO("prealloc trace log_buf failed");
             ret = -1;
         }
+
+        trace_log_file_info.assert_ptr = kzalloc(PREALLOC_ASSERT_PTR_EXPEND_SIZE, GFP_KERNEL);
+        if (!trace_log_file_info.assert_ptr) {
+            if (trace_log_file_info.ptr) {
+                kfree(trace_log_file_info.ptr);
+                trace_log_file_info.ptr = NULL;
+            }
+            if (trace_log_file_info.log_buf) {
+                kfree(trace_log_file_info.log_buf);
+                trace_log_file_info.log_buf = NULL;
+            }
+            if (trace_log_file_info.fail_buf) {
+                kfree(trace_log_file_info.fail_buf);
+                trace_log_file_info.fail_buf = NULL;
+            }
+            AML_INFO("prealloc trace log_buf failed");
+            ret = -1;
+        }
 #endif
         mutex_unlock(&trace_log_file_info.mutex);
     }
@@ -1085,10 +1111,15 @@ void aml_trace_buf_deinit(void)
     if (trace_log_file_info.fail_buf) {
         kfree(trace_log_file_info.fail_buf);
     }
+
+    if (trace_log_file_info.assert_ptr) {
+        kfree(trace_log_file_info.assert_ptr);
+    }
 #endif
     trace_log_file_info.log_buf = NULL;
     trace_log_file_info.ptr = NULL;
     trace_log_file_info.fail_buf = NULL;
+    trace_log_file_info.assert_ptr = NULL;
     mutex_unlock(&trace_log_file_info.mutex);
 
     return;
@@ -1155,7 +1186,7 @@ int aml_trace_log_to_file(uint16_t *trace, uint16_t *trace_limit)
                     AML_INFO("resend exceed set size");
                     return -1;
                 }
-                AML_INFO("resend fail offset:%d len:%d fail_buf:%x fail_buf+len:%x save_len:%d", offset, trace_log_file_info.len,
+                AML_INFO("resend fail offset:%d len:%d fail_buf:%px fail_buf+len:%px save_len:%d", offset, trace_log_file_info.len,
                     trace_log_file_info.fail_buf, trace_log_file_info.fail_buf + trace_log_file_info.len, save_len);
 
                 if (save_len) {
@@ -1321,3 +1352,29 @@ void aml_send_err_info_to_diag(char *pbuf, int len)
     mutex_unlock(&trace_log_file_info.mutex);
 }
 
+uint8_t get_dccm_date(uint16_t *ptr_start, uint16_t *ptr_end)
+{
+    uint8_t *str;
+    uint32_t len = MAX_PARAM_LEN;
+    size_t str_size;
+
+    str = kzalloc(len, GFP_KERNEL);
+    if (!str) {
+        AML_ERR("kzalloc str fail\n");
+        return -ENOMEM;
+    }
+
+    AML_INFO("ptr_start:%x ptr_end:%x", ptr_start, ptr_end);
+    while (1) {
+        if (ptr_start >= ptr_end) {
+            break;
+        }
+        str_size = MAX_PARAM_LEN;
+        memset(str, 0, str_size);
+        ptr_start = aml_fw_trace_to_str(ptr_start, str, &str_size);
+        AML_INFO("%.*s", str_size, str);
+    }
+
+    kfree(str);
+    return 0;
+}

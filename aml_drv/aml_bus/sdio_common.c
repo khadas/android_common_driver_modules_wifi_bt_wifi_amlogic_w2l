@@ -73,7 +73,6 @@ void chip_function_select_sdio(struct sdio_func *func) {
 
         case W2ls_W255S1_B_PRODUCT_AMLOGIC_EFUSE:
             g_chip_function_ctrl |= CHIP_FUNCTION_DISABLE_154;
-            g_chip_function_ctrl |= CHIP_FUNCTION_DISABLE_11AX;
             break;
 
         case W2ls_W265S2M_B_PRODUCT_AMLOGIC_EFUSE:
@@ -336,7 +335,7 @@ static void  aml_sdio_remove(struct sdio_func *func)
     else
         ret = aml_sdio_suspend(1);
     atomic_set(&g_wifi_pm.bus_suspend_cnt, 1);
-    AML_INFO("sdio suspend: %d \n",g_wifi_pm.bus_suspend_cnt );
+    AML_INFO("sdio suspend: %d \n", atomic_read(&g_wifi_pm.bus_suspend_cnt));
     return ret;
 }
 
@@ -347,7 +346,7 @@ static void  aml_sdio_remove(struct sdio_func *func)
     if (host_resume_req != NULL)
         ret = host_resume_req(device);
     atomic_set(&g_wifi_pm.bus_suspend_cnt, 0);
-    AML_INFO("sdio resuem %d \n",g_wifi_pm.bus_suspend_cnt );
+    AML_INFO("sdio resume %d \n", atomic_read(&g_wifi_pm.bus_suspend_cnt));
 
     return ret;
 }

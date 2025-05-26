@@ -16,51 +16,39 @@ struct csi_link_info_ind g_csi_link_info = {0};
 uint32_t g_csi_upload_num = 0;
 uint32_t g_abnormal_csi_num = 0;
 
-int aml_csi_status_handle(struct aml_hw *aml_hw, void *ptr)
+static inline int __aml_csi_status_handle(struct aml_hw *aml_hw,
+                                          struct csi_complex *csi_sp_data,
+                                          size_t csi_sp_data_num,
+                                          struct csi_fw_status_ind *csi_fw_status)
 {
-    struct csi_fw_status_ind *csi_fw_status = ptr;
-    struct csi_complex csi_sp_date[1024] = {0};
     u8_l csi_ready = csi_fw_status->csi_ready_flag;
     u32_l Hindex[4] = {0x11, 0x12, 0x21, 0x22};
     int i = 0, j = 0, k = 0;
     u32_l csi_abnormal_debug = 0;
 
     if (csi_ready) {
-        if (aml_bus_type == USB_MODE) {
-            aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)&csi_all_data.csi_com_data,
-                (unsigned char *)(SYS_TYPE)(0x00D00000 | csi_fw_status->csi_com_data_addr),
-                sizeof(struct csi_com_status_get_ind), USB_EP4);
-
-            aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)&csi_sp_date[0],
-                (unsigned char *)(SYS_TYPE)(0x00D00000 | csi_fw_status->csi_sp_data_addr),
-                sizeof(csi_sp_date), USB_EP4);
-        }
-#ifdef SDIO_MODE_ON
-        else if (aml_bus_type == SDIO_MODE) {
-            aml_hw->plat->hif_sdio_ops->hi_random_ram_read((unsigned char *)&csi_all_data.csi_com_data,
-                (unsigned char *)(SYS_TYPE)(0x00D00000 | csi_fw_status->csi_com_data_addr),
-                sizeof(struct csi_com_status_get_ind));
-
-            aml_hw->plat->hif_sdio_ops->hi_random_ram_read((unsigned char *)&csi_sp_date[0],
-                (unsigned char *)(SYS_TYPE)(0x00D00000 | csi_fw_status->csi_sp_data_addr),
-                sizeof(csi_sp_date));
-        }
-#endif
+        hi_random_read(aml_hw, &csi_all_data.csi_com_data,
+                       (0x00D00000 | csi_fw_status->csi_com_data_addr),
+                       sizeof(struct csi_com_status_get_ind));
+        hi_random_read(aml_hw, csi_sp_data,
+                       (0x00D00000 | csi_fw_status->csi_sp_data_addr),
+                       sizeof(struct csi_complex) * csi_sp_data_num);
 
         aml_send_set_csi_data_done(aml_hw);
 
         if (csi_all_data.csi_com_data.protocol_mode <= FORMATMOD_NON_HT_DUP_OFDM) {
             csi_all_data.csi_sp_data[0].csi_mode = Hindex[0];
             csi_all_data.csi_sp_data[0].data_len = csi_all_data.csi_com_data.tones_num;
-            memcpy(csi_all_data.csi_sp_data[0].csi, &csi_sp_date[2],
+            memcpy(csi_all_data.csi_sp_data[0].csi, &csi_sp_data[2],
                 csi_all_data.csi_com_data.tones_num * sizeof(struct csi_complex));
         }
         else {
             for (k = 0; k < 4; k = k + 1) {
                 csi_all_data.csi_sp_data[k].csi_mode = Hindex[k];
                 csi_all_data.csi_sp_data[k].data_len = csi_all_data.csi_com_data.tones_num;
+                BUG_ON(k * csi_all_data.csi_com_data.tones_num >= csi_sp_data_num);
                 memcpy(csi_all_data.csi_sp_data[k].csi,
-                    &csi_sp_date[k * csi_all_data.csi_com_data.tones_num],
+                    &csi_sp_data[k * csi_all_data.csi_com_data.tones_num],
                     csi_all_data.csi_com_data.tones_num * sizeof(struct csi_complex));
             }
         }
@@ -103,7 +91,8 @@ int aml_csi_status_handle(struct aml_hw *aml_hw, void *ptr)
         {
             for (j = 0; j < csi_all_data.csi_com_data.tones_num; j = j + 1)
             {
-                AML_DBG("index [0x%02x] 0x%02x: 0x%08x\n", Hindex[i], j, csi_all_data.csi_sp_data[i].csi[j]);
+                AML_DBG("index [0x%02x] 0x%02x: i=0x%04x, q=0x%04x\n", Hindex[i], j,
+                        csi_all_data.csi_sp_data[i].csi[j].i, csi_all_data.csi_sp_data[i].csi[j].q);
             }
 
             if (csi_all_data.csi_com_data.protocol_mode <= FORMATMOD_NON_HT_DUP_OFDM)
@@ -125,6 +114,21 @@ int aml_csi_status_handle(struct aml_hw *aml_hw, void *ptr)
     }
 
     return 0;
+}
+
+static int aml_csi_status_handle(struct aml_hw *aml_hw, void *ptr)
+{
+    int n = 1024;
+    struct csi_complex *csi_sp_data = kzalloc(sizeof(struct csi_complex) * n, GFP_KERNEL);
+    int ret;
+
+    if (!csi_sp_data)
+        return -ENOMEM;
+
+    ret = __aml_csi_status_handle(aml_hw, csi_sp_data, n, (struct csi_fw_status_ind *)ptr);
+
+    kfree(csi_sp_data);
+    return ret;
 }
 
 int aml_get_csi_debug_info(struct net_device *dev, union iwreq_data *wrqu, char *extra)

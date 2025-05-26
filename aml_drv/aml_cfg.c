@@ -234,7 +234,7 @@ static void aml_cfg_store_chipid(struct file *fp, struct aml_cfg *cfg)
 
 static void aml_cfg_store_macaddr(struct file *fp, struct aml_cfg *cfg)
 {
-    char mac_str[strlen("00:00:00:00:00:00") + 1];
+    char mac_str[sizeof("00:00:00:00:00:00")];
 
     sprintf(mac_str, MACFMT, MACARG(cfg->vif0_mac));
     aml_cfg_store_tag(fp, "VIF0_MACADDR", mac_str);
@@ -359,7 +359,7 @@ static int aml_cfg_from_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct 
     int ret;
 
     if (!cfg || !fp) {
-        AML_ERR("cfg:%x or fp:%x err\n", cfg, fp);
+        AML_ERR("cfg:%px or fp:%px err\n", cfg, fp);
         return 0;
     }
 

@@ -662,7 +662,11 @@ static int aml_recy_vif_restart(struct aml_hw *aml_hw)
         if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_P2P_GO) {
             AML_DBG("go recovery");
             aml_recy_flags_set(AML_RECY_GO_ONGOING);
-            aml_cfg80211_change_iface(aml_hw->wiphy, dev, NL80211_IFTYPE_P2P_GO, NULL);
+            aml_cfg80211_change_iface(aml_hw->wiphy, dev, NL80211_IFTYPE_P2P_GO,
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)
+                                      NULL,
+#endif
+                                      NULL);
             err = aml_cfg80211_start_ap(aml_vif->aml_hw->wiphy, dev, aml_recy->ap_info.settings);
             if (err) {
                 AML_DBG("restart go failed");
@@ -676,7 +680,11 @@ static int aml_recy_vif_restart(struct aml_hw *aml_hw)
 
         /* should keep AP operations after STA mode */
         if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_AP) {
-            aml_cfg80211_change_iface(aml_hw->wiphy, dev, NL80211_IFTYPE_AP, NULL);
+            aml_cfg80211_change_iface(aml_hw->wiphy, dev, NL80211_IFTYPE_AP,
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)
+                                      NULL,
+#endif
+                                      NULL);
             err = aml_cfg80211_start_ap(aml_vif->aml_hw->wiphy, dev, aml_recy->ap_info.settings);
             if (err) {
                 AML_DBG("restart ap failed");
@@ -692,6 +700,56 @@ static int aml_recy_vif_restart(struct aml_hw *aml_hw)
 
     return 0;
 }
+
+bool aml_recy_wait_usb_auto_restore(void)
+{
+    u16 cnt = 10;
+
+    /*wait usb auto restore*/
+    if (bus_state_detect.usb_disconnect) {
+        while (bus_state_detect.usb_disconnect) {
+            if (cnt == 0) {
+                AML_INFO("wait bus restore timeout\n");
+                return false;
+            }
+
+            msleep(200);
+            cnt--;
+
+            if (!bus_state_detect.usb_disconnect) {
+                AML_INFO("wait % cnt auc probed\n", (10 - cnt));
+                break;
+            }
+        }
+    }
+
+    /*usb have auto restore, wait usb err flag restore*/
+    cnt = 10;
+    if (!bus_state_detect.usb_disconnect) {
+        if (!bus_state_detect.bus_err) {
+            AML_INFO("usb restore\n");
+            return true;
+        }
+
+        while (bus_state_detect.bus_err) {
+            if (cnt == 0) {
+                AML_INFO("wait bus restore timeout\n");
+                return false;
+            }
+
+            msleep(200);
+            cnt--;
+
+            if (!bus_state_detect.bus_err) {
+                AML_INFO("after wait %d cnt usb restore\n", (10 - cnt));
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 
 extern int notify_bt_event(int event);
 int aml_recy_doit(struct aml_hw *aml_hw, void *reason, int len)
@@ -709,8 +767,19 @@ int aml_recy_doit(struct aml_hw *aml_hw, void *reason, int len)
     memset(&(aml_recy->recy_test), 0, sizeof(struct aml_recy_test));
     scnprintf(fbuf, sizeof(fbuf), "recovery reason: 0x%02x(%s)\n", aml_recy->reason, aml_recy_reason_code2str[aml_recy->reason]);
     AML_INFO("%s", fbuf);
+
+    if (aml_bus_type == USB_MODE) {
+        if (aml_recy->reason == RECY_REASON_CODE_BUS_ERR) {
+            if (aml_recy_wait_usb_auto_restore()) {
+                aml_recy->reason = 0;
+                return 0;
+            }
+        }
+    }
+
     if (aml_wifi_wakeup_source && (!aml_wifi_wakeup_source->active)) {
         __pm_stay_awake(aml_wifi_wakeup_source);
+
     } else {
         AML_INFO("aml_wifi_wakeup_source is not initialized or active already\n");
     }
@@ -835,6 +904,7 @@ static int aml_recy_detection(void)
 
         if (aml_bus_type != PCIE_MODE) {
             if ((!bus_state_detect.bus_reset_ongoing) && (bus_state_detect.bus_err == 1 || bus_state_detect.usb_disconnect == 1)) {
+                AML_INFO("bus err:%d usb disconnect %d\n", bus_state_detect.bus_err, bus_state_detect.usb_disconnect);
                 bus_state_detect.bus_reset_ongoing = 1;
                 aml_recy->reason = RECY_REASON_CODE_BUS_ERR;
                 ret = true;

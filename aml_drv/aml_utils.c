@@ -28,8 +28,6 @@
 #define FW_STR  "fmac"
 #endif
 
-unsigned int flag_end = 0;
-
 #define DGB_INFO_OFFSET (16) //for sdio and usb, sizeof(struct dma_desc)
 #define USB_AMSDU_BUF_LEN (4624)
 
@@ -1661,8 +1659,8 @@ struct sk_buff *aml_ipc_get_skb_from_cfm(struct aml_hw *aml_hw,
     if (cfm->hostid) {
         skb = ipc_host_tx_host_id_to_ptr(aml_hw->ipc_env, cfm->hostid);
         if (unlikely(!skb)) {
-            AML_ERR("Cannot retrieve skb from cfm=%p/0x%llx, hostid %d in confirmation\n",
-                    buf->addr, buf->dma_addr, cfm->hostid);
+            AML_ERR("Cannot retrieve skb from cfm=%px/%px, hostid %d in confirmation\n",
+                    buf->addr, (void *)buf->dma_addr, cfm->hostid);
         } else {
             /* Unmap TX descriptor */
             struct aml_ipc_buf *ipc_desc = &((struct aml_txhdr *)skb->data)->sw_hdr->ipc_desc;
@@ -2216,17 +2214,17 @@ int aml_traceind(struct aml_hw *aml_hw)
     memcpy(&end, ptr_flag, sizeof(end));
     ptr_flag += 2;
 
-    //AML_INFO("end:%x flag_end:%x pattern:%x\n", end, flag_end, pattern);
-    while (end != flag_end) {
-        if (end < flag_end) {
+    //AML_INFO("end:%x flag_end:%x pattern:%x\n", end, trace_log_file_info.flag_end, pattern);
+    while (end != trace_log_file_info.flag_end) {
+        if (end < trace_log_file_info.flag_end) {
             ptr_limit = ptr_flag + TRACE_MAX_SIZE;
-            ptr_flag += flag_end;
-            flag_end = 0;
+            ptr_flag += trace_log_file_info.flag_end;
+            trace_log_file_info.flag_end = 0;
             loop_flag = 1;
         } else {
             ptr_limit = ptr_flag + end;
-            ptr_flag += flag_end;
-            flag_end = end;
+            ptr_flag += trace_log_file_info.flag_end;
+            trace_log_file_info.flag_end = end;
         }
 
         ret = aml_trace_log_to_file(ptr_flag, ptr_limit);

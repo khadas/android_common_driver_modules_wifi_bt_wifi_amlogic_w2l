@@ -206,8 +206,10 @@ ccflags-y += -DDRV_P2P_SCC_MODE
 #hostapd cannot handle sta+softap scc mode,so do sta_softap scc in fw&drv
 ccflags-y += -DSCC_STA_SOFTAP
 
-# FIXME: remove the following line, treat any warning as error.
-ccflags-y += -w
+# FIXME: remove the following lines, treat any warning as error
+ifeq ($(shell test $(VERSION) -eq 6; echo $$?),0)
+ccflags-y += -Wno-error
+endif
 
 # kernel-4.9 compile
 ifeq ($(shell test $(VERSION) -eq 4; echo $$?),0)

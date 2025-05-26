@@ -361,6 +361,7 @@ static ssize_t aml_proc_dbglevel_write(struct file *file,
     int idx = 0;
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
 
+    buf[0] = '\0';
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
     buf[len] = '\0';
@@ -440,7 +441,7 @@ size_t aml_get_value_from_str(unsigned char *str, size_t len, int base, u8 *out)
 
     *out = result;
 
-    AML_INFO("aml_get_value_from_str:%s, value:%d, result:%d\n", str, *out, result);
+    AML_INFO("aml_get_value_from_str:%s, value:%d, result:%ld\n", str, *out, result);
 
     return endptr - startstr;
 }
@@ -755,6 +756,7 @@ static int aml_drv_proc_open(struct inode *inode, struct file *file)
     }
 }
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
 static int aml_drv_proc_release(struct inode *inode, struct file *file)
 {
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5,16,0)
@@ -777,7 +779,7 @@ static int aml_drv_proc_release(struct inode *inode, struct file *file)
     AML_ERR("hdl->type:%d err\n",hdl->type);
     return -EROFS;
 }
-
+#endif
 
 static const struct aml_proc_ops aml_proc_cfg_ops = {
 
@@ -2060,4 +2062,18 @@ err:
     return -ENOMEM;
 }
 
+u32 aml_get_band_info(struct aml_hw *aml_hw, char *buf)
+{
+    uint32_t chan_time_busy_ms;
+
+    AML_REG_WRITE(0, aml_hw->plat, 0, MAC_EDCA_CCA_BUSY_ADDR);
+    g_band_query_flag = false;
+    msleep(1000);
+    chan_time_busy_ms = AML_REG_READ(aml_hw->plat, 0, MAC_EDCA_CCA_BUSY_ADDR) / 1000;
+    g_bandInfo.util_busy = chan_time_busy_ms / 10;
+    g_bandInfo.util_idle =  100 - g_bandInfo.util_busy;
+    g_band_query_flag = true;
+    return (sprintf(buf, "cca_busy:%d                          cca_idle:%d\n",
+                    g_bandInfo.util_busy,g_bandInfo.util_idle));
+}
 

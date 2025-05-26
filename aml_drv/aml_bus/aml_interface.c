@@ -11,6 +11,7 @@
 
 #include "aml_static_buf.h"
 #include "aml_interface.h"
+#include "aml_w2_pci.h"
 #include "usb_common.h"
 #include "aml_compat.h"
 #include "aml_log.h"
@@ -94,8 +95,6 @@ EXPORT_SYMBOL(aml_wifi_detect_bt_status);
 
 extern int aml_sdio_insmod(void);
 extern int aml_sdio_rmmod(void);
-extern int aml_pci_insmod(void);
-extern int aml_pci_rmmod(void);
 extern void aml_sdio_reset(void);
 
 void bus_detect_work(struct work_struct *p_work)

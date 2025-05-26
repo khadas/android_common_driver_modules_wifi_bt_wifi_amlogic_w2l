@@ -306,7 +306,7 @@ static inline int aml_rx_chan_switch_ind(struct aml_hw *aml_hw,
         if (!roc->internal) {
             // If RoC has been started by the user space, inform it that we have
             // switched on the requested off-channel
-            cfg80211_ready_on_channel(&aml_vif->wdev, (u64)(roc),
+            cfg80211_ready_on_channel(&aml_vif->wdev, (uintptr_t)(roc),
                                       roc->chan, roc->duration, GFP_ATOMIC);
         }
 
@@ -485,11 +485,11 @@ static inline int aml_rx_remain_on_channel_exp_ind(struct aml_hw *aml_hw,
     aml_tx_cfm_wait_rsp(aml_hw, false, (u8 *)__func__, __LINE__);
     trace_roc_exp(aml_vif->vif_index);
 
-    AML_INFO("roc internal=%d, on_chan=%d cookie:0x%llu\n",aml_hw->roc->internal, aml_hw->roc->on_chan, aml_hw->roc);
+    AML_INFO("roc internal=%d, on_chan=%d cookie:%px\n",aml_hw->roc->internal, aml_hw->roc->on_chan, aml_hw->roc);
     if (!aml_hw->roc->internal && aml_hw->roc->on_chan) {
         // If RoC has been started by the user space and hasn't been cancelled,
         // inform it that off-channel period has expired
-        cfg80211_remain_on_channel_expired(&aml_vif->wdev, (u64)(aml_hw->roc),
+        cfg80211_remain_on_channel_expired(&aml_vif->wdev, (uintptr_t)(aml_hw->roc),
                                            aml_hw->roc->chan, GFP_ATOMIC);
     }
 
@@ -1085,9 +1085,9 @@ int aml_sdio_rx_scanu_result_ind(struct aml_hw *aml_hw)
         mgmt = (struct ieee80211_mgmt *)ind->payload;
 
         if ((uint8_t *)mgmt < aml_hw->scanres_payload_buf || (uint8_t *)mgmt >  (aml_hw->scanres_payload_buf + (SCAN_RESULTS_MAX_CNT*500) - 21)) {
-            AML_INFO("buf start:%08x buf end:%08x mgmt:%08x\n", aml_hw->scanres_payload_buf,
+            AML_INFO("buf start:%px buf end:%px mgmt:%px\n", aml_hw->scanres_payload_buf,
                 (aml_hw->scanres_payload_buf + SCAN_RESULTS_MAX_CNT*500) ,mgmt);
-            AML_INFO("ind:%08x len:%d\n", ind, ind->length);
+            AML_INFO("ind:%px len:%d\n", ind, ind->length);
             list_del(&scan_res->list);
             list_add_tail(&scan_res->list, &aml_hw->scan_res_available_list);
             continue;
@@ -1704,6 +1704,11 @@ static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
     }
 #endif
 
+#ifdef CONFIG_ROKU
+    if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) {
+        aml_wq_do_ptr(aml_wq_switch_to_home_chan, aml_vif->aml_hw, aml_vif);
+    }
+#endif
     return 0;
 }
 
@@ -2261,7 +2266,7 @@ static inline int aml_sched_scan_cfm(struct aml_hw *aml_hw,
 {
     struct scanu_start_cfm *cfm = (struct scanu_start_cfm *)msg->param;
 
-    AML_INFO("status:%x, vif_id=%x, cfm->result_cnt %d, aml_hw->pno_scan_reqid %d \n",
+    AML_INFO("status:%x, vif_id=%x, cfm->result_cnt %d, aml_hw->pno_scan_reqid %lld \n",
             cfm->status, cfm->vif_idx, cfm->result_cnt, aml_hw->pno_scan_reqid);
 
     if (cfm->result_cnt) {

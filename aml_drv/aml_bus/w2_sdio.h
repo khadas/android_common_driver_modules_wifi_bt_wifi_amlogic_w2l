@@ -102,7 +102,7 @@ extern struct aml_hif_sdio_ops g_hif_sdio_ops;
 extern unsigned char g_sdio_driver_insmoded;
 
 unsigned char aml_download_wifi_fw_img(char *firmware_filename);
-unsigned char aml_sdio_download_suspend_or_rf_fw(unsigned char fw_type);
+unsigned char aml_sdio_download_suspend_or_rf_fw(unsigned char fw_type, unsigned int fw_download_timeout);
 unsigned char aml_sdio_download_host_cmd_fw(unsigned char cmd_index);
 
 int aml_sdio_scat_req_rw(struct amlw_hif_scatter_req *scat_req);

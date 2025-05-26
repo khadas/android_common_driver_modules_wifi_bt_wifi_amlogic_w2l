@@ -257,7 +257,7 @@ int aml_sdio_bottom_read(unsigned char func_num, int addr, void *buf, size_t len
     }
 
     if (kmalloc_buf == NULL) {
-        AML_ERR("kmalloc buf fail kmalloc_buf %x buf %x SDIO_FUNC %d\n",kmalloc_buf, buf,func_num);
+        AML_ERR("kmalloc buf fail buf %px SDIO_FUNC %d\n", buf, func_num);
         AML_BT_WIFI_MUTEX_OFF();
         return SDIOH_API_RC_FAIL;
     }
@@ -1307,7 +1307,7 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
     return true;
 }
 
-unsigned char aml_sdio_download_suspend_or_rf_fw(unsigned char fw_type)
+unsigned char aml_sdio_download_suspend_or_rf_fw(unsigned char fw_type, unsigned int fw_download_timeout)
 {
     unsigned int len = WIFI_SUSPEND_CODE_LEN;
     unsigned char *kmalloc_buf = NULL;
@@ -1324,7 +1324,7 @@ unsigned char aml_sdio_download_suspend_or_rf_fw(unsigned char fw_type)
         kmalloc_buf += len;
 
     //test kmalloc buf content
-    AML_INFO("start fw:%d download, kmalloc buf:%08x, data:%08x\n", fw_type, kmalloc_buf, *(unsigned int *)&kmalloc_buf[0]);
+    AML_INFO("start fw:%d download, data:%08x, timeout:%d\n", fw_type, *(unsigned int *)&kmalloc_buf[0], fw_download_timeout);
     hif_ops->hi_random_ram_write(kmalloc_buf, (unsigned char*)(SYS_TYPE)base_addr, len);
 
 #if 0

@@ -108,6 +108,5 @@ void aml_usb_reset(void);
 bool usb_bus_available(void);
 
 #define CHIP_FUNCTION_DISABLE_154 BIT(0)
-#define CHIP_FUNCTION_DISABLE_11AX BIT(1)
 
 #endif
