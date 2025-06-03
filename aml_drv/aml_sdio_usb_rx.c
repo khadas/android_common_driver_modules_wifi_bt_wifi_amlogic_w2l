@@ -23,7 +23,9 @@
 /* FIXME: UNWRAP_SIZE is too long, but need cover aml_rhd_ext at least */
 #define AML_RX_FRAG0_MINI_SIZE      (RX_DESC_SIZE + RX_PD_LEN + UNWRAP_SIZE)
 
-#define AML_RX_BUF_FW_FLAGS         (RX_WRAP_TEMP_FLAG | FW_BUFFER_NARROW | FW_BUFFER_EXPAND)
+#define AML_RX_BUF_FW_FLAGS         (RX_WRAP_TEMP_FLAG | FW_BUFFER_NARROW | \
+                                    FW_BUFFER_EXPAND | FW_BUFFER_ERROR)
+
 
 #define AML_RX_BUF_HOST_FLAGS       (RX_ENLARGE_READ_RX_DATA_FINISH | HOST_RXBUF_ENLARGE_FINISH | \
                                      RX_REDUCE_READ_RX_DATA_FINISH | HOST_RXBUF_REDUCE_FINISH)
@@ -1098,6 +1100,13 @@ int aml_sdio_usb_fw_rx_head_ind(struct aml_rx *rx, addr32_t fw_rx_head)
         head |= AML_RX_WRAP_FLAG;
     rx->fw.head = head;
 
+    if (fw_rx_head & FW_BUFFER_ERROR) {
+        set_bit(AML_RX_STATE_RESET, &rx->state);
+        AML_ERR("f/w RX buffer error detected (%x)\n", fw_rx_head);
+        __aml_sdio_usb_rx_confirm(rx, FW_BUFFER_ERROR_PATTERN);
+        return 0;
+    }
+
     rx->fw.state = fw_rx_head & (FW_BUFFER_NARROW | FW_BUFFER_EXPAND);
 
     return 0;
@@ -1258,6 +1267,7 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
     addr32_t *pnext = NULL;     /* the next pointer of previous rx desc */
     int pos0;
     bool reach_end = rx->fw.end == fw_pos + len;
+    struct aml_hw *aml_hw = aml_rx2hw(rx);
 
     if (pos < 0) {
         AML_ERR("no RX buffer! host [%d, %d) fw [%x, %x) %x + %d frag0 %d\n",
@@ -1269,7 +1279,11 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
     AML_DBG("fw [%x, %x) fw_pos %x | last %d pos %d len %d, frag0 %d\n",
             rx->fw.tail, rx->fw.head, fw_pos, last, pos, len, frag0);
 
-    BUG_ON(!aml_sdio_usb_rx_pos_in_range(rx, fw_pos, len));
+
+    //BUG_ON(!aml_sdio_usb_rx_pos_in_range(rx, fw_pos, len));
+    if (!aml_sdio_usb_rx_pos_in_range(rx, fw_pos, len)) {
+        goto error;
+    }
 
     if (pos == 0) {
         if (frag0 < AML_RX_FRAG0_MINI_SIZE) {
@@ -1353,7 +1367,7 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
             AML_ERR("fw|pos %x|%d len %d, pkt_len %d, frag0 %d tot_len %d next %x to end %x(%d) %d\n",
                     fw_pos, pos, len, pkt_len, frag0,
                     tot_len, next_pos, rx->fw.end - fw_pos, rx->fw.end - fw_pos, reach_end);
-            BUG_ON(1);
+            goto error;
         }
 
         /* wrap in device */
@@ -1380,7 +1394,7 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
                 if (len > pkt_len + sizeof(u64) + sizeof(u32)) {    /* pkt_len + icv + fcs */
                     AML_ERR("new frag0/skip: %d/%d, pkt len %d, fw pos %x next %x\n",
                             len, rx->fw.skip, pkt_len, fw_pos, next_pos);
-                    BUG_ON(1);
+                    goto error;
                 }
             }
             AML_INFO("new frag0/skip: %d/%d, pkt len %d\n", len, rx->fw.skip, pkt_len);
@@ -1391,7 +1405,7 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
             AML_ERR("fw pos %x next %x frag0 %d skip %d last %d "
                     "wrong len/tot_len/pkt_len: %d/%d/%d!\n",
                     fw_pos, next_pos, frag0, rx->fw.skip, last, len, tot_len, pkt_len);
-            BUG_ON(1);
+            goto error;
             len = 0;    /* drop the remainder */
             break;
         }
@@ -1414,7 +1428,7 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
         fw_pos += tot_len;
         if (pos < 0 || pos >= rx->buf_sz || !aml_sdio_usb_rx_pos_in_range(rx, fw_pos, 0)) {
             AML_ERR("pos %d fw_pos %x tot_len %d len %d\n", pos, fw_pos, tot_len, len);
-            BUG_ON(1);
+            goto error;
         }
 
         rxdesc = (struct rxdesc *)(rx->buf + pos);
@@ -1434,6 +1448,11 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
     AML_PROF_CNT(head, rx->head);
 
     return received;
+
+error:
+    aml_recy_trigger(aml_hw, RECY_REASON_CODE_RX_OVER_RANGE);
+    return 0;
+
 }
 
 static inline u32 aml_sdio_usb_fw_tail_restart(struct aml_rx *rx, addr32_t rx_tail)
@@ -1479,10 +1498,10 @@ int aml_sdio_usb_rxdataind(struct aml_rx *rx)
         addr32_t new_tail = hi_reg_read(aml_hw, NXMAC_RX_BUF_1_RD_PTR_ADDR);
 
         if (!aml_sdio_usb_rx_pos_in_range(rx, new_tail & ~AML_RX_WRAP_FLAG, 0)) {
-            AML_WARN("device rx tail %x is invalid!\n", new_tail);
+            AML_ERR("device rx tail %x is invalid!\n", new_tail);
             return -1;
         }
-        AML_NOTICE("fw[%x, %x) rx buffer is reset, new tail is %x. drop frag %d, %d\n",
+        AML_ERR("fw[%x, %x) rx buffer is reset, new tail is %x. drop frag %d, %d\n",
                    rx->fw.tail, rx->fw.head, new_tail, rx->fw.frag0, rx->frag0);
         clear_bit(AML_RX_STATE_RESET, &rx->state);
         rx->frag0 = 0;

@@ -80,11 +80,18 @@
 #define WIFI_CALI_VERSION   (16)
 
 #if defined RF_POWER_OPTI
-#define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf_lp"
+  #if defined CONFIG_ROKU  //rouk trnuk txt
+    #if defined ROKU_TV_PROJECT
+    #define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf_lp"  // roku tv platform power txt
+    #else
+    #define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf_lp_ROKU"  // roku doogle platform power txt
+    #endif
+  #else
+  #define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf_lp"  // golden chip low power txt
+  #endif
 #else
-#define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf"
+#define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf"       // golden chip normal power txt
 #endif
-
 
 #define WIFI_COUNTRY_PWR_LIMIT_VERSION  (1)
 //#define WIFI_COUNTRY_PWR_LIMIT "w2l/aml_country_pwr_limit.txt"
@@ -129,6 +136,7 @@ enum aml_hw_mode {
     AML_HW_MODE_AN,
     AML_HW_MODE_AN_AC,
     AML_HW_MODE_MIXED,
+    AML_HW_MODE_UNSET,
 };
 
 /**

@@ -188,8 +188,8 @@ int aml_log_file_info_init(int mode);
 int aml_trace_log_to_file(uint16_t *trace, uint16_t *trace_limit);
 void aml_send_err_info_to_diag(char *pbuf, int len);
 
-uint8_t aml_get_dbg_trace_date(struct aml_hw *aml_hw);
-uint8_t get_dccm_date(uint16_t *ptr_start, uint16_t *ptr_end);
+uint8_t aml_get_dbg_trace_data(struct aml_hw *aml_hw);
+uint8_t get_dccm_data(uint16_t *ptr_start, uint16_t *ptr_end);
 
 /**
  * aml_fw_trace_empty() - Check if shared buffer is empty

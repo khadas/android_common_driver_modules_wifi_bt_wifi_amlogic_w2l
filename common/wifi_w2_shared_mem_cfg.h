@@ -89,6 +89,7 @@ struct sdio_buffer_control
 {
     unsigned char flag;
     unsigned char need_update_edca;
+    unsigned char rx_idle_chk_en;
     unsigned int tx_start_time;
     unsigned int tx_total_len;
     unsigned int rx_start_time;
@@ -134,6 +135,7 @@ extern struct usb_trace_control usb_trace_ctrl;
 #define RX_WRAP_TEMP_FLAG             BIT(19)
 #define FW_BUFFER_NARROW              BIT(20)
 #define FW_BUFFER_EXPAND              BIT(21)
+#define FW_BUFFER_ERROR               BIT(22)
 
 //CMD_DOWN_FIFO_FDH_ADDR + 4 buffer flag for host to firmware
 #define RX_ENLARGE_READ_RX_DATA_FINISH BIT(25)
@@ -142,7 +144,8 @@ extern struct usb_trace_control usb_trace_ctrl;
 #define HOST_RXBUF_REDUCE_FINISH       BIT(28)
 
 #define RX_WRAP_FLAG                  BIT(31)
-#define FW_BUFFER_STATUS              (FW_BUFFER_NARROW | FW_BUFFER_EXPAND)
+#define FW_BUFFER_STATUS              (FW_BUFFER_NARROW | FW_BUFFER_EXPAND | FW_BUFFER_ERROR)
+#define FW_BUFFER_ERROR_PATTERN       (0xC0DEDEAD)
 
 #define RX_HAS_DATA        BIT(0)
 

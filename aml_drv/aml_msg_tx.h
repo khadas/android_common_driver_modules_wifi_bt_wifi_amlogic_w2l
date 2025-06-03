@@ -15,6 +15,8 @@
 
 #include "aml_defs.h"
 #include "aml_mdns_offload.h"
+#include "wifi_host_cmd.h"
+
 
 #define TRACE_ENABLE_BIT_FLAG               BIT(0)
 #define TRACE_TIMEOUT_TIMER_INIT_BIT_FLAG   BIT(1)
@@ -259,6 +261,7 @@ int aml_sync_trace_init(struct aml_hw *aml_hw);
 int aml_sync_trace_deinit(struct aml_hw *aml_hw);
 int aml_detection_trace_init(struct aml_hw *aml_hw);
 int aml_detection_trace_deinit(struct aml_hw *aml_hw);
+int _aml_set_prot_type(struct aml_hw *aml_hw, u32 prot_type);
 
 int aml_set_limit_power(struct aml_hw *aml_hw, int limit_power_switch);
 int aml_txq_unexpection(struct net_device *dev);
@@ -311,4 +314,6 @@ int aml_apf_get_status(struct aml_hw *aml_hw);
 int aml_set_early_suspend_mode(struct aml_hw *aml_hw, bool early_suspend_mode);
 int aml_apf_set_mac_addr(struct net_device *dev, u8 mac_addr3, u8 mac_addr4, u8 mac_addr5);
 #endif /* APF */
+int aml_get_wifi_info_req(struct aml_hw *aml_hw, uint8_t vif_idx, struct wifi_info *cfm);
+
 #endif /* _AML_MSG_TX_H_ */

@@ -1352,7 +1352,7 @@ void aml_send_err_info_to_diag(char *pbuf, int len)
     mutex_unlock(&trace_log_file_info.mutex);
 }
 
-uint8_t get_dccm_date(uint16_t *ptr_start, uint16_t *ptr_end)
+uint8_t get_dccm_data(uint16_t *ptr_start, uint16_t *ptr_end)
 {
     uint8_t *str;
     uint32_t len = MAX_PARAM_LEN;
@@ -1364,7 +1364,7 @@ uint8_t get_dccm_date(uint16_t *ptr_start, uint16_t *ptr_end)
         return -ENOMEM;
     }
 
-    AML_INFO("ptr_start:%x ptr_end:%x", ptr_start, ptr_end);
+    AML_INFO("ptr_start:%px ptr_end:%px\n", ptr_start, ptr_end);
     while (1) {
         if (ptr_start >= ptr_end) {
             break;
@@ -1372,7 +1372,7 @@ uint8_t get_dccm_date(uint16_t *ptr_start, uint16_t *ptr_end)
         str_size = MAX_PARAM_LEN;
         memset(str, 0, str_size);
         ptr_start = aml_fw_trace_to_str(ptr_start, str, &str_size);
-        AML_INFO("%.*s", str_size, str);
+        AML_INFO("%.*s\n", str_size, str);
     }
 
     kfree(str);

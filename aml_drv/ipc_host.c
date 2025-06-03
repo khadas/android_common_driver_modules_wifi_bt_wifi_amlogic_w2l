@@ -1115,7 +1115,7 @@ uint8_t aml_get_dbg_info(struct aml_hw *aml_hw)
     }
 
     if (ret == 1) {
-        aml_get_dbg_trace_date(aml_hw);
+        aml_get_dbg_trace_data(aml_hw);
     }
 out:
     kfree(dbg_info);
@@ -1123,7 +1123,7 @@ out:
     return ret;
 }
 
-uint8_t aml_get_dbg_trace_date(struct aml_hw *aml_hw)
+uint8_t aml_get_dbg_trace_data(struct aml_hw *aml_hw)
 {
     unsigned int end = 0;
     unsigned int mid = 0;
@@ -1154,13 +1154,13 @@ uint8_t aml_get_dbg_trace_date(struct aml_hw *aml_hw)
 
     base_len = DBG_TRACE_LEN;
 
-    AML_INFO("end:%d base_len:%d mid:%d", end, base_len, mid);
+    AML_INFO("end:%d base_len:%d mid:%d\n", end, base_len, mid);
     if (end >= base_len) {
         ptr_start = ptr_flag + mid;
         ptr_end = ptr_flag + end;
-        AML_INFO(">base mid:%d end:%d", mid, end);
+        AML_INFO(">base mid:%d end:%d\n", mid, end);
     } else {
-        AML_INFO("<base mid:%d end:%d", mid, end);
+        AML_INFO("<base mid:%d end:%d\n", mid, end);
 
         if (mid == 0) {  //first not cycle
             loop_flag = 0;
@@ -1173,18 +1173,18 @@ uint8_t aml_get_dbg_trace_date(struct aml_hw *aml_hw)
         }
     }
 
-    AML_INFO("ptr_start:%x ptr_end:%x ptr_flag:%x wei:%x",
+    AML_INFO("ptr_start:%px ptr_end:%px ptr_flag:%px wei:%px\n",
           ptr_start, ptr_end, ptr_flag, ptr_flag + TRACE_MAX_SIZE);
 
-    get_dccm_date(ptr_start, ptr_end);
+    get_dccm_data(ptr_start, ptr_end);
 
     if (loop_flag == 1) {
         ptr_start = ptr_flag;
         ptr_end = ptr_flag + end;
 
-        AML_INFO("cycle ptr_start:%x ptr_end:%x", ptr_start, ptr_end);
+        AML_INFO("cycle ptr_start:%px ptr_end:%px\n", ptr_start, ptr_end);
 
-        get_dccm_date(ptr_start, ptr_end);
+        get_dccm_data(ptr_start, ptr_end);
     }
 
     return 0;

@@ -49,5 +49,6 @@ void aml_pci_writel(u32 data, u8* addr);
 int aml_change_he_mcs(struct aml_hw *aml_hw, u8 *var_pos, u8 len);
 int aml_sta_rate_info(struct aml_vif *vif, struct aml_sta *sta, u8_l* temp_mcs ,u8_l* temp_nss);
 int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err);
+int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len);
 
 #endif /* _AML_MAIN_H_ */

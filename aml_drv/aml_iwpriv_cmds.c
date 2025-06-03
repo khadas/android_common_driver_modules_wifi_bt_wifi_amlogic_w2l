@@ -734,6 +734,15 @@ int aml_set_csi_runtime(struct net_device *dev, char* arg_iw)
     return 0;
 }
 
+extern void aml_get_temperature(unsigned int* temperature);
+static int aml_print_temperature(union iwreq_data *wrqu, char *extra)
+{
+    unsigned int temp = 0;
+    aml_get_temperature(&temp);
+    wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, " %d (celsius degrees)", temp);
+    return wrqu->data.length + 1;
+}
+
 int aml_set_csi(struct net_device *dev, char* arg_iw)
 {
     struct csi_set_req req = {0};
@@ -1044,6 +1053,35 @@ static int aml_set_rf_reg_legacy(struct net_device *dev, char *str_param,
     aml_rf_reg_write(dev, legacy_set1, legacy_set2);
 
     return 0;
+}
+/// No protection
+#define PROT_NO_PROT            (0x0 << 14)
+/// Self-CTS
+#define PROT_SELF_CTS           (0x1 << 14)
+/// RTS-CTS with intended receiver
+#define PROT_RTS_CTS            (0x2 << 14)
+static int aml_set_prot_type(union iwreq_data *wrqu, char *extra, struct net_device *dev, char *str_param)
+{
+    struct aml_vif *aml_vif = netdev_priv(dev);
+    struct aml_hw * aml_hw = aml_vif->aml_hw;
+    u32 prot_type = 0;
+
+    if (!strcmp(str_param, "rtscts") || !strcmp(str_param, "RTSCTS")) {
+        prot_type = PROT_RTS_CTS;
+        wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, " Set the protection type to rts-cts");
+    } else if (!strcmp(str_param, "selfcts") || !strcmp(str_param, "SELFCTS")) {
+        prot_type = PROT_SELF_CTS;
+        wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, " Set the protection type to self-cts");
+    } else if (!strcmp(str_param, "none") || !strcmp(str_param, "NONE")) {
+        prot_type = PROT_NO_PROT;
+        wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, " Set the protection type to none");
+    } else {
+        wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, " param err[%s], Only supports three types: rtscts, selfcts and none.", str_param);
+        wrqu->data.length++;
+        return 0;
+    }
+    wrqu->data.length++;
+    return _aml_set_prot_type(aml_hw, prot_type);
 }
 
 int aml_set_early_bcn_mode(struct net_device *dev, char *str_param, union iwreq_data *wrqu, char *extra)
@@ -6101,7 +6139,15 @@ static int aml_iwpriv_get_char(struct net_device *dev,
         case AML_IWP_GET_RF_LOW_POWER_FALG:
             aml_get_rf_low_power_flag(dev, set, wrqu, extra);
             break;
-
+        case AML_IWP_GET_TEMP:
+            wrqu->data.length = aml_print_temperature(wrqu, extra);
+            break;
+        case AML_IWP_SET_PROT_TYPE:
+            aml_set_prot_type(wrqu, extra, dev, set);
+            break;
+        case AML_IWP_GET_WIFI_INFO:
+            aml_show_wifi_info_work(aml_hw, NULL, 0);
+            break;
         default:
             break;
     }
@@ -6726,6 +6772,9 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
     {
         AML_IWP_LEGACY_SET_RF_REG,
         IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "set_rf_reg_leg"},
+    {
+        AML_IWP_SET_PROT_TYPE,
+        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "set_prot_type"},
 #ifdef CONFIG_AML_NAN_SUPPORT
     {
         AML_IWP_NAN_ENABLE,
@@ -6831,58 +6880,61 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
         0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "clk_msr"},
 #ifdef CONFIG_SDIO_TX_ENH
 #ifdef SDIO_TX_ENH_DBG
-        {
-            AML_IWP_GET_SDIO_TX_ENH_STATS,
-            0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_txenh_log"},
-        {
-            AML_IWP_RESET_SDIO_TX_ENH_STATS,
-            0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "reset_txenh_log"},
+    {
+        AML_IWP_GET_SDIO_TX_ENH_STATS,
+        0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_txenh_log"},
+    {
+        AML_IWP_RESET_SDIO_TX_ENH_STATS,
+        0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "reset_txenh_log"},
 #endif
-        {
-            AML_IWP_SET_TXCFM_READ_THR,
-            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_tcrd_thr"},
-        {
-            AML_IWP_SET_DYN_TXCFM,
-            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_dyn_txcfm"},
-        {
-            AML_IWP_SET_IRQLESS_FLAG,
-            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_irqless"},
+    {
+        AML_IWP_SET_TXCFM_READ_THR,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_tcrd_thr"},
+    {
+        AML_IWP_SET_DYN_TXCFM,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_dyn_txcfm"},
+    {
+        AML_IWP_SET_IRQLESS_FLAG,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_irqless"},
 #endif
-        {
-            AML_IWP_SET_EFUSE_VENDOR_SN,
-            IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK,
-            "set_vendor_sn"},
-        {
-            AML_IWP_GET_EFUSE_VENDOR_SN,
-            IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK,
-            "get_vendor_sn"},
-        {
-            AML_IWP_SET_MCC_RATIO,
-            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_mcc_ratio"},
-        {
-            AML_IWP_SET_RTS_BASED_TXOP,
-            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_wfa_rts_on"},
-        {
-            AML_IWP_SET_AGG_TX_CNT_THRES,
-            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_wfa_agg_thre"},
-        {
-            AML_IWP_RESET_EDCA,
-            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "reset_wfa_edca"},
-        {
-            AML_IWP_SET_WMM_IE,
-            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_wfa_wmm_ie"},
-        {
-            AML_IWP_SEND_ACTION_REQ,
-            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "send_action_req"},
-        {
-            AML_IWP_LOG_LEVELS,
-            IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK,
-            IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK,
-            "log_levels"
-        },
-        {
-            AML_IWP_GET_RF_LOW_POWER_FALG,
-            IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "get_pt_lp_flag"},
+    {
+        AML_IWP_SET_EFUSE_VENDOR_SN,
+        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK,
+        "set_vendor_sn"},
+    {
+        AML_IWP_GET_EFUSE_VENDOR_SN,
+        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK,
+        "get_vendor_sn"},
+    {
+        AML_IWP_SET_MCC_RATIO,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_mcc_ratio"},
+    {
+        AML_IWP_SET_RTS_BASED_TXOP,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_wfa_rts_on"},
+    {
+        AML_IWP_SET_AGG_TX_CNT_THRES,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_wfa_agg_thre"},
+    {
+        AML_IWP_RESET_EDCA,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "reset_wfa_edca"},
+    {
+        AML_IWP_SET_WMM_IE,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_wfa_wmm_ie"},
+    {
+        AML_IWP_SEND_ACTION_REQ,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "send_action_req"},
+    {
+        AML_IWP_LOG_LEVELS,
+        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "log_levels"},
+    {
+        AML_IWP_GET_TEMP,
+        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "get_temp"},
+    {
+        AML_IWP_GET_RF_LOW_POWER_FALG,
+        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "get_pt_lp_flag"},
+    {
+        AML_IWP_GET_WIFI_INFO,
+        IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "get_wifi_info"},
 };
 #endif
 

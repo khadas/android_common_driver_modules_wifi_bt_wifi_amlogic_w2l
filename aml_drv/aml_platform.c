@@ -2060,6 +2060,9 @@ static u32 aml_usb_ack_irq(struct aml_hw *aml_hw)
     if (aml_sdio_usb_fw_rx_head_ind(&aml_hw->rx, fw_rx_head))
         return 0;
 
+    if (fw_rx_head & FW_BUFFER_ERROR)
+        return (istatus & ~IPC_IRQ_E2A_RXDESC);
+
     return istatus | aml_hw->rx.irq_pending;
 }
 
@@ -2094,6 +2097,9 @@ u32 aml_sdio_ack_irq(struct aml_hw *aml_hw)
     AML_PROF_LO(intr_read);
     if (ret || aml_sdio_usb_fw_rx_head_ind(&aml_hw->rx, fw_rx_head))
         return 0;
+
+    if (fw_rx_head & FW_BUFFER_ERROR)
+        return (istatus & ~IPC_IRQ_E2A_RXDESC);
 
     return istatus | aml_hw->rx.irq_pending;
 }

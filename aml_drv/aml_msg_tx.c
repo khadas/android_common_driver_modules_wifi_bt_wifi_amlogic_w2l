@@ -4186,6 +4186,18 @@ int _aml_set_amsdu_tx(struct aml_hw *aml_hw, u8 amsdu_tx)
     return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
 }
 
+int _aml_set_prot_type(struct aml_hw *aml_hw, u32 prot_type)
+{
+    u32 *req = NULL;
+    req = aml_priv_msg_zalloc(MM_SUB_SET_PROT_TYPE, sizeof(u32));
+    if (!req)
+      return -ENOMEM;
+
+    *req = prot_type;
+    /* coverity[leaked_storage] - req will be freed later */
+    return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
+}
+
 int _aml_set_tx_lft(struct aml_hw *aml_hw, u32 tx_lft)
 {
     struct set_tx_lft_req *req = NULL;
@@ -5195,6 +5207,28 @@ int aml_set_custom_ver_req(struct aml_hw *aml_hw, u8 version)
     /* coverity[leaked_storage] - req will be freed later */
     return aml_priv_send_msg(aml_hw, req, 0, MM_MSG_BYPASS_ID, NULL);
 }
+
+int aml_get_wifi_info_req(struct aml_hw *aml_hw, uint8_t vif_idx, struct wifi_info *cfm)
+{
+    struct get_fw_wifi_info *req = NULL;
+    int ret;
+
+    req = aml_priv_msg_zalloc(MM_SUB_GET_WIFI_INFO_REQ, sizeof(struct get_fw_wifi_info));
+    if (!req)
+        return -ENOMEM;
+
+    req->vif_idx = vif_idx;
+
+    /* coverity[leaked_storage] - req will be freed later */
+    ret = aml_priv_send_msg(aml_hw, req, 1, PRIV_GET_WIFI_INFO_CFM, cfm);
+    if (ret == 0) {
+        /* coverity[leaked_storage] - req will be freed later */
+        return 0;
+    }
+    /* coverity[leaked_storage] - req will be freed later */
+    return -1;
+}
+
 
 int aml_send_default_key(struct aml_hw *aml_hw, u8 vif_index, u8 key_index, bool unicast, bool multicast)
 {

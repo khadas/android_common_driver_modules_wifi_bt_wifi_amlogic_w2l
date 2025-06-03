@@ -716,7 +716,6 @@ int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr)
             {
                 struct cfg80211_chan_def cur_chdef;
                 struct cfg80211_chan_def target_chdef;
-                struct mm_scc_cfm scc_cfm;
 
                 cur_chdef = vif->aml_hw->chanctx_table[vif->ch_index].chan_def;
                 target_chdef = vif->go_home_channel;

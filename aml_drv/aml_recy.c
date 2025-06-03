@@ -53,6 +53,7 @@ static const char *const aml_recy_reason_code2str[RECY_REASON_CODE_MAX] = {
     [RECY_REASON_CODE_FW_LINKLOSS]          = "RECY_REASON_CODE_FW_LINKLOSS",
     [RECY_REASON_CODE_BUS_ERR]              = "RECY_REASON_CODE_BUS_ERR",
     [RECY_REASON_CODE_TX_TIMEOUT]           = "RECY_REASON_CODE_TX_PKTS_TIMEOUT",
+    [RECY_REASON_CODE_RX_OVER_RANGE]        = "RECY_REASON_CODE_RX_OVER_RANGE",
     [RECY_REASON_CODE_SUSPEND_FW_CRASH]     = "RECY_REASON_CODE_SUSPEND_FW_CRASH",
 };
 
@@ -661,7 +662,8 @@ static int aml_recy_vif_restart(struct aml_hw *aml_hw)
 
         if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_P2P_GO) {
             AML_DBG("go recovery");
-            aml_recy_flags_set(AML_RECY_GO_ONGOING);
+            if (aml_partner_cust != ROKU_VER)
+                aml_recy_flags_set(AML_RECY_GO_ONGOING);
             aml_cfg80211_change_iface(aml_hw->wiphy, dev, NL80211_IFTYPE_P2P_GO,
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)
                                       NULL,
@@ -717,7 +719,7 @@ bool aml_recy_wait_usb_auto_restore(void)
             cnt--;
 
             if (!bus_state_detect.usb_disconnect) {
-                AML_INFO("wait % cnt auc probed\n", (10 - cnt));
+                AML_INFO("wait %d cnt auc probed\n", (10 - cnt));
                 break;
             }
         }

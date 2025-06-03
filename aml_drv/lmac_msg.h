@@ -431,6 +431,7 @@ enum priv_e2a_tag {
     PRIV_APF_GET_CAPABILITIES_CFM,
     PRIV_APF_GET_STATUS,
     PRIV_APF_DELETE_PGM,
+    PRIV_GET_WIFI_INFO_CFM,
     PRIV_SUB_E2A_MAX,
 };
 
@@ -517,6 +518,8 @@ enum mm_sub_a2e_tag {
     MM_SUB_SET_APF_MODE,
     MM_SUB_GET_APF_STATUS,
     MM_SUB_SET_EARLY_SUSPEND_REQ,
+    MM_SUB_SET_PROT_TYPE,
+    MM_SUB_GET_WIFI_INFO_REQ,
     /// the MAX
     MM_SUB_A2E_MAX,
     /// New members cannot be added below

@@ -1746,9 +1746,11 @@ static inline int aml_rx_sm_external_auth_required_ind(struct aml_hw *aml_hw,
 
     aml_external_auth_enable(aml_vif);
 #ifdef CONFIG_AML_RECOVERY
+    spin_lock_bh(&aml_vif->vif_lock);
     if (aml_vif->sta.ap) {
         aml_vif->sta.ap = NULL;
     }
+    spin_unlock_bh(&aml_vif->vif_lock);
 #endif
 
 #else

@@ -103,7 +103,8 @@ w2l-y := ../aml_msg_tx.o        \
         ../aml_csi.o           \
         ../aml_mdns_offload.o  \
         ../aml_roku_custom.o   \
-        ../aml_cfgvendor.o
+        ../aml_cfgvendor.o     \
+        ../aml_fw_trace.o
 
 obj-m += w2l_comm.o
 w2l_comm-objs := \
@@ -133,7 +134,6 @@ endif
 w2l-$(CONFIG_AML_RADAR)        += ../aml_radar.o
 w2l-$(CONFIG_DEBUG_FS)         += ../aml_debugfs.o
 w2l-$(CONFIG_DEBUG_FS)         += ../aml_fw_dump.o
-w2l-$(CONFIG_DEBUG_FS)         += ../aml_fw_trace.o
 w2l-$(CONFIG_NL80211_TESTMODE) += ../aml_testmode.o
 w2l-$(CONFIG_AML_BFMER)        += ../aml_bfmer.o
 w2l-$(CONFIG_AML_MUMIMO_TX)    += ../aml_mu_group.o

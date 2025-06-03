@@ -180,6 +180,7 @@ const char *const aml_mm_other_id2str[MM_SUB_A2E_MAX] = {
     [MM_SUB_SET_CCA_TIMER]           = "MM_SUB_SET_CCA_TIMER",
     [MM_SUB_SET_AGG_REQ]             = "MM_SUB_SET_AGG_REQ",
     [MM_SUB_SDIO_REC_DETECT]         = "MM_SUB_SDIO_REC_DETECT",
+    [MM_SUB_SET_PROT_TYPE]           = "MM_SUB_SET_PROT_TYPE",
 };
 
 static const char *const aml_dbgid2str[MSG_I(DBG_MAX)] = {
