@@ -101,11 +101,14 @@ int aml_name_index(const char *names[], const char *name);
 #define AML_M_INFO(_m, fmt, ...)    _AML_INFO   (_m, true, fmt, ##__VA_ARGS__)
 #define AML_M_DBG(_m, fmt, ...)     _AML_DBG    (_m, true, fmt, ##__VA_ARGS__)
 
-#ifndef AML_FMT
-#define AML_FMT(_level, _m, fmt)    CONFIG_AML_LOG_PREFIX "[%8s] " fmt, #_m
-#endif
+#define AML_FMT_M(_level, _m, fmt)  CONFIG_AML_LOG_PREFIX "[%8s] " fmt, #_m
 
-#define AML_FNLN_FMT(_level, _m, fmt)    CONFIG_AML_LOG_PREFIX "[%8s] [%s %d]" fmt, #_m, __func__, __LINE__
+#define AML_FMT_M_FN_LN(_level, _m, fmt) \
+        CONFIG_AML_LOG_PREFIX "[%8s] [%s %d]" fmt, #_m, __func__, __LINE__
+
+#ifndef AML_FMT
+#define AML_FMT                     AML_FMT_M_FN_LN
+#endif
 
 #define AML_FN_ENTRY_STR            ">>> %s(%d)\n", __func__, __LINE__
 #define AML_FN_EXIT_STR             "<<< %s(%d)\n", __func__, __LINE__
@@ -117,7 +120,7 @@ int aml_name_index(const char *names[], const char *name);
  */
 #define _AML_LOG(_level, _m, _rlmt, fmt, ...)  do { \
             if (LOGLEVEL_##_level <= aml_log_m_levels[AML_LOG_MODULE_##_m] && _rlmt) { \
-                printk(AML_FNLN_FMT(_level, _m, fmt), ##__VA_ARGS__); \
+                printk(AML_FMT(_level, _m, fmt), ##__VA_ARGS__); \
             } \
         } while (0)
 

@@ -1138,16 +1138,18 @@ int aml_tx_task(void *data)
     unsigned char i = 0;
     unsigned int frame_tot_len = 0;
     unsigned int amsdu_len = 0;
-    struct aml_sdio_txhdr *sdio_txhdr;
     uint8_t **amsdu_dynabuf = NULL;
     uint8_t  dynabuf_id = 0;
-    uint32_t  dynabuf_size = 0;
     struct tx_amsdu_param *txamsdu = NULL;
+#ifdef SDIO_MODE_ON
+    struct aml_sdio_txhdr *sdio_txhdr;
+    uint32_t  dynabuf_size = 0;
     unsigned int blk_size = 512;
     struct ethhdr *amsdu_hdr;
     bool sdio_bus_block = false;
     unsigned char func_num = 0;
     int addr = 0;
+#endif
 
     if ((amsdu_dynabuf = vmalloc(sizeof(uint8_t *) * 256)) == NULL) {
         if (aml_hw->aml_tx_completion_init) {
@@ -1192,23 +1194,23 @@ int aml_tx_task(void *data)
             continue;
         }
 
+#ifdef CONFIG_AML_RECOVERY
+        if ((bus_state_detect.bus_err) || (aml_hw->fw_rst_stop_tx)) {
+            continue;
+        }
+#endif
+
 #ifdef SDIO_MODE_ON
         if (aml_bus_type == SDIO_MODE) {
             sdio_bus_block = aml_sdio_block_bus_opt(func_num,addr);
             if (sdio_bus_block) {
                 continue;
             }
-#ifdef CONFIG_AML_RECOVERY
-            if ((bus_state_detect.bus_err) || (aml_hw->fw_rst_stop_tx)) {
-                continue;
-            }
-#endif
-        }
-        if (aml_bus_type == SDIO_MODE) {
+
             if (aml_shared_mem_layout_get(&aml_hw->rx) == AML_RX_BUF_EXPAND) {
-                 if (aml_hw->g_tx_param.tx_page_free_num > SDIO_TX_PAGE_NUM_SMALL) {
-                     AML_INFO(" page_free=%d, tot_page=%d\n" , aml_hw->g_tx_param.tx_page_free_num, aml_hw->g_tx_param.tx_page_tot_num);
-                 }
+                if (aml_hw->g_tx_param.tx_page_free_num > SDIO_TX_PAGE_NUM_SMALL) {
+                    AML_INFO(" page_free=%d, tot_page=%d\n" , aml_hw->g_tx_param.tx_page_free_num, aml_hw->g_tx_param.tx_page_tot_num);
+                }
             }
         }
 #endif
@@ -2178,11 +2180,15 @@ int aml_traceind(struct aml_hw *aml_hw)
 
     if ((aml_bus_type == PCIE_MODE) || !g_trace_nl_info.enable || !trace_flag
         || atomic_read(&g_wifi_pm.bus_suspend_cnt) || atomic_read(&g_wifi_pm.drv_suspend_cnt)
-        || bus_state_detect.bus_err) {
-        AML_ERR("bus not ready aml_bus_type:%d g_trace_nl_info.enable:%d trace_flag:%d"
+        || bus_state_detect.bus_err){
+        g_trace_nl_info.fail_count++;
+        if ((g_trace_nl_info.fail_count == 1) || (!g_trace_nl_info.enable &&
+            (g_trace_nl_info.fail_count % 500 == 0))) {
+            AML_ERR("bus not ready aml_bus_type:%d g_trace_nl_info.enable:%d trace_flag:%d"
             "bus_supend:%d drv_suspend:%d bus_err:%d\n",
             aml_bus_type, g_trace_nl_info.enable, trace_flag, atomic_read(&g_wifi_pm.bus_suspend_cnt),
             atomic_read(&g_wifi_pm.drv_suspend_cnt), bus_state_detect.bus_err);
+        }
         return 0;
     }
 

@@ -1291,8 +1291,10 @@ static int aml_sdio_usb_create_thread(struct aml_hw *aml_hw)
         return -1;
 
 #ifdef SDIO_MODE_ON
-    if (aml_bus_type == SDIO_MODE)
+    if (aml_bus_type == SDIO_MODE) {
+        aml_hw->aml_irq_task_quit = 0;
         return 0;
+    }
 #endif
 
     sema_init(&aml_hw->aml_irq_sem, 0);
@@ -1314,6 +1316,8 @@ static void aml_sdio_usb_destroy_thread(struct aml_hw *aml_hw)
         kthread_stop(aml_hw->aml_irq_task);
         wait_for_completion(&aml_hw->aml_irq_completion);
         aml_hw->aml_irq_task = NULL;
+    } else {
+        aml_hw->aml_irq_task_quit = 1;
     }
 
     if (aml_hw->aml_rx_task) {

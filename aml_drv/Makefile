@@ -1,4 +1,4 @@
-AML_VERS_NUM=v1.16.5_2025-06.03-w2l driver:765b65f7
+AML_VERS_NUM=v1.16.6_2025-06.12-w2l driver:a9526861
 # KERNELDIR ?= /usr/lib/modules/$(shell uname -r)/build
 PWD=$(shell pwd)
 ifeq ($(ARCH),)
@@ -154,7 +154,7 @@ CONFIG_AML_POWER_SAVE_MODE ?= n
 CONFIG_AML_WOW_GOOGLE_CAST_EN ?= n
 
 # Config to enable MAGIC_PKT wake host
-CONFIG_AML_WOW_MAGIC_PACKET_EN ?= y
+CONFIG_AML_WOW_MAGIC_PACKET_EN ?= n
 
 # Support to use tasks to process IRQ Handlers
 CONFIG_AML_USE_TASK ?= y

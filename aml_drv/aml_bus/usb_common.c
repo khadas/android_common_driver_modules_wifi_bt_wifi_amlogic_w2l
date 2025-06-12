@@ -391,7 +391,7 @@ int aml_usb_insmod(void)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
                  NULL,
 #endif
-                 "aml_wifi_wakeup_source");
+                 "bus_wakeup_source");
 
     if (!aml_wifi_wakeup_source) {
         AML_ERR("Failed to create wakeup source\n");

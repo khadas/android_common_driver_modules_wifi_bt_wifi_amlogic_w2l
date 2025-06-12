@@ -1117,13 +1117,14 @@ static void aml_amsdu_dismantle(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_t
         struct sk_buff *skb = amsdu_txhdr->skb;
         struct aml_txhdr *txhdr;
         struct aml_usb_txhdr *usb_txhdr;
-        struct aml_sdio_txhdr *sdio_txhdr;
         struct aml_sw_txhdr *sw_txhdr;
         size_t frame_len;
         size_t data_oft;
+#ifdef SDIO_MODE_ON
+        struct aml_sdio_txhdr *sdio_txhdr;
         u8 hw_calc = 0;
         u8 is_frag = 0;
-
+#endif
         list_del(&amsdu_txhdr->list);
         if (aml_bus_type == USB_MODE) {
             tx_max_headroom = AML_USB_TX_HEADROOM;
@@ -2242,11 +2243,13 @@ int aml_tx_cfm_task(void *data)
     struct w2l_tx_sdio_usb_cfm_tag *read_cfm;
     unsigned int drv_txcfm_idx = aml_hw->ipc_env->txcfm_idx;
     u8 i = 0;
-    unsigned int frame_tot_len = 0;
-    struct txdesc_host *txdesc_host = NULL;
     unsigned char  page_num = 0;
     uint32_t sp_ret = 0;
+#ifdef SDIO_MODE_ON
+    struct txdesc_host *txdesc_host = NULL;
     struct aml_sdio_txhdr *sdio_txhdr;
+    unsigned int frame_tot_len = 0;
+#endif
 
     memset(&cfm, 0, sizeof(struct tx_cfm_tag));
     aml_sched_rt_set(SCHED_FIFO, AML_TASK_PRI);

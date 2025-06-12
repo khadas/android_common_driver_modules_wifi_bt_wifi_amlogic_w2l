@@ -44,6 +44,7 @@ static unsigned char offset_times = 0;
 
 
 extern struct aml_trace_nl_info g_trace_nl_info;
+extern unsigned int g_rf_cfg_type;
 
 //hx add
 typedef unsigned char   U8;
@@ -1258,6 +1259,21 @@ static int aml_nan_cmd_cancel_service(struct net_device *dev, int svc_id)
 }
 
 #endif
+
+static int aml_trig_sec_test(struct net_device *dev, union iwreq_data *wrqu, char *extra)
+{
+    struct aml_vif *aml_vif = netdev_priv(dev);
+    struct aml_hw * aml_hw = aml_vif->aml_hw;
+    uint32_t retval = 0;
+
+    _aml_trig_sec_test(aml_hw, &retval);
+
+    msleep(1000);
+    /* TODO: the register should be consistent with FW side */
+    retval = aml_get_reg_2(dev, 0x00a10020, wrqu, extra);
+
+    return 0;
+}
 
 void aml_print_buf(char *buf, int len)
 {
@@ -3724,11 +3740,16 @@ static int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
             }
             else
             {
-#ifdef RF_POWER_OPTI
-                aml_rf_reg_write(dev, 0x8000104c, 0x04800528);
-#else
-                aml_rf_reg_write(dev, 0x8000104c, 0x04800728);
-#endif
+
+                if (g_rf_cfg_type == RF_TYPE_LOW_POWER)
+                {
+                    aml_rf_reg_write(dev, 0x8000104c, 0x04800528);
+                }
+                else
+                {
+                    aml_rf_reg_write(dev, 0x8000104c, 0x04800728);
+                }
+
             }
 
         }
@@ -3750,11 +3771,14 @@ static int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
             }
             else
             {
-#ifdef RF_POWER_OPTI
-                aml_rf_reg_write(dev, 0x8000004c, 0x04800528);
-#else
-                aml_rf_reg_write(dev, 0x8000004c, 0x04800828);
-#endif
+                if (g_rf_cfg_type == RF_TYPE_LOW_POWER)
+                {
+                    aml_rf_reg_write(dev, 0x8000004c, 0x04800528);
+                }
+                else
+                {
+                    aml_rf_reg_write(dev, 0x8000004c, 0x04800828);
+                }
             }
 
         }
@@ -3767,13 +3791,10 @@ static int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
 
     if (model == 3)
     {
-#ifdef RF_POWER_OPTI
+
         aml_set_reg(dev,0x60c0b100, 0x00484848);
         aml_set_reg(dev,0x60c0b104, 0x00484848);
-#else
-        aml_set_reg(dev,0x60c0b100, 0x00484848);
-        aml_set_reg(dev,0x60c0b104, 0x00484848);
-#endif
+
         if (channel > 14)
         {
             if (rf_cali_type == 1)  //special type
@@ -3783,13 +3804,16 @@ static int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
             }
             else
             {
-#ifdef RF_POWER_OPTI
-                aml_rf_reg_write(dev, 0x8000004c, 0x04800328);
-                aml_rf_reg_write(dev, 0x8000104c, 0x04800428);
-#else
-                aml_rf_reg_write(dev, 0x8000004c, 0x04800628);
-                aml_rf_reg_write(dev, 0x8000104c, 0x04800528);
-#endif
+                if (g_rf_cfg_type == RF_TYPE_LOW_POWER)
+                {
+                    aml_rf_reg_write(dev, 0x8000004c, 0x04800328);
+                    aml_rf_reg_write(dev, 0x8000104c, 0x04800428);
+                }
+                else
+                {
+                    aml_rf_reg_write(dev, 0x8000004c, 0x04800528);
+                    aml_rf_reg_write(dev, 0x8000104c, 0x04800528);
+                }
             }
         }
         else
@@ -6148,6 +6172,8 @@ static int aml_iwpriv_get_char(struct net_device *dev,
         case AML_IWP_GET_WIFI_INFO:
             aml_show_wifi_info_work(aml_hw, NULL, 0);
             break;
+        case AML_IWP_PT_SEC_TEST:
+            aml_trig_sec_test(dev, wrqu, extra);
         default:
             break;
     }
@@ -6935,6 +6961,11 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
     {
         AML_IWP_GET_WIFI_INFO,
         IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, "get_wifi_info"},
+    {
+            AML_IWP_PT_SEC_TEST,
+            IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK, IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_MASK,
+            "trig_sec_test"},
+
 };
 #endif
 

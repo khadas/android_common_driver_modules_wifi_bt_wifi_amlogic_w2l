@@ -262,7 +262,7 @@ int print_rate_from_cfg(char *buf, int size, u32 rate_config, int *r_idx, int ru
         nss = mcs_index->he.nss;
         dcm = r_cfg->dcmTx;
         if (ft == FORMATMOD_HE_MU)
-            bw = ru_size > 3 ? ru_size - 3 : ru_size;
+            bw = ru_size;
     } else if (ft == FORMATMOD_VHT) {
         mcs = mcs_index->vht.mcs;
         nss = mcs_index->vht.nss;
@@ -326,7 +326,7 @@ char *print_sta_rate_stats(struct aml_hw *aml_hw, struct aml_sta *sta)
     // Display detailed info of the last received rate
     last_rx = &sta->stats.last_rx.rx_vect1;
     len += scnprintf(&buf[len], bufsz - len,"\nLast received rate\n"
-                     "type               rate     LDPC STBC BEAMFM DCM DOPPLER %s\n",
+                     "type               rate     LDPC STBC BEAMFM DCM DOPPLER SIG-B %s\n",
                      (nrx > 1) ? "rssi1(dBm) rssi2(dBm)" : "rssi(dBm)");
 
     fmt = last_rx->format_mod;
@@ -357,12 +357,13 @@ char *print_sta_rate_stats(struct aml_hw *aml_hw, struct aml_sta *sta)
 
     /* flags for HT/VHT/HE */
     if (fmt >= FORMATMOD_HE_SU) {
-        len += scnprintf(&buf[len], bufsz - len, "  %c    %c     %c    %c     %c",
+        len += scnprintf(&buf[len], bufsz - len, "  %c    %c     %c    %c     %c     %c",
                          last_rx->he.fec ? 'L' : ' ',
                          last_rx->he.stbc ? 'S' : ' ',
                          last_rx->he.beamformed ? 'B' : ' ',
                          last_rx->he.dcm ? 'D' : ' ',
-                         last_rx->he.doppler ? 'D' : ' ');
+                         last_rx->he.doppler ? 'D' : ' ',
+                         last_rx->he.sig_b_comp_mode ? 'S' : ' ');
     } else if (fmt == FORMATMOD_VHT) {
         len += scnprintf(&buf[len], bufsz - len, "  %c    %c     %c           ",
                          last_rx->vht.fec ? 'L' : ' ',
@@ -495,7 +496,7 @@ char *print_sta_rc_stats( struct aml_hw *aml_hw, struct aml_sta *sta)
         len += scnprintf(&buf[len], bufsz - len,
                 "     type               rate             tpt   eprob    ok(   tot)   ul_length\n     ");
         len += print_rate_from_cfg(&buf[len], bufsz - len, rate_stats->rate_config,
-                                   NULL, ru_index);
+                                   NULL, ru_index < MAX_RU_SIZE_HE_MU_LEN ? ru_index : 0);
 
         tp = me_rc_stats_cfm.tp[RC_HE_STATS_IDX] / 10;
         len += scnprintf(&buf[len], bufsz - len, "      %4u.%1u",

@@ -106,7 +106,7 @@ static inline void eth_hw_addr_set(struct net_device *dev, const u8 *addr)
   #define CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT 1
 #endif
 
-#if (defined(CFG80211_VANILLA) && LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)) || \
+#if (defined(CFG80211_VANILLA) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0)) || \
     (!defined(CFG80211_VANILLA) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
 #define AML_CFG80211_PARAM_LINK_ID          , link_id
 #else

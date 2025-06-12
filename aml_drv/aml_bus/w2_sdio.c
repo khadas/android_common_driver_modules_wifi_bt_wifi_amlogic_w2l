@@ -1,5 +1,5 @@
-
-#define AML_MODULE  SDIO
+#define AML_MODULE          SDIO
+#define AML_FMT             AML_FMT_M
 
 #include "w2_sdio.h"
 #include <linux/mutex.h>

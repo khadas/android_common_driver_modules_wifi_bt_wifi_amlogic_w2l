@@ -491,32 +491,28 @@ static int aml_sdio_usb_rx_napi_poll(struct napi_struct *napi, int budget)
 
         /* refer to cfg80211_classify8021d() */
         skb->priority = 256 + rxcb->tid;
-        skb->protocol = eth_type_trans(skb, aml_vif->ndev);
         skb->dev = aml_vif->ndev;
+        skb_reset_mac_header(skb);
 
         /* forward and/or resend? */
         if (sap) {
-            switch (skb->pkt_type) {
-            case PACKET_HOST:
-                break;
-            case PACKET_BROADCAST:
-            case PACKET_MULTICAST:
+            const struct ethhdr *eth = (void *)eth_hdr(skb);
+
+            if (unlikely(is_multicast_ether_addr(eth->h_dest))) {
                 resend = true;
-                break;
-            case PACKET_OTHERHOST: {
-                if (rxcb->dst_idx != 0xff) {
+            } else if (unlikely(!ether_addr_equal(eth->h_dest, aml_vif->ndev->dev_addr))) {
+                if (rxcb->dst_idx != AML_STA_ID_UNKNOWN) {
                     struct aml_sta *dst = aml_sta_get(aml_hw, rxcb->dst_idx);
 
                     /* destination is inside the BSS? */
                     resend = dst && dst->vlan_idx == aml_vif->vif_index;
                 }
                 forward = false;
-                break;
             }
-            default:
-                BUG_ON(1);
-                break;
-            }
+
+            AML_DBG("resend %d forward %d STA %d/%d: %pM %pM %16ph\n",
+                    resend, forward, rxcb->dst_idx, rxcb->sta_idx,
+                    eth->h_dest, eth->h_source, &eth->h_proto);
         }
 
         if (resend) {
@@ -562,8 +558,9 @@ static int aml_sdio_usb_rx_napi_poll(struct napi_struct *napi, int budget)
                 && rx->host_reorder /* firmware reorder has checked/dumped special frame */
 #endif
             )
-            aml_filter_sp_data_frame((u8 *)eth_hdr(skb), skb->len + ETH_HLEN, aml_vif, SP_STATUS_RX);
+            aml_filter_sp_data_frame((u8 *)eth_hdr(skb), skb->len, aml_vif, SP_STATUS_RX);
 
+        skb->protocol = eth_type_trans(skb, aml_vif->ndev);
         memset(skb->cb, 0, sizeof(skb->cb));
 
         /* Update statistics */
@@ -1131,7 +1128,9 @@ static void aml_shared_mem_layout_appy(struct aml_rx *rx, enum aml_rx_buf_layout
 
 static void aml_sdio_usb_rx_confirm(struct aml_rx *rx, uint32_t received)
 {
+#ifdef SDIO_MODE_ON
     struct aml_hw *aml_hw = aml_rx2hw(rx);
+#endif
     u32 flags = rx->fw.confirm.flags;
     u32 state = rx->fw.state | flags;
     addr32_t confirm;

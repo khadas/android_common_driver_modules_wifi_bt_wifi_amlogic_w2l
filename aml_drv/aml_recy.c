@@ -1057,3 +1057,79 @@ bool aml_recy_check_aml_vif_exit(struct aml_hw *aml_hw, struct aml_vif *aml_vif)
     return false;
 }
 #endif
+static void aml_wake_source_timer_cb(struct timer_list *t)
+{
+    static int count = 0;
+    struct aml_hw *aml_hw = from_timer(aml_hw, t, wifi_wakeup_source_timer);
+
+    if (!aml_hw)
+        return;
+
+    if (aml_hw->wifi_wakeup_source && (aml_hw->wifi_wakeup_source->active)) {
+        count++;
+        mod_timer(&aml_hw->wifi_wakeup_source_timer, jiffies + AML_WAKE_SRC_INTERVAL);
+    } else {
+        count = 0;
+    }
+
+    if (count > 20) {
+        AML_INFO("time out");
+        aml_wake_source_relax(aml_hw);
+        count = 0;
+    }
+}
+
+void aml_wake_source_init(struct aml_hw *aml_hw)
+{
+    BUG_ON(aml_hw->wifi_wakeup_source);
+
+    aml_hw->wifi_wakeup_source = wakeup_source_register(NULL, "wifi_wakeup_source");
+    if (!aml_hw->wifi_wakeup_source) {
+        AML_INFO("Failed to create wakeup source\n");
+        return;
+    }
+
+    timer_setup(&aml_hw->wifi_wakeup_source_timer, aml_wake_source_timer_cb, 0);
+}
+
+void aml_wake_source_deinit(struct aml_hw *aml_hw)
+{
+    if (aml_hw->wifi_wakeup_source) {
+        wakeup_source_unregister(aml_hw->wifi_wakeup_source);
+        aml_hw->wifi_wakeup_source = NULL;
+        del_timer_sync(&aml_hw->wifi_wakeup_source_timer);
+    } else {
+        AML_INFO("wifi_wakeup_source is not initialized.\n");
+    }
+}
+
+void aml_wake_source_set(struct aml_hw *aml_hw)
+{
+    if (aml_hw->wifi_wakeup_source && (!aml_hw->wifi_wakeup_source->active)) {
+        __pm_stay_awake(aml_hw->wifi_wakeup_source);
+        if (!timer_pending(&aml_hw->wifi_wakeup_source_timer))
+            mod_timer(&aml_hw->wifi_wakeup_source_timer, jiffies + AML_WAKE_SRC_INTERVAL);
+    } else {
+        if (!aml_hw->wifi_wakeup_source) {
+            AML_INFO("wifi_wakeup_source is not initialized\n");
+        }
+        else {
+            AML_INFO("wifi_wakeup_source is active\n");
+        }
+    }
+}
+
+void aml_wake_source_relax(struct aml_hw *aml_hw)
+{
+    if (aml_hw->wifi_wakeup_source && aml_hw->wifi_wakeup_source->active) {
+        __pm_relax(aml_hw->wifi_wakeup_source);
+    } else {
+        if (!aml_hw->wifi_wakeup_source) {
+            AML_INFO("wifi_wakeup_source is not initialized\n");
+        }
+        else {
+            AML_INFO("wifi_wakeup_source is not active\n");
+        }
+    }
+}
+

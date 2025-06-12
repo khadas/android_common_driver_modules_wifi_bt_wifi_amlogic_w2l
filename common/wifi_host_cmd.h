@@ -6,6 +6,16 @@ struct get_fw_wifi_info
     uint8_t vif_idx;
 };
 
+struct info_rc_stats_cfm {
+    uint8_t valid;
+    // Current step 0 of the retry chain
+    uint8_t sw_retry_step;
+    /// Retry chain steps
+    uint16_t retry_step_idx[4];
+    /// RC statistics - Max number of RC samples, plus one for the HE TB statistics
+    struct rc_rate_stats rate_stats[RC_MAX_N_SAMPLE + 1];
+};
+
 struct wifi_info
 {
     uint32_t pattern;
@@ -33,5 +43,7 @@ struct wifi_info
     uint32_t mac_hw_state;
     uint32_t bcn_rssi;
     uint32_t snr;
+    uint32_t hw_rx_fail_cnt;
+    struct info_rc_stats_cfm wifi_info_rc_cfm;
 };
 #endif

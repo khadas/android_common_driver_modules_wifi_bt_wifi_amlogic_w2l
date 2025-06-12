@@ -520,6 +520,9 @@ enum mm_sub_a2e_tag {
     MM_SUB_SET_EARLY_SUSPEND_REQ,
     MM_SUB_SET_PROT_TYPE,
     MM_SUB_GET_WIFI_INFO_REQ,
+    MM_SUB_RF_GAIN_SETTING_PAARM_REQ,
+    MM_SUB_RF_CALI_SETTING_PAARM_REQ,
+    MM_SUB_TRIG_SEC_TEST,
     /// the MAX
     MM_SUB_A2E_MAX,
     /// New members cannot be added below
@@ -3194,6 +3197,9 @@ struct coex_get_status
     u8_l poc_cali_status;
     u8_l link_cali_status;
     u32_l zgb_work_status;
+    u16_l null_data_send_cnt;
+    u8_l null_data_send_succ_cnt_before_bt_s;
+    bool null_data_enable;
 };
 
 struct scan_hang_req

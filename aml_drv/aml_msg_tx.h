@@ -224,6 +224,9 @@ int aml_set_rekey_data(struct aml_vif *aml_vif, const u8 *kek, const u8 *kck, co
 int aml_tko_config_req(struct aml_hw *aml_hw, struct aml_vif *vif,
                         u16 interval, u16 retry_interval, u16 retry_count);
 int aml_set_cali_param_req(struct aml_hw *aml_hw, struct Cali_Param *cali_param);
+int aml_set_rf_gain_setting_param_req(struct aml_hw *aml_hw, rf_gain_setting_param_t *rf_gain_setting_param);
+int aml_set_rf_cali_setting_param_req(struct aml_hw *aml_hw, rf_cali_setting_param_t *rf_cali_setting_param);
+
 int aml_fw_reset(struct aml_hw *aml_hw, uint32_t mode);
 int _aml_get_efuse(struct aml_vif *aml_vif, u32 addr);
 int _aml_set_efuse(struct aml_vif *aml_vif, u32 addr, u32 value);
@@ -315,5 +318,6 @@ int aml_set_early_suspend_mode(struct aml_hw *aml_hw, bool early_suspend_mode);
 int aml_apf_set_mac_addr(struct net_device *dev, u8 mac_addr3, u8 mac_addr4, u8 mac_addr5);
 #endif /* APF */
 int aml_get_wifi_info_req(struct aml_hw *aml_hw, uint8_t vif_idx, struct wifi_info *cfm);
+int _aml_trig_sec_test(struct aml_hw *aml_hw, uint32_t *retval);
 
 #endif /* _AML_MSG_TX_H_ */

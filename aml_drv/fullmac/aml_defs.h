@@ -79,19 +79,7 @@
 // After updating the parameters, it must be modified at the same time.
 #define WIFI_CALI_VERSION   (16)
 
-#if defined RF_POWER_OPTI
-  #if defined CONFIG_ROKU  //rouk trnuk txt
-    #if defined ROKU_TV_PROJECT
-    #define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf_lp"  // roku tv platform power txt
-    #else
-    #define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf_lp_ROKU"  // roku doogle platform power txt
-    #endif
-  #else
-  #define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf_lp"  // golden chip low power txt
-  #endif
-#else
-#define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf"       // golden chip normal power txt
-#endif
+#define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf"
 
 #define WIFI_COUNTRY_PWR_LIMIT_VERSION  (1)
 //#define WIFI_COUNTRY_PWR_LIMIT "w2l/aml_country_pwr_limit.txt"
@@ -968,7 +956,8 @@ struct aml_hw {
     enum wifi_suspend_state state;
     u8 suspend_ind;
     u8 google_cast;
-
+    u32 suspend_cnt;
+    u32 resume_cnt;
     // Stations
     struct aml_sta *sta_table;
 
@@ -1185,6 +1174,9 @@ struct aml_hw {
 #endif
     unsigned int hw_mode;
     struct timer_list wifi_info_tmr;
+    /* prevent from suspend */
+    struct wakeup_source *wifi_wakeup_source;
+    struct timer_list wifi_wakeup_source_timer;
 };
 
 extern unsigned int aml_partner_cust;

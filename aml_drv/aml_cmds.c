@@ -301,6 +301,8 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
             AML_ERR("cmd timed-out\n");
             cmd_dump(cmd);
 
+            aml_get_dbg_trace_data(aml_hw);
+
             spin_lock_bh(&cmd_mgr->lock);
             cmd_mgr->state = AML_CMD_MGR_STATE_CRASHED;
 

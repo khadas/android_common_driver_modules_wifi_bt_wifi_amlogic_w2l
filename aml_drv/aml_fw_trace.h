@@ -151,6 +151,7 @@ struct aml_trace_nl_info {
     struct sock * fw_log_sock;
     int user_pid;
     int enable;
+    int fail_count;
 };
 
 int aml_fw_trace_init(struct aml_fw_trace *trace,

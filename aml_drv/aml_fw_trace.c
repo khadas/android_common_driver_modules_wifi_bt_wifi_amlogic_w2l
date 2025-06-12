@@ -1372,7 +1372,7 @@ uint8_t get_dccm_data(uint16_t *ptr_start, uint16_t *ptr_end)
         str_size = MAX_PARAM_LEN;
         memset(str, 0, str_size);
         ptr_start = aml_fw_trace_to_str(ptr_start, str, &str_size);
-        AML_INFO("%.*s\n", str_size, str);
+        AML_INFO("%.*s", str_size, str);
     }
 
     kfree(str);

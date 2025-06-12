@@ -3952,6 +3952,41 @@ int aml_set_cali_param_req(struct aml_hw *aml_hw, struct Cali_Param *cali_param)
     return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
 }
 
+int aml_set_rf_gain_setting_param_req(struct aml_hw *aml_hw, rf_gain_setting_param_t *rf_gain_setting)
+{
+    rf_gain_setting_param_t *req;
+    req = aml_priv_msg_zalloc(MM_SUB_RF_GAIN_SETTING_PAARM_REQ, sizeof(rf_gain_setting_param_t));
+
+    if (!req)
+        return -ENOMEM;
+
+    AML_INFO("aml_set_rf_gain_setting_param_req size: 0x%08x\n", sizeof(rf_gain_setting_param_t));
+
+    memcpy(req, rf_gain_setting, sizeof(rf_gain_setting_param_t));
+
+
+    /* coverity[leaked_storage] - req will be freed later */
+    return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
+}
+
+int aml_set_rf_cali_setting_param_req(struct aml_hw *aml_hw,  rf_cali_setting_param_t *rf_cali_setting_param)
+{
+    struct rf_cali_setting_param_t *req;
+    req = aml_priv_msg_zalloc(MM_SUB_RF_CALI_SETTING_PAARM_REQ, sizeof(rf_cali_setting_param_t));
+
+    if (!req)
+        return -ENOMEM;
+
+    AML_INFO("aml_set_rf_cali_setting_param_req size: 0x%08x\n", sizeof(rf_cali_setting_param_t));
+
+    memcpy(req, rf_cali_setting_param, sizeof(rf_cali_setting_param_t));
+
+
+    /* coverity[leaked_storage] - req will be freed later */
+    return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
+}
+
+
 int _aml_enable_wf(struct aml_vif *aml_vif, u32 wfflag)
 {
     struct aml_hw *aml_hw = aml_vif->aml_hw;
@@ -4323,6 +4358,17 @@ int aml_suspend_form_fw_dynamic_check(struct aml_hw *aml_hw, int check)
     req->can_check = check;
     /* coverity[leaked_storage] - req will be freed later */
     return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
+}
+
+int _aml_trig_sec_test(struct aml_hw *aml_hw, uint32_t *retval)
+{
+    void *void_param;
+    void_param = aml_priv_msg_zalloc(MM_SUB_TRIG_SEC_TEST, sizeof(uint32_t));
+    if (!void_param)
+        return -ENOMEM;
+
+    /* coverity[leaked_storage] - pval will be freed later */
+    return aml_priv_send_msg(aml_hw, void_param, 0, 0, NULL);
 }
 
 int aml_tko_activate(struct aml_hw *aml_hw, struct aml_vif *vif, u8 active)

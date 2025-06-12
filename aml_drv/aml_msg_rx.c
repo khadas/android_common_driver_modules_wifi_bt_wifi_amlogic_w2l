@@ -1610,6 +1610,10 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
                     AML_INFO("roam fail sync status with kernel\n");
                     cfg80211_disconnected(dev, 0, NULL, 0, false, GFP_ATOMIC);
                 }
+                /* normal connect, but fail */
+                if (ind->status_code != 0) {
+                    aml_wake_source_relax(aml_hw);
+                }
             }
     }
     netif_tx_start_all_queues(dev);
@@ -1629,7 +1633,6 @@ static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
     if (aml_vif == NULL)
         return 0;
     aml_connect_flags_clr(aml_vif, AML_DISCONNECTING);
-    aml_connect_flags_clr(aml_vif, AML_GETTING_IP);
     memset(&g_csi_link_info, 0, sizeof(struct csi_link_info_ind));
     if (g_csi_nl_info.enable)
         aml_send_csi_data_to_user((char *)&g_csi_link_info, sizeof(g_csi_link_info), AML_CSI_LINK_CHANGE);
@@ -1677,6 +1680,9 @@ static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
                 aml_vif->sta.ft_assoc_ies_len = 0;
             }
         }
+        if (aml_connect_flags_chk(aml_vif, AML_CONNECTING | AML_GETTING_IP)) {
+            aml_wake_source_relax(aml_hw);
+        }
         netif_tx_stop_all_queues(dev);
         netif_carrier_off(dev);
     }
@@ -1703,7 +1709,7 @@ static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
         aml_recy_flags_clr(AML_RECY_ASSOC_INFO_SAVED);
     }
 #endif
-
+    aml_connect_flags_clr(aml_vif, AML_GETTING_IP);
 #ifdef CONFIG_ROKU
     if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) {
         aml_wq_do_ptr(aml_wq_switch_to_home_chan, aml_vif->aml_hw, aml_vif);
@@ -2165,6 +2171,19 @@ static inline int aml_coex_get_status_ind(struct aml_hw *aml_hw,
         }
         AML_INFO("coex work on TDD, work mode: %x; \n", ind->work_mode);
         AML_INFO("In %dms; wifi_time: %dms; bt_zgb_time: %dms; wifi ratio: %d%%\n", time_sum, wifi_act_sum, wifi_inactive_sum, ratio);
+        if (ind->null_data_enable)
+        {
+            if (ind->null_data_send_cnt > 0)
+            {
+                ratio = 0;
+                ratio = (ind->null_data_send_succ_cnt_before_bt_s * 100) / ind->null_data_send_cnt;
+            }
+            AML_INFO("null data status: send cnt: %d, success cnt: %d, success ratio: %d%%\n", ind->null_data_send_cnt, ind->null_data_send_succ_cnt_before_bt_s, ratio);
+        }
+        else
+        {
+            AML_INFO("Do not need send null data now; \n");
+        }
     }
     else
     {

@@ -5,6 +5,156 @@
 
 #define TSSI_5G_CAL_NUM 4
 
+typedef enum {
+    RF_TYPE_HIGH_PERFORMANCE = 0,
+    RF_TYPE_LOW_POWER,
+    RF_TYPE_MAX,
+} RF_TYPE_ENUM;
+
+typedef enum {
+    BAND_2G = 0,
+    BAND_5G,
+    BAND_MAX,
+} E_BAND;
+
+typedef enum {
+    BW_20M = 0,
+    BW_40M,
+    BW_2G_MAX,
+    BW_80M = 2,
+    BW_5G_MAX,
+} E_RF_BW;
+
+typedef enum {
+    MODE_2G_20M = 0,
+    MODE_2G_40M,
+    MODE_5G_20M,
+    MODE_5G_40M,
+    MODE_5G_80M,
+    MODE_MAX,
+} E_MODE;
+
+typedef enum {
+    FREQ_BLK_5210 = 0,
+    FREQ_BLK_5290,
+    FREQ_BLK_5530,
+    FREQ_BLK_5610,
+    FREQ_BLK_5690,
+    FREQ_BLK_5775,
+    FREQ_BLK_MAX,
+} E_FREQBLOCK_5G;
+
+typedef enum {
+    SPUR_NONE = 0,
+    SPUR_5755,
+    SPUR_5765,
+    SPUR_5775,
+    SPUR_MAX
+} E_SPUR;
+
+typedef enum {
+    TBL_PHY_COMMON = 0,
+    TBL_PHY_BAND,
+    TBL_PHY_BW_2G,
+    TBL_PHY_BW_5G,
+    TBL_PHY_MODE,
+    TBL_RF_COMMON,
+    TBL_RF_BAND,
+    TBL_RF_BW_2G,
+    TBL_RF_BW_5G,
+    TBL_RF_MODE,
+    TBL_RF_FREQBLOCK,
+    TBL_RF_DYNAMIC,
+    TBL_SPUR,
+} E_TBL_TYPE;
+
+typedef struct {
+    unsigned int addr;
+    unsigned int val;
+} TBL_COMMON_T;
+
+typedef struct {
+    unsigned int addr;
+    unsigned int val[BAND_MAX];
+} TBL_BAND_T;
+
+typedef struct {
+    unsigned int addr;
+    unsigned int val[BW_2G_MAX];
+} TBL_BW_2G_T;
+
+typedef struct {
+    unsigned int addr;
+    unsigned int val[BW_5G_MAX];
+} TBL_BW_5G_T;
+
+typedef struct {
+    unsigned int addr;
+    unsigned int val[MODE_MAX];
+} TBL_MODE_T;
+
+typedef struct {
+    unsigned int addr;
+    unsigned int val[FREQ_BLK_MAX];
+} TBL_FREQBLOCK_T;
+
+typedef struct {
+    unsigned short freq_start;
+    unsigned short freq_end;
+    unsigned int addr;
+    unsigned int val_default;
+    unsigned int val_except;
+} TBL_DYNAMIC_T;
+
+typedef struct {
+    unsigned int addr;
+    unsigned int val[SPUR_MAX];
+} TBL_SPUR_T;
+
+typedef struct {
+    E_TBL_TYPE tbl_type;
+    void* p_tbl;
+    unsigned int tbl_len;
+} TBL_LIST_T;
+
+typedef struct {
+    unsigned int pa_gain;
+    unsigned int adb_dcib;
+    unsigned int adb_ed_gain;
+    unsigned int adb_cbank;
+    unsigned int mxr_gain;
+    unsigned int mxr_cbank;
+    unsigned int mxr_gaincal;
+    unsigned int dac_amp_ctrl;
+    unsigned int lpf_offset;
+    unsigned int slice_start_idx;
+    unsigned int tx_ex_gain;
+} TXPWR_2G_CFG_T;
+
+typedef struct {
+    unsigned char pa_gain;
+    unsigned char da_gain;
+    unsigned char da_fine_gain;
+    unsigned char dac_amp_ctrl;
+    unsigned char lpf_offset;
+    unsigned char slice_start_idx;
+    unsigned short tx_ex_gain;
+} TXPWR_5G_CFG_T;
+
+typedef struct {
+    unsigned short gain[4];
+} RXGAIN_CFG_T;
+
+typedef struct {
+    unsigned char dig_gain;
+    unsigned short rx_gain;
+    unsigned int ceva_gain;
+    unsigned char rf_att;
+    unsigned short in_gain;
+    unsigned short out_gain;
+} DPD_GAIN_CFG_T;
+
+
 typedef struct W2_EFUSE_PARAM
 {
     unsigned char customer_efuse_en;
@@ -173,6 +323,23 @@ typedef struct Cali_Param
     unsigned char wf5g_hch_he80_lowrssi_tpwr[6];
     W2_EFUSE_PARAM w2_efuse_param;
 } Cali_Param;
+
+typedef struct rf_gain_setting_param
+{
+    unsigned int g_rf_cfg_type;
+    TXPWR_5G_CFG_T txpwr_5g_wf0[1][10];
+    TXPWR_5G_CFG_T txpwr_5g_wf1[1][10];
+    RXGAIN_CFG_T rxgain_5g[1][10];
+    DPD_GAIN_CFG_T dpd_gain_5g[1][8];
+} rf_gain_setting_param_t;
+
+typedef struct rf_cali_setting_param
+{
+    TBL_BAND_T rf_vcm_cfg_cali_tbl[1][4];
+    TBL_BAND_T rf_vcm_cfg_mimo_apply_tbl[1][4];
+    TBL_FREQBLOCK_T rf_pa_vgcg0_cfg_low_tbl[1][2];
+    TBL_FREQBLOCK_T rf_pa_vgcg0_cfg_normal_tbl[1][2];
+} rf_cali_setting_param_t;
 
 typedef struct COUNTRY_PWR_LIMIT_CFG
 {

@@ -240,6 +240,7 @@ static void ipc_usb_host_msgack_handler(struct ipc_host_env_tag *env)
     env->cb.recv_msgack_ind(env->pthis, hostid);
 }
 
+#ifdef SDIO_MODE_ON
 extern struct aml_bus_state_detect bus_state_detect;
 static void ipc_sdio_host_msgack_handler(struct ipc_host_env_tag *env)
 {
@@ -266,7 +267,7 @@ static void ipc_sdio_host_msgack_handler(struct ipc_host_env_tag *env)
     env->msga2e_cnt++;
     env->cb.recv_msgack_ind(env->pthis, hostid);
 }
-
+#endif
 /**
  * ipc_host_msgack_handler() - Handle the reception of message acknowledgement
  *
@@ -1222,6 +1223,7 @@ void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
             aml_hw->fw_rst_stop_tx = 1;
             AML_REG_WRITE(0, aml_hw->plat, 0, SDIO_USB_EXTEND_E2A_IRQ_STATUS);
             aml_get_dbg_info(aml_hw);
+            bus_state_detect.bus_err = 1;
             break;
         case DBG_DUMP_MEM_IRQ:
             AML_INFO("FW DUMP MEM IRQ!\n");

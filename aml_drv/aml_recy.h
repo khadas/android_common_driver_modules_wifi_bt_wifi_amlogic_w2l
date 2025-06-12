@@ -21,6 +21,7 @@
 
 #define AML_RECY_RECONNECT_TIMES    (5)
 #define AML_RECY_MON_INTERVAL       (2 * HZ)
+#define AML_WAKE_SRC_INTERVAL       (3 * HZ)
 
 /* disconnect reason code for link loss, use internally */
 #define AML_RECY_REASON_CODE_LINK_LOSS (40)
@@ -125,4 +126,9 @@ void aml_recy_trigger(struct aml_hw *aml_hw, u8 reason);
 int aml_recy_fw_reload_for_usb_sdio(struct aml_hw *aml_hw);
 
 #endif  // CONFIG_AML_RECOVERY
+void aml_wake_source_relax(struct aml_hw *aml_hw);
+void aml_wake_source_set(struct aml_hw *aml_hw);
+void aml_wake_source_deinit(struct aml_hw *aml_hw);
+void aml_wake_source_init(struct aml_hw *aml_hw);
+
 #endif  //__AML_RECY__

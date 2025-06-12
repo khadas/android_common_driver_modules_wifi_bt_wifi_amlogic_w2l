@@ -177,6 +177,7 @@ enum aml_iwpriv_subcmd
     AML_IWP_GET_TEMP = 167,
     AML_IWP_SET_PROT_TYPE = 168,
     AML_IWP_GET_WIFI_INFO = 169,
+    AML_IWP_PT_SEC_TEST  = 170,
 };
 
 #define IW_PRIV_INT_SIZE_MASK   0x01FF

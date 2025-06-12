@@ -1,5 +1,5 @@
-
-#define AML_MODULE  USB
+#define AML_MODULE          USB
+#define AML_FMT             AML_FMT_M
 
 #include "usb_common.h"
 #include "chip_ana_reg.h"

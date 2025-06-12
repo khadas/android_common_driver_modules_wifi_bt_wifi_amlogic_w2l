@@ -8,7 +8,8 @@
  ******************************************************************************
  */
 
-#define AML_MODULE  GENERIC
+#define AML_MODULE          PCI
+#define AML_FMT             AML_FMT_M
 
 #include "aml_w2_v7.h"
 #include "aml_log.h"

@@ -75,6 +75,12 @@ struct aml_hw *g_pst_aml_hw = NULL;
 
 static int calib_path = 0;
 static int rf_cali_en = 0;
+#if defined RF_POWER_OPTI
+static int rf_type = 1;
+#else
+static int rf_type = 0;
+#endif
+
 char *hw_mode = "unset";
 //extern unsigned char aml_wifi_detect_bt_status;
 extern int customer_dbgfs_unregister(struct aml_hw *aml_hw);
@@ -537,7 +543,188 @@ static const int aml_hwq2uapsd[NL80211_NUM_ACS] = {
     [AML_HWQ_BK] = IEEE80211_WMM_IE_STA_QOSINFO_AC_BK,
 };
 
+unsigned int g_rf_cfg_type = RF_TYPE_HIGH_PERFORMANCE;
+
+TXPWR_5G_CFG_T txpwr_5g_wf0_LP[] = {
+    //pa_gain  da_gain  da_fine_gain  dac_amp_ctrl  lpf_offset  slice_start_idx  tx_ex_gain
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x0000003e,   0, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x0000003e,   6, 0x00000000},
+    {0x00000007, 0x0000000C, 0x00000003, 0x00000002, 0x00000000,  14, 0x00000048},
+    {0x00000007, 0x00000003, 0x00000003, 0x00000002, 0x00000000,  21, 0x00000090},
+    {0x00000003, 0x00000003, 0x00000003, 0x00000002, 0x00000000,  27, 0x000000D8},
+    {0x00000006, 0x0000000F, 0x00000003, 0x00000005, 0x0000003e,   0, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000004, 0x0000003e,   6, 0x00000120},
+    {0x00000006, 0x00000003, 0x00000003, 0x00000005, 0x00000000,  14, 0x00000048},
+    {0x00000006, 0x00000001, 0x00000003, 0x00000005, 0x00000000,  21, 0x00000090},
+    {0x00000002, 0x00000001, 0x00000003, 0x00000005, 0x00000000,  27, 0x000000D8}
+};
+
+TXPWR_5G_CFG_T txpwr_5g_wf1_LP[] = {
+    //pa_gain  da_gain  da_fine_gain  dac_amp_ctrl  lpf_offset  slice_start_idx  tx_ex_gain
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x0000003e,   0, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x0000003e,  6, 0x00000000},
+    {0x00000007, 0x0000000C, 0x00000003, 0x00000002, 0x00000000,  14, 0x00000048},
+    {0x00000007, 0x00000003, 0x00000003, 0x00000002, 0x00000000,  21, 0x00000090},
+    {0x00000003, 0x00000001, 0x00000003, 0x00000002, 0x00000000,  27, 0x000000D8},
+    {0x00000006, 0x0000000F, 0x00000003, 0x00000005, 0x00000000,   0, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000004, 0x00000000,   6, 0x00000120},
+    {0x00000006, 0x00000003, 0x00000003, 0x00000005, 0x00000000,  14, 0x00000048},
+    {0x00000006, 0x00000001, 0x00000003, 0x00000005, 0x00000000,  21, 0x00000090},
+    {0x00000002, 0x00000001, 0x00000003, 0x00000005, 0x00000000,  27, 0x000000D8}
+};
+
+TXPWR_5G_CFG_T txpwr_5g_wf0_HP[] = {
+    //pa_gain  da_gain  da_fine_gain  dac_amp_ctrl  lpf_offset  slice_start_idx  tx_ex_gain
+    {0x00000007, 0x0000000F, 0x00000003, 0x00000002, 0x00000000,   0, 0x00000000},
+    {0x00000007, 0x0000000C, 0x00000003, 0x00000001, 0x0000003a,   6, 0x00000120},
+    {0x00000007, 0x00000003, 0x00000003, 0x00000002, 0x00000034,  14, 0x00000048},
+    {0x00000007, 0x00000001, 0x00000003, 0x00000002, 0x0000002d,  21, 0x00000090},
+    {0x00000003, 0x00000001, 0x00000003, 0x00000002, 0x0000002d,  27, 0x000000D8},
+    {0x00000006, 0x0000000F, 0x00000003, 0x00000005, 0x00000000,   0, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000004, 0x0000003a,   6, 0x00000120},
+    {0x00000006, 0x00000003, 0x00000003, 0x00000005, 0x00000034,  14, 0x00000048},
+    {0x00000006, 0x00000001, 0x00000003, 0x00000005, 0x0000002d,  21, 0x00000090},
+    {0x00000002, 0x00000001, 0x00000003, 0x00000005, 0x0000002d,  27, 0x000000D8}
+};
+
+
+
+TXPWR_5G_CFG_T txpwr_5g_wf1_HP[] = {
+    //pa_gain  da_gain  da_fine_gain  dac_amp_ctrl  lpf_offset  slice_start_idx  tx_ex_gain
+    {0x00000007, 0x0000000F, 0x00000003, 0x00000002, 0x00000000,   0, 0x00000000},
+    {0x00000007, 0x0000000C, 0x00000003, 0x00000001, 0x0000003a,   6, 0x00000120},
+    {0x00000007, 0x00000003, 0x00000003, 0x00000002, 0x00000034,  14, 0x00000048},
+    {0x00000007, 0x00000001, 0x00000003, 0x00000002, 0x0000002d,  21, 0x00000090},
+    {0x00000003, 0x00000001, 0x00000003, 0x00000002, 0x0000002d,  27, 0x000000D8},
+    {0x00000006, 0x0000000F, 0x00000003, 0x00000005, 0x00000000,   0, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000004, 0x0000003a,   6, 0x00000120},
+    {0x00000006, 0x00000003, 0x00000003, 0x00000005, 0x00000034,  14, 0x00000048},
+    {0x00000006, 0x00000001, 0x00000003, 0x00000005, 0x0000002d,  21, 0x00000090},
+    {0x00000002, 0x00000001, 0x00000003, 0x00000005, 0x0000002d,  27, 0x000000D8}
+};
+
+
+RXGAIN_CFG_T rxgain_5g_LP[] = {
+    //txiqdc_wf0  txiqdc_wf1  txpwr_wf0  txpwr_wf1
+    {{0x00000028, 0x00000028, 0x00000048, 0x00000048}},
+    {{0x00000058, 0x00000058, 0x00000048, 0x00000048}},
+    {{0x00000078, 0x00000079, 0x00000048, 0x00000048}},
+    {{0x000000e9, 0x00000119, 0x00000048, 0x00000048}},
+    {{0x000000e9, 0x00000119, 0x00000048, 0x00000048}},
+    {{0x00000028, 0x00000028, 0x00000048, 0x00000048}},
+    {{0x00000058, 0x00000058, 0x00000048, 0x00000048}},
+    {{0x00000078, 0x00000078, 0x00000048, 0x00000048}},
+    {{0x000000e9, 0x00000119, 0x00000048, 0x00000048}},
+    {{0x000000e9, 0x00000119, 0x00000048, 0x00000048}}
+};
+
+RXGAIN_CFG_T rxgain_5g_HP[] = {
+    //txiqdc_wf0  txiqdc_wf1  txpwr_wf0  txpwr_wf1
+    {{0x00000028, 0x00000058, 0x00000038, 0x00000038}},
+    {{0x00000058, 0x00000078, 0x00000098, 0x00000098}},
+    {{0x00000089, 0x00000099, 0x000000f8, 0x000000f8}},
+    {{0x000000e9, 0x00000119, 0x00000168, 0x00000168}},
+    {{0x000000e9, 0x00000119, 0x00000168, 0x00000168}},
+    {{0x00000028, 0x00000058, 0x00000038, 0x00000038}},
+    {{0x00000058, 0x00000078, 0x00000098, 0x00000098}},
+    {{0x00000089, 0x00000099, 0x000000f8, 0x000000f8}},
+    {{0x000000e9, 0x00000119, 0x00000168, 0x00000168}},
+    {{0x000000e9, 0x00000119, 0x00000168, 0x00000168}}
+};
+
+DPD_GAIN_CFG_T dpd_gain_5g_LP[] = {
+    //dig_gain   rf_rx_gain  ceva_gain     rf_att      in_gain    out_gain
+    {0x000000a0, 0x00000109, 0x00404040, 0x00000000, 0x00000040, 0x00000100},    //slice0 wf0
+    {0x000000a0, 0x00000109, 0x00404040, 0x00000000, 0x00000040, 0x00000100},    //slice0 wf1  //modify for ff107 normal temp dig gain 0xa0 ->0x80,
+    {0x000000b0, 0x00000109, 0x00404040, 0x00000000, 0x00000040, 0x00000100},    //slice1 wf0
+    {0x000000b0, 0x00000109, 0x00404040, 0x00000000, 0x00000040, 0x00000100},    //slice1 wf1
+    {0x00000090, 0x00000139, 0x00404040, 0x00000003, 0x00000040, 0x00000100},    //slice0 wf0
+    {0x000000c8, 0x00000199, 0x00404040, 0x00000003, 0x00000040, 0x00000100},    //slice0 wf1  //modify for ff107 normal temp dig gain 0xa0 ->0x80,
+    {0x000000a0, 0x00000109, 0x00404040, 0x00000000, 0x00000040, 0x00000100},    //slice1 wf0
+    {0x000000a8, 0x00000198, 0x00404040, 0x00000001, 0x00000040, 0x00000100}     //slice1 wf1
+};
+
+DPD_GAIN_CFG_T dpd_gain_5g_HP[] = {
+    //dig_gain   rf_rx_gain  ceva_gain     rf_att      in_gain    out_gain
+    {0x000000b8, 0x00000139, 0x00404040, 0x00000003, 0x00000040, 0x00000100},    //slice0 wf0
+    {0x000000c8, 0x00000139, 0x00404040, 0x00000003, 0x00000040, 0x00000100},    //slice0 wf1  //modify for ff107 normal temp dig gain 0xa0 ->0x80,
+    {0x000000a0, 0x00000109, 0x00404040, 0x00000000, 0x00000040, 0x00000100},    //slice1 wf0
+    {0x000000a8, 0x00000198, 0x00404040, 0x00000001, 0x00000040, 0x00000100},    //slice1 wf1
+    {0x00000090, 0x00000139, 0x00404040, 0x00000003, 0x00000040, 0x00000100},    //slice0 wf0
+    {0x000000c8, 0x00000199, 0x00404040, 0x00000003, 0x00000040, 0x00000100},    //slice0 wf1  //modify for ff107 normal temp dig gain 0xa0 ->0x80,
+    {0x000000a0, 0x00000109, 0x00404040, 0x00000000, 0x00000040, 0x00000100},    //slice1 wf0
+    {0x000000a8, 0x00000198, 0x00404040, 0x00000001, 0x00000040, 0x00000100}     //slice1 wf1
+};
+
+
+TBL_BAND_T rf_vcm_cfg_cali_tbl_LP[] = {
+    // addr          2G          5G
+    {0x8000004c, {0x04800528, 0x04800428}},
+    {0x8000104c, {0x04800528, 0x04800428}},
+    {0x8000004c, {0x04800528, 0x04800328}},
+    {0x8000104c, {0x04800528, 0x04800328}}
+};
+
+TBL_BAND_T rf_vcm_cfg_mimo_apply_tbl_LP[] = {
+    // addr          2G          5G
+    {0x8000004c, {0x04800328, 0x04800328}},
+    {0x8000104c, {0x04800328, 0x04800428}},
+    {0x8000004c, {0x04800328, 0x04800228}},
+    {0x8000104c, {0x04800328, 0x04800228}}
+};
+
+TBL_BAND_T rf_vcm_cfg_cali_tbl_HP[] = {
+    // addr          2G          5G
+    {0x8000004c, {0x04800528, 0x04800728}},
+    {0x8000104c, {0x04800528, 0x04800628}},
+    {0x8000004c, {0x04800528, 0x04800328}},
+    {0x8000104c, {0x04800528, 0x04800328}}
+};
+
+TBL_BAND_T rf_vcm_cfg_mimo_apply_tbl_HP[] = {
+    // addr          2G          5G
+    {0x8000004c, {0x04800328, 0x04800528}},
+    {0x8000104c, {0x04800328, 0x04800428}},
+    {0x8000004c, {0x04800328, 0x04800228}},
+    {0x8000104c, {0x04800328, 0x04800228}}
+};
+
+
+
+
+
+
+
+TBL_FREQBLOCK_T rf_pa_vgcg0_cfg_low_tbl_LP[] = {
+    // addr       5210  5290  5530  5610  5690  5775
+    {0x80000800, {0x51, 0x51, 0x50, 0x50, 0x50, 0x50}},
+    {0x80001800, {0x50, 0x50, 0x51, 0x52, 0x51, 0x51}},//modify for tt 90
+};
+
+TBL_FREQBLOCK_T rf_pa_vgcg0_cfg_low_tbl_HP[] = {
+    // addr       5210  5290  5530  5610  5690  5775
+    {0x80000800, {0x51, 0x52, 0x51, 0x50, 0x50, 0x50}},
+    {0x80001800, {0x50, 0x51, 0x51, 0x52, 0x51, 0x51}},//modify for ss for 5180/5210
+};
+
+TBL_FREQBLOCK_T rf_pa_vgcg0_cfg_normal_tbl_LP[] = {
+    // addr       5210  5290  5530  5610  5690  5775
+    {0x80000800, {0x53, 0x53, 0x53, 0x53, 0x53, 0x53}}, //modify for ff 5510
+    {0x80001800, {0x53, 0x53, 0x53, 0x53, 0x53, 0x53}}, //modify for ss 5775
+};
+
+TBL_FREQBLOCK_T rf_pa_vgcg0_cfg_normal_tbl_HP[] = {
+    // addr       5210  5290  5530  5610  5690  5775
+    {0x80000800, {0x52, 0x53, 0x53, 0x52, 0x51, 0x51}}, //modify for ff 5510
+    {0x80001800, {0x52, 0x53, 0x53, 0x52, 0x51, 0x51}}, //modify for ss 5775
+};
+
+
 struct COUNTRY_PWR_LIMIT_CFG country_pwr_limit_cfg;
+rf_gain_setting_param_t g_rf_gain_setting_param;
+rf_cali_setting_param_t g_rf_cali_setting_param;
+
+
 char aml_drv_ver_str[100] = AML_VERS_BANNER"\n";
 
 extern struct aml_bus_state_detect bus_state_detect;
@@ -2306,6 +2493,7 @@ static int aml_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
     switch (sm_connect_cfm.status)
     {
         case CO_OK:
+            aml_wake_source_set(aml_hw);
             if (sme->ssid != NULL && sme->channel != NULL) {
                 AML_INFO("ssid=%s, center freq:%d\n", ssid_sprintf(sme->ssid, sme->ssid_len),
                         sme->channel->center_freq);
@@ -2372,6 +2560,7 @@ static int aml_cfg80211_disconnect(struct wiphy *wiphy, struct net_device *dev,
     }
     aml_connect_flags_clr(aml_vif, AML_CONNECTING);
     aml_connect_flags_clr(aml_vif, AML_GETTING_IP);
+    aml_wake_source_relax(aml_hw);
     spin_lock_bh(&aml_hw->scan_req_lock);
     if (aml_hw->scan_request) {
         spin_unlock_bh(&aml_hw->scan_req_lock);
@@ -2780,11 +2969,13 @@ static int aml_cfg80211_change_station(struct wiphy *wiphy, struct net_device *d
         }
     }
 
-    if (params->sta_flags_mask & BIT(NL80211_STA_FLAG_AUTHORIZED))
+    if (params->sta_flags_mask & BIT(NL80211_STA_FLAG_AUTHORIZED)) {
         aml_send_me_set_control_port_req(aml_hw,
                 (params->sta_flags_set & BIT(NL80211_STA_FLAG_AUTHORIZED)) != 0,
                 sta->sta_idx);
-
+        if (vif->is_sta_mode)
+            aml_wake_source_relax(aml_hw);
+    }
     if (AML_VIF_TYPE(vif) == NL80211_IFTYPE_MESH_POINT) {
         if (params->sta_modify_mask & STATION_PARAM_APPLY_PLINK_STATE) {
             if (params->plink_state < NUM_NL80211_PLINK_STATES) {
@@ -5544,7 +5735,9 @@ int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err)
     struct aml_vif *aml_vif;
     int error = 0;
     struct aml_txq *txq;
+#ifdef SDIO_MODE_ON
     unsigned int reg_value;
+#endif
     int current_chan = -1;
     bool scc_chan = true;
 
@@ -5560,12 +5753,13 @@ int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err)
         while ((g_udev->state != USB_STATE_CONFIGURED || !g_usb_after_probe)) {
             udelay(100);
         }
-
+        AML_ERR("USB_BEGIN_LOCK \n");
         USB_BEGIN_LOCK();
         atomic_set(&g_wifi_pm.drv_suspend_cnt, 0);
         // Check if the USB device status needs to be updated.
         aml_check_usb_device_status(aml_hw);
         USB_END_LOCK();
+        AML_ERR("USB_END_LOCK \n");
     }
 #ifdef SDIO_MODE_ON
     if (aml_bus_type == SDIO_MODE)
@@ -5608,6 +5802,8 @@ int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err)
         AML_ERR("%s return error:%d\n", (u8 *)__func__, error);
         return error;
     }
+    aml_hw->resume_cnt++;
+    AML_INFO("resume_cnt:%u\n", aml_hw->resume_cnt);
 
     error = aml_download_suspend_or_rf_fw(aml_hw, RF_FW);
     if (error) {
@@ -5720,7 +5916,9 @@ static int aml_ps_wow_suspend(struct aml_hw *aml_hw, struct cfg80211_wowlan *wow
     int error = 0;
     unsigned int filter = 0;
     int count = 0;
+#ifdef SDIO_MODE_ON
     unsigned int reg_value;
+#endif
     enum nl80211_iftype iftype;
     int ret = 0;
     u64 start_time_ns;
@@ -5843,11 +6041,13 @@ static int aml_ps_wow_suspend(struct aml_hw *aml_hw, struct cfg80211_wowlan *wow
                     }
 
                 }
+#ifdef AML_WOW_GOOGLE_CAST_EN
+                /*
                 if (aml_hw->google_cast == 1)
                     filter |= WOW_FILTER_OPTION_GOOGLE_CAST_EN;
-#ifdef AML_WOW_GOOGLE_CAST_EN
                 else
-                    filter |= WOW_FILTER_OPTION_GOOGLE_CAST_EN;
+                */
+                filter |= WOW_FILTER_OPTION_GOOGLE_CAST_EN;
 #endif
 
 #ifdef AML_WOW_MAGIC_PACKET_EN
@@ -5992,6 +6192,8 @@ static int aml_ps_wow_suspend(struct aml_hw *aml_hw, struct cfg80211_wowlan *wow
         AML_INFO("queue_sz:%d\n", aml_hw->cmd_mgr.queue_sz);
         goto err;
     }
+    aml_hw->suspend_cnt++;
+    AML_INFO("suspend_cnt:%u\n", aml_hw->suspend_cnt);
 
     error = aml_download_suspend_or_rf_fw(aml_hw, SUSPEND_FW);
     if (error) {
@@ -6095,18 +6297,19 @@ static int aml_resume_usb_wait(struct aml_hw *aml_hw)
 {
     int error;
     int cnt = 0;
+    AML_DBG(AML_FN_ENTRY_STR);
 
-    while (atomic_read(&g_wifi_pm.bus_suspend_cnt) > 0) {
+    while ((atomic_read(&g_wifi_pm.bus_suspend_cnt) > 0) || (bus_state_detect.usb_disconnect)) {
         msleep(50);
         cnt++;
-        if (cnt > 200)
-        {
-            AML_INFO("no resume cnt 0x%x\n",
-                    atomic_read(&g_wifi_pm.bus_suspend_cnt));
+        if (cnt > 200) {
+            AML_INFO("no resume cnt 0x%x or usb disconnect 0x%x\n",
+                    atomic_read(&g_wifi_pm.bus_suspend_cnt), bus_state_detect.usb_disconnect);
             atomic_set(&g_wifi_pm.bus_suspend_cnt, 0);
             return 0;
         }
     }
+    AML_ERR("aml_ps_wow_resume_wq \n");
     error = aml_ps_wow_resume(aml_hw, false);
     if (error) {
         AML_INFO("resume err:%d\n", error);
@@ -6667,29 +6870,75 @@ static int aml_get_cali_param(struct aml_hw *aml_hw, struct Cali_Param *cali_par
     int ret = 0, len = 0;
     unsigned int product_id = 0, vendor_sn = 0;
     unsigned char vendor_rf[128];
+    unsigned char txt_type[64];
+    unsigned int rf_cfg_type = 0;
 
     product_id = aml_efuse_read(aml_hw, 0x0);
     product_id = (product_id & 0xffff0000) >> 16;
     vendor_sn = aml_efuse_read(aml_hw, 0xf);
     vendor_sn = vendor_sn & 0xffff;
+    //first check efuse type bit
+    rf_cfg_type = aml_efuse_read(aml_hw, 0x7);
+    rf_cfg_type = ((rf_cfg_type >> 26) & 0x3);
+
+
+    AML_INFO("default rf_type value is  %d ", rf_type);
 
     AML_INFO("rf version to get %s ", WIFI_CALI_FILENAME);
+    // check for rf efuse type
+    if (rf_cfg_type == 1)
+    {
+        g_rf_cfg_type = RF_TYPE_LOW_POWER;
+        AML_INFO("rf efuse type is low power type! ");
+    }
+    else
+    {
+        AML_INFO("rf efuse type is high performance type! ");
+        // check for insmod para rf type
+        if (rf_type == 1)
+        {
+            g_rf_cfg_type = RF_TYPE_LOW_POWER;
+            AML_INFO("insmod para rf type is low power type! ");
+        }
+        else
+        {
+            g_rf_cfg_type = RF_TYPE_HIGH_PERFORMANCE;
+            AML_INFO("insmod para rf type is high power type! ");
+        }
+    }
+
+    if (g_rf_cfg_type == RF_TYPE_LOW_POWER)
+    {
+        #if defined CONFIG_ROKU
+            #if defined ROKU_TV_PROJECT
+                snprintf(txt_type, sizeof(txt_type), "%s_%s", WIFI_CALI_FILENAME, "lp");   //roku tv platform power txt
+            #else
+                snprintf(txt_type, sizeof(txt_type), "%s_%s", WIFI_CALI_FILENAME, "lp_ROKU");   //roku doogle platform power txt
+            #endif
+        #else
+            snprintf(txt_type, sizeof(txt_type), "%s_%s", WIFI_CALI_FILENAME, "lp");   //golden chip low power txt
+        #endif
+    }
+    else
+    {
+        snprintf(txt_type, sizeof(txt_type), "%s", WIFI_CALI_FILENAME);           //golden chip normal power txt
+    }
 
     if (calib_path != 0) {
-        snprintf(vendor_rf, sizeof(vendor_rf), "%s_%04x_%04x_%d.txt", WIFI_CALI_FILENAME, product_id, vendor_sn, calib_path);
+        snprintf(vendor_rf, sizeof(vendor_rf), "%s_%04x_%04x_%d.txt", txt_type, product_id, vendor_sn, calib_path);
     } else {
-        snprintf(vendor_rf, sizeof(vendor_rf), "%s_%04x_%04x.txt", WIFI_CALI_FILENAME, product_id, vendor_sn);
+        snprintf(vendor_rf, sizeof(vendor_rf), "%s_%04x_%04x.txt", txt_type, product_id, vendor_sn);
     }
     ret = request_firmware(&cfg_fw, vendor_rf, aml_hw->dev);
 
     if (ret != 0) {
         if (calib_path != 0) {
-            snprintf(vendor_rf, sizeof(vendor_rf), "%s_%04x_%04x.txt", WIFI_CALI_FILENAME, product_id, vendor_sn);
+            snprintf(vendor_rf, sizeof(vendor_rf), "%s_%04x_%04x.txt", txt_type, product_id, vendor_sn);
             ret = request_firmware(&cfg_fw, vendor_rf, aml_hw->dev);
         }
         if (ret != 0) {
             AML_INFO("vendor customized %s not existed, use default", vendor_rf);
-            snprintf(vendor_rf, sizeof(vendor_rf), "%s.txt", WIFI_CALI_FILENAME);
+            snprintf(vendor_rf, sizeof(vendor_rf), "%s.txt", txt_type);
             ret = request_firmware(&cfg_fw, vendor_rf, aml_hw->dev);
         }
         if  (ret != 0) {
@@ -6799,6 +7048,61 @@ int aml_config_cali_param(struct aml_hw *aml_hw)
 
     } else {
          g_cali_cfg_done = 1;
+    }
+    //g_rf_txt_type : lp for 1, normal for 0
+
+    //reg_val = _aml_get_efuse(aml_vif, EFUSE_BASE_00);
+
+    if (g_rf_cfg_type == RF_TYPE_LOW_POWER) //LP mode
+    {
+        memcpy(&g_rf_gain_setting_param.txpwr_5g_wf0[0][0], &txpwr_5g_wf0_LP, sizeof( txpwr_5g_wf0_LP));
+        memcpy(&g_rf_gain_setting_param.txpwr_5g_wf1[0][0], &txpwr_5g_wf1_LP, sizeof( txpwr_5g_wf1_LP));
+        memcpy(&g_rf_gain_setting_param.rxgain_5g[0][0], &rxgain_5g_LP, sizeof( rxgain_5g_LP));
+        memcpy(&g_rf_gain_setting_param.dpd_gain_5g[0][0], &dpd_gain_5g_LP, sizeof( dpd_gain_5g_LP));
+    }
+    else
+    {
+        memcpy(&g_rf_gain_setting_param.txpwr_5g_wf0[0][0], &txpwr_5g_wf0_HP, sizeof( txpwr_5g_wf0_HP));
+        memcpy(&g_rf_gain_setting_param.txpwr_5g_wf1[0][0], &txpwr_5g_wf1_HP, sizeof( txpwr_5g_wf1_HP));
+        memcpy(&g_rf_gain_setting_param.rxgain_5g[0][0], &rxgain_5g_HP, sizeof( rxgain_5g_HP));
+        memcpy(&g_rf_gain_setting_param.dpd_gain_5g[0][0], &dpd_gain_5g_HP, sizeof( dpd_gain_5g_HP));
+    }
+
+   g_rf_gain_setting_param.g_rf_cfg_type = g_rf_cfg_type;
+
+    err = aml_set_rf_gain_setting_param_req(aml_hw, &g_rf_gain_setting_param);
+    if (err) {
+        AML_INFO("set rf gain setting param req failed");
+        //return err;
+
+    } else {
+         //g_cali_cfg_done = 1;
+        AML_INFO("set rf gain setting param req pass");
+    }
+
+    if (g_rf_cfg_type == RF_TYPE_LOW_POWER) //LP mode
+    {
+        memcpy(&g_rf_cali_setting_param.rf_vcm_cfg_cali_tbl[0][0], &rf_vcm_cfg_cali_tbl_LP, sizeof( rf_vcm_cfg_cali_tbl_LP));
+        memcpy(&g_rf_cali_setting_param.rf_vcm_cfg_mimo_apply_tbl[0][0], &rf_vcm_cfg_mimo_apply_tbl_LP, sizeof( rf_vcm_cfg_mimo_apply_tbl_LP));
+        memcpy(&g_rf_cali_setting_param.rf_pa_vgcg0_cfg_low_tbl[0][0], &rf_pa_vgcg0_cfg_low_tbl_LP, sizeof( rf_pa_vgcg0_cfg_low_tbl_LP));
+        memcpy(&g_rf_cali_setting_param.rf_pa_vgcg0_cfg_normal_tbl[0][0], &rf_pa_vgcg0_cfg_normal_tbl_LP, sizeof( rf_pa_vgcg0_cfg_normal_tbl_LP));
+    }
+    else
+    {
+        memcpy(&g_rf_cali_setting_param.rf_vcm_cfg_cali_tbl[0][0], &rf_vcm_cfg_cali_tbl_HP, sizeof( rf_vcm_cfg_cali_tbl_HP));
+        memcpy(&g_rf_cali_setting_param.rf_vcm_cfg_mimo_apply_tbl[0][0], &rf_vcm_cfg_mimo_apply_tbl_HP, sizeof( rf_vcm_cfg_mimo_apply_tbl_HP));
+        memcpy(&g_rf_cali_setting_param.rf_pa_vgcg0_cfg_low_tbl[0][0], &rf_pa_vgcg0_cfg_low_tbl_HP, sizeof( rf_pa_vgcg0_cfg_low_tbl_HP));
+        memcpy(&g_rf_cali_setting_param.rf_pa_vgcg0_cfg_normal_tbl[0][0], &rf_pa_vgcg0_cfg_normal_tbl_HP, sizeof( rf_pa_vgcg0_cfg_normal_tbl_HP));
+    }
+
+    err = aml_set_rf_cali_setting_param_req(aml_hw, &g_rf_cali_setting_param);
+    if (err) {
+        AML_INFO("set rf cali setting param req failed");
+        //return err;
+
+    } else {
+         //g_cali_cfg_done = 1;
+        AML_INFO("set rf cali setting param req pass");
     }
 
     return err;
@@ -7598,16 +7902,17 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
 #define STR_MAX_BUF_LEN 4096
     struct aml_chanctx *ctxt;
     char buf[200] ={0};
-    //static struct aml_sta_stats last_stat_sta  = {0};
-    //static struct aml_sta_stats last_stat_gc  = {0};
-    //struct aml_sta_stats last_stat = {0};
+    static struct aml_sta_stats last_stat_sta  = {0};
+    static struct aml_sta_stats last_stat_gc  = {0};
+    struct aml_sta_stats last_stat = {0};
     struct aml_vif *aml_vif;
     struct aml_sta *sta, *tmp;
+    struct aml_sta sta_tmp = {0};
     struct aml_rate_info info = {0};
     struct aml_sta_stats *stats = NULL;
     struct rx_vector_1 *last_rx = NULL;
     //struct me_rc_stats_cfm me_rc_stats_cfm;
-    //uint16_t idx;
+    uint16_t idx;
     u32 str_len = 0;
     char *str_buf = kzalloc(STR_MAX_BUF_LEN, GFP_KERNEL);
     struct wifi_info wifi_info_cfm = {0};
@@ -7692,6 +7997,12 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
             str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
                         "CCA Check[%d],CCA BUSY:Prim20:%d,Second20:%d,Second40:%d\n",
                        wifi_info_cfm.cca_check, wifi_info_cfm.cca_prim_20, wifi_info_cfm.cca_sec_prim_20, wifi_info_cfm.cca_sec_prim_40);
+
+            if (g_agg_parse.ampdu_tx) {
+                g_agg_parse.ampdu_tx = MIN(g_agg_parse.ampdu_tx, g_agg_parse.def_ampdu_tx);
+            } else {
+                g_agg_parse.ampdu_tx = g_agg_parse.def_ampdu_tx;
+            }
             str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
                         "amsdu_tx_num=%d,ampdu_tx_num=%d,amsdu_rx_en=%d,ampdu_rx_num=%d\n",
                        aml_hw->mod_params->amsdu_maxnb, g_agg_parse.ampdu_tx, (g_agg_parse.dir & AMSDU_RX) ? g_agg_parse.amsdu_rx : 1,
@@ -7709,53 +8020,51 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
             }
 
             memset(buf, 0, sizeof(buf));
-            spin_lock_bh(&aml_vif->vif_lock);
             if (aml_vif->sta.ap != NULL) {
+                spin_lock_bh(&aml_vif->vif_lock);
                 sta = aml_vif->sta.ap;
                 last_rx = &aml_vif->sta.ap->stats.last_rx.rx_vect1;
                 rate_idx_of_rx_vector(last_rx, &info);
                 print_rate(&buf[0], 200 - 1, info.format, info.nss, info.mcs,
-                   info.bw, info.sgi, last_rx->pre_type, last_rx->he.dcm, NULL);
+                            info.bw, info.sgi, last_rx->pre_type, last_rx->he.dcm, NULL);
+
+                if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) {
+                    last_stat = last_stat_sta;
+                } else {
+                    last_stat = last_stat_gc;
+                }
+                sta->stats.rx_fails = wifi_info_cfm.hw_rx_fail_cnt;
+                memcpy(&sta_tmp, sta, sizeof(struct aml_sta));
+                spin_unlock_bh(&aml_vif->vif_lock);
 
                 str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len, "rx_rate:%s \n", buf);
                 str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
-                    "beacon_rssi:%d,     data_rssi:%d,        snr:%d\n",
-                    (int)wifi_info_cfm.bcn_rssi - 256, sta->stats.data_rssi.data_avg_rssi, wifi_info_cfm.snr);
+                                    "beacon_rssi:%d,     data_rssi:%d,        snr:%d\n",
+                                    (int)wifi_info_cfm.bcn_rssi - 256, sta_tmp.stats.data_rssi.data_avg_rssi, wifi_info_cfm.snr);
 
-                sta_idx = sta->sta_idx;
-            }
-            spin_unlock_bh(&aml_vif->vif_lock);
+                sta_idx = sta_tmp.sta_idx;
+                memset(buf, 0, sizeof(buf));
+                if (wifi_info_cfm.wifi_info_rc_cfm.valid) {
+                     idx = wifi_info_cfm.wifi_info_rc_cfm.retry_step_idx[wifi_info_cfm.wifi_info_rc_cfm.sw_retry_step];
+                     print_rate_from_cfg(&buf[0], 200 - 1,
+                                    wifi_info_cfm.wifi_info_rc_cfm.rate_stats[idx].rate_config, NULL, 0);
+                     str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len, "tx_rate:%s \n", buf);
+                }
 
-#if 0
-            memset(buf, 0, sizeof(buf));
-            // get txrate
-            if (0 == aml_send_me_rc_stats(aml_hw, sta_idx, &me_rc_stats_cfm)) {
-                idx = me_rc_stats_cfm.retry_step_idx[me_rc_stats_cfm.sw_retry_step];
-                print_rate_from_cfg(&buf[0], 200 - 1, me_rc_stats_cfm.rate_stats[idx].rate_config, NULL, 0);
-                str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len, "tx_rate:%s \n", buf);
+                str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
+                    "[%d]re%d,rp%d,te%d,tp%d;dre%d,drp%d,dte%d,dtp%d\n", aml_vif->vif_index,
+                    sta_tmp.stats.rx_fails, sta_tmp.stats.rx_pkts, sta_tmp.stats.tx_fails, sta_tmp.stats.tx_pkts,
+                    sta_tmp.stats.rx_fails - last_stat.rx_fails, sta_tmp.stats.rx_pkts - last_stat.rx_pkts,
+                    sta_tmp.stats.tx_fails - last_stat.tx_fails, sta_tmp.stats.tx_pkts - last_stat.tx_pkts);
+                if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) {
+                    last_stat_sta = sta_tmp.stats;
+                } else {
+                    last_stat_gc = sta_tmp.stats;
+                }
             }
-
-            //pkt sts
-            if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) {
-                last_stat = last_stat_sta;
-            } else {
-                last_stat = last_stat_gc;
-            }
-            sta->stats.rx_fails = (u32)aml_send_get_rxfail_cnt(aml_hw, aml_vif->vif_index);
-            str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
-                "[%d]re%d,rp%d,te%d,tp%d;dre%d,drp%d,dte%d,dtp%d\n", aml_vif->vif_index,
-                sta->stats.rx_fails, sta->stats.rx_pkts, sta->stats.tx_fails, sta->stats.tx_pkts,
-                sta->stats.rx_fails - last_stat.rx_fails, sta->stats.rx_pkts - last_stat.rx_pkts,
-                sta->stats.tx_fails - last_stat.tx_fails, sta->stats.tx_pkts - last_stat.tx_pkts);
-            if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) {
-                last_stat_sta = sta->stats;
-            } else {
-                last_stat_gc = sta->stats;
-            }
-#endif
         } else if ((AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_AP)
                   || (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_P2P_GO)) {
-
+            spin_lock_bh(&aml_vif->vif_lock);
             list_for_each_entry_safe(sta, tmp, &aml_vif->ap.sta_list, list) {
                 stats = &(sta->stats);
                 last_rx = &(stats->last_rx.rx_vect1);
@@ -7783,6 +8092,7 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
                      sta->stats.rx_pkts, sta->stats.tx_fails, sta->stats.tx_pkts);
 #endif
             }
+            spin_unlock_bh(&aml_vif->vif_lock);
         }
     }
     //str_len += aml_get_band_info(aml_hw, &str_buf[str_len]);
@@ -8103,6 +8413,7 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
         g_txdesc_trigger.tx_pcie_ths = 8;
     }
 
+    aml_wake_source_init(aml_hw);
     //tempsensor interrupt enable
     aml_set_temp_start(aml_hw);
     aml_recy_enable(aml_hw);
@@ -8177,6 +8488,7 @@ void aml_cfg80211_deinit(struct aml_hw *aml_hw)
 #ifdef CONFIG_AML_RECOVERY
     aml_recy_deinit();
 #endif
+    aml_wake_source_deinit(aml_hw);
     aml_detection_trace_deinit(aml_hw);
     aml_sync_trace_deinit(aml_hw);
     aml_wq_deinit(aml_hw);
@@ -8226,7 +8538,7 @@ char *aml_get_version(void)
     return aml_drv_ver_str;
 }
 
-static int __init aml_mod_init(void)
+static int aml_mod_init(void)
 {
     int ret = 0;
     AML_DBG(AML_FN_ENTRY_STR);
@@ -8258,7 +8570,7 @@ static int __init aml_mod_init(void)
 /**
  *
  */
-static void __exit aml_mod_exit(void)
+static void aml_mod_exit(void)
 {
     AML_DBG(AML_FN_ENTRY_STR);
 
@@ -8289,6 +8601,9 @@ MODULE_LICENSE("GPL");
 
 module_param(rf_cali_en, int, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
 MODULE_PARM_DESC(rf_cali_en, "A string variable to adjust the value of customer_efuse_en and xosc_ctune_vld");
+
+module_param(rf_type, int, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+MODULE_PARM_DESC(rf_type, "A string variable to adjust the value of rf power type");
 
 module_param(hw_mode, charp, S_IRUSR | S_IRGRP | S_IROTH);
 MODULE_PARM_DESC(hw_mode, "A string variable to adjust the value of hw_mode <b,bg,bgn,a,an,an/ac,mixed>");
