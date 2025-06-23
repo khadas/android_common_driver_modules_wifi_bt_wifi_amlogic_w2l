@@ -54,6 +54,7 @@ static int aml_android_get_rssi(struct aml_vif *vif, char *cmdstr, int len)
 
         // Generic info
         rssi = (AML_REG_READ(aml_plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_RSSI) & 0xffff) - 256;
+        /* coverity[overrun-buffer-val] */
         bytes = snprintf(&cmdstr[bytes], len, "%s rssi %d\n",
                 ssid_sprintf(vif->sta.assoc_ssid, vif->sta.assoc_ssid_len), rssi);
     }

@@ -1092,7 +1092,7 @@ int aml_set_early_bcn_mode(struct net_device *dev, char *str_param, union iwreq_
     struct early_bcn early_beacon;
     int early_bcn_mode = 0;
 
-    early_beacon.early_bcn_mode = 0;
+    //early_beacon.early_bcn_mode = 0;
     early_beacon.ie_counter = 0;
     early_beacon.element_1 = 0;
     early_beacon.element_2 = 0;
@@ -5103,6 +5103,12 @@ int aml_set_fwlog_cmd(struct net_device *dev, int mode)
     return 0;
 }
 
+static void aml_close_netlink_socket(struct net_device *dev)
+{
+    AML_INFO("close netlink socket in user space\n");
+    aml_send_log_to_user(NULL, 0, AML_CLOSE_NETLINK_SOCKET);
+}
+
 static int aml_iwpriv_set_mcc_ratio(struct net_device *dev, int ratio)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
@@ -6016,6 +6022,9 @@ static int aml_iwpriv_get(struct net_device *dev,
             aml_del_apf_filter_program(dev);
             break;
 #endif
+        case AML_CLOSE_SOCKET:
+            aml_close_netlink_socket(dev);
+            break;
         default:
             AML_ERR(" param err\n");
             break;
@@ -6523,6 +6532,9 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
     {
         AML_IWP_GET_AGG,
         0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_agg"},
+    {
+        AML_CLOSE_SOCKET,
+        0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "close_socket"},
 #ifdef CONFIG_AML_APF
     {
         AML_IWP_DEL_APF_PROGRAM,

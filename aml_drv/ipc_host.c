@@ -1156,6 +1156,11 @@ uint8_t aml_get_dbg_trace_data(struct aml_hw *aml_hw)
     base_len = DBG_TRACE_LEN;
 
     AML_INFO("end:%d base_len:%d mid:%d\n", end, base_len, mid);
+    if ((end > TRACE_MAX_SIZE) || (mid > TRACE_MAX_SIZE)) {
+        AML_ERR("received exception value end:%d mid:%d !!!\n", end, mid);
+        return 0;
+    }
+
     if (end >= base_len) {
         ptr_start = ptr_flag + mid;
         ptr_end = ptr_flag + end;

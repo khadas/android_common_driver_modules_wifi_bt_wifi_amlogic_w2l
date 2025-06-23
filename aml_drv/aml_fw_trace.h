@@ -140,6 +140,7 @@ enum {
     AML_TRACE_FW_LOG_UPLOAD,
     AML_LA_MACTRACE_UPLOAD,
     AML_MEM_DUMP_UPLOAD,
+    AML_CLOSE_NETLINK_SOCKET,
 };
 
 struct log_nl_msg_info {

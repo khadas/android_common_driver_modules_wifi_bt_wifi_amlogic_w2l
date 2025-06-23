@@ -156,8 +156,12 @@ void aml_bus_intf_rmmod(void);
 void init_custom_ver(void)
 {
     if (strncmp(partner_cust, "roku", 4) == 0)
-        aml_partner_cust = ROKU_VER;
-
+    {
+        aml_partner_cust = ROKU_DONGLE_VER;
+#ifdef ROKU_TV_PROJECT
+        aml_partner_cust = ROKU_TV_VER;
+#endif
+    }
     AML_NOTICE("partner_cust:%d\n", aml_partner_cust);
 }
 

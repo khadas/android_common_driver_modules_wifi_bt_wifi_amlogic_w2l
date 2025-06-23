@@ -114,10 +114,7 @@ static int auc_probe(struct usb_interface *interface, const struct usb_device_id
         AML_INFO("update udev new:%px , old: %px, auc prob cnt %d\n", g_udev, g_usb_urb->dev, auc_prob_cnt);
 
         if (bus_state_detect.usb_suspend)
-        {
-            bus_state_detect.bus_reset_ongoing = 0;
             suspend_need_fill_urb = true;
-        }
         else
             /*host recovery set 0, fw recovery set 1.*/
             bus_state_detect.bus_err = 0;
@@ -127,6 +124,7 @@ static int auc_probe(struct usb_interface *interface, const struct usb_device_id
 
     g_usb_after_probe = 1;
     bus_state_detect.usb_disconnect = 0;
+    bus_state_detect.bus_reset_ongoing = 0;
     chip_function_select_usb();
 
     AML_INFO("pid is %04x, function ctrl:%02x\n",

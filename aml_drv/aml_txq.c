@@ -681,6 +681,7 @@ static void aml_txq_drop_dump(struct aml_vif *vif, const char *txq_name)
     AML_ERR("VIF%d/%s: Dropped packet(s) in %s TXQ(s)\n",
             vif->vif_index, vif->ndev->name, txq_name);
 
+    /* coverity[missing_lock] */
     AML_ERR("tot_page_num=%d, free_page_num=%d\n", vif->aml_hw->g_tx_param.tot_page_num, vif->aml_hw->g_tx_param.tx_page_free_num);
     aml_wq_do_ptr(aml_vif_txqs_dump, vif->aml_hw, vif);
 

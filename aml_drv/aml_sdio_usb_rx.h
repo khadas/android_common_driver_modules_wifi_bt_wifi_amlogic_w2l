@@ -161,6 +161,9 @@ struct aml_rx {
     struct napi_struct napi;
     struct sk_buff_head napi_preq;
     struct sk_buff_head napi_pending;
+
+    u64 read_stamp;
+    u64 confirm_stamp;
 };
 
 /* use the head room of the last skb */

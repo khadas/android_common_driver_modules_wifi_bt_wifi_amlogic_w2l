@@ -6193,7 +6193,7 @@ static int aml_ps_wow_suspend(struct aml_hw *aml_hw, struct cfg80211_wowlan *wow
         goto err;
     }
     aml_hw->suspend_cnt++;
-    AML_INFO("suspend_cnt:%u\n", aml_hw->suspend_cnt);
+    AML_INFO("suspend_cnt: %u, filter: %x\n", aml_hw->suspend_cnt, filter);
 
     error = aml_download_suspend_or_rf_fw(aml_hw, SUSPEND_FW);
     if (error) {
@@ -8095,7 +8095,11 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
             spin_unlock_bh(&aml_vif->vif_lock);
         }
     }
+
     //str_len += aml_get_band_info(aml_hw, &str_buf[str_len]);
+    str_len += sprintf(&str_buf[str_len], "rx irq stamp:%llu                          rx confirm stamp:%llu\n",
+                    aml_hw->rx.read_stamp, aml_hw->rx.confirm_stamp);
+
     if (str_len)
        print_long_string(str_buf);
     kfree(str_buf);

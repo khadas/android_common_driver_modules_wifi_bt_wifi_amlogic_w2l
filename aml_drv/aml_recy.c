@@ -662,7 +662,7 @@ static int aml_recy_vif_restart(struct aml_hw *aml_hw)
 
         if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_P2P_GO) {
             AML_DBG("go recovery");
-            if (aml_partner_cust != ROKU_VER)
+            if ((aml_partner_cust != ROKU_DONGLE_VER) && (aml_partner_cust != ROKU_TV_VER))
                 aml_recy_flags_set(AML_RECY_GO_ONGOING);
             aml_cfg80211_change_iface(aml_hw->wiphy, dev, NL80211_IFTYPE_P2P_GO,
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)
@@ -1062,8 +1062,8 @@ static void aml_wake_source_timer_cb(struct timer_list *t)
     static int count = 0;
     struct aml_hw *aml_hw = from_timer(aml_hw, t, wifi_wakeup_source_timer);
 
-    if (!aml_hw)
-        return;
+    //if (!aml_hw)
+    //    return;
 
     if (aml_hw->wifi_wakeup_source && (aml_hw->wifi_wakeup_source->active)) {
         count++;

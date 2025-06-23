@@ -23,7 +23,8 @@ static inline int __aml_csi_status_handle(struct aml_hw *aml_hw,
 {
     u8_l csi_ready = csi_fw_status->csi_ready_flag;
     u32_l Hindex[4] = {0x11, 0x12, 0x21, 0x22};
-    int i = 0, j = 0, k = 0;
+    int i = 0, j = 0;
+    u8_l k = 0;
     u32_l csi_abnormal_debug = 0;
 
     if (csi_ready) {

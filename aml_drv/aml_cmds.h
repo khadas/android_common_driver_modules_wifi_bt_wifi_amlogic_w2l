@@ -109,13 +109,14 @@ struct aml_cmd_mgr {
 
 #define CMD_PRINT(cmd) do { \
     if (cmd->id != ME_TRAFFIC_IND_REQ) { \
-        AML_INFO("cmd tkn[%d]  flags:%04x  result:%3d  cmd:%4d-%-24s - reqcfm(%4d-%-s)\n", \
+        if (!is_mdnsoffload_msg(cmd->mm_sub_id)) { \
+            AML_INFO("cmd tkn[%d]  flags:%04x  result:%3d  cmd:%4d-%-24s - reqcfm(%4d-%-s)\n", \
                cmd->tkn, cmd->flags, cmd->result, cmd->id, cmd->id == MM_OTHER_REQ ? AML_MM_OTHER_CMD2STR(cmd) : AML_ID2STR(cmd->id), \
                cmd->reqid, (((cmd->flags & AML_CMD_FLAG_REQ_CFM) && \
                (cmd->reqid != (lmac_msg_id_t)-1)) ? AML_ID2STR(cmd->reqid) : "none")); \
+        } \
     } \
 } while (0);
-
 
 void aml_cmd_mgr_init(struct aml_cmd_mgr *cmd_mgr);
 void aml_cmd_mgr_deinit(struct aml_cmd_mgr *cmd_mgr);

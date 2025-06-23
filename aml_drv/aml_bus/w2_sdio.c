@@ -532,6 +532,7 @@ unsigned int aml_bt_hi_read_word(unsigned int addr)
 
     /*config msb 15 bit address in BaseAddr Register*/
     aml_sdio_self_define_domain_write32(RG_SCFG_FUNC7_BADDR_A,addr & 0xfffe0000);
+    /* coverity[overrun-buffer-val] */
     aml_bt_sdio_read_sram((unsigned char*)(SYS_TYPE)&regdata,
         /*sdio cmd 52/53 can only take 17 bit address*/
         (unsigned char*)(SYS_TYPE)(addr & 0x1ffff), sizeof(unsigned int));
@@ -568,6 +569,7 @@ void aml_bt_hi_write_word(unsigned int addr,unsigned int data)
     }
     /*config msb 15 bit address in BaseAddr Register*/
     aml_sdio_self_define_domain_write32(RG_SCFG_FUNC7_BADDR_A, addr & 0xfffe0000);
+    /* coverity[overrun-buffer-val] */
     aml_bt_sdio_write_sram((unsigned char *)&data,
         /*sdio cmd 52/53 can only take 17 bit address*/
         (unsigned char*)(SYS_TYPE)(addr & 0x1ffff), sizeof(unsigned int));

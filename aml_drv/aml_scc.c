@@ -267,7 +267,8 @@ static int aml_scc_change_beacon_ht_ie(struct wiphy *wiphy, struct net_device *d
             break;
         }
     }
-    aml_save_bcn_buf(scc_bcn_buf,bcn->len);
+    /* coverity[overrun-buffer-val] */
+    aml_save_bcn_buf(scc_bcn_buf, bcn->len);
     // Sync buffer for FW
     if (aml_bus_type == PCIE_MODE) {
         if ((error = aml_ipc_buf_a2e_init(aml_hw, &buf, scc_bcn_buf, bcn->len))) {

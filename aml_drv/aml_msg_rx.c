@@ -484,6 +484,7 @@ static inline int aml_rx_remain_on_channel_exp_ind(struct aml_hw *aml_hw,
 
     aml_tx_cfm_wait_rsp(aml_hw, false, (u8 *)__func__, __LINE__);
     trace_roc_exp(aml_vif->vif_index);
+    aml_txq_offchan_deinit(aml_vif);
 
     AML_INFO("roc internal=%d, on_chan=%d cookie:%px\n",aml_hw->roc->internal, aml_hw->roc->on_chan, aml_hw->roc);
     if (!aml_hw->roc->internal && aml_hw->roc->on_chan) {
@@ -496,7 +497,6 @@ static inline int aml_rx_remain_on_channel_exp_ind(struct aml_hw *aml_hw,
     kfree(aml_hw->roc);
     aml_hw->roc = NULL;
     spin_unlock_bh(&aml_hw->roc_lock);
-    aml_txq_offchan_deinit(aml_vif);
 
 #endif /* CONFIG_AML_SOFTMAC */
     aml_hw->roc_is_canceling = false;
@@ -1574,7 +1574,9 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
                     AML_INFO("channel is null");
                 }
                 if (bss != NULL) {
-                    AML_INFO("ssid:%s, bss_freq:%d", ssid_sprintf(aml_vif->sta.assoc_ssid, aml_vif->sta.assoc_ssid_len),
+                    /* coverity[overrun-buffer-val] */
+                    AML_INFO("ssid:%s, bss_freq:%d",
+                        ssid_sprintf(aml_vif->sta.assoc_ssid, aml_vif->sta.assoc_ssid_len),
                             bss->channel->center_freq);
                     spin_lock_irqsave(&aml_vif->sta.connect_flags_lock, lock_flags);
                     // if vif has ip, flag should not be set. eg: recover and roam
@@ -2175,7 +2177,6 @@ static inline int aml_coex_get_status_ind(struct aml_hw *aml_hw,
         {
             if (ind->null_data_send_cnt > 0)
             {
-                ratio = 0;
                 ratio = (ind->null_data_send_succ_cnt_before_bt_s * 100) / ind->null_data_send_cnt;
             }
             AML_INFO("null data status: send cnt: %d, success cnt: %d, success ratio: %d%%\n", ind->null_data_send_cnt, ind->null_data_send_succ_cnt_before_bt_s, ratio);

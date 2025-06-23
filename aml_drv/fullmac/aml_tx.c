@@ -2231,6 +2231,30 @@ static void txcfm_analyze_handler(struct aml_hw *aml_hw,
 }
 #endif
 
+void aml_pkt_mgmt_txstatus(struct aml_vif *vif, struct ieee80211_mgmt *mgmt, bool tx_suc)
+{
+    char prefix[20] = {0};
+    char tx_status[6] = {0};
+
+    snprintf(prefix, sizeof(prefix), "[SP FRAME TXS][%d]", vif->vif_index);
+    snprintf(tx_status, sizeof(tx_status), "%s", tx_suc ? "SUC" : "FAIL");
+
+    if (ieee80211_is_auth(mgmt->frame_control))
+        AML_WARN("%s AUTH %s\n", prefix, tx_status);
+    else if (ieee80211_is_assoc_req(mgmt->frame_control))
+        AML_WARN("%s ASSOC REQ %s\n", prefix, tx_status);
+    else if (ieee80211_is_reassoc_req(mgmt->frame_control))
+        AML_WARN("%s REASSOC REQ %s\n", prefix, tx_status);
+    else if (ieee80211_is_assoc_resp(mgmt->frame_control))
+        AML_WARN("%s ASSOC RESP %s\n", prefix, tx_status);
+    else if (ieee80211_is_reassoc_resp(mgmt->frame_control))
+        AML_WARN("%s REASSOC RESP %s\n", prefix, tx_status);
+    else if (ieee80211_is_deauth(mgmt->frame_control))
+        AML_WARN("%s DEAUTH %s\n", prefix, tx_status);
+    else if (ieee80211_is_disassoc(mgmt->frame_control))
+        AML_WARN("%s DISASSOC %s\n", prefix, tx_status);
+}
+
 int aml_tx_cfm_task(void *data)
 {
     struct aml_hw *aml_hw = (struct aml_hw *)data;
@@ -2392,6 +2416,8 @@ int aml_tx_cfm_task(void *data)
                 if ((ieee80211_is_deauth(mgmt->frame_control)) && (sw_txhdr->aml_vif->is_disconnect == 1)) {
                     sw_txhdr->aml_vif->is_disconnect = 0;
                 }
+
+                aml_pkt_mgmt_txstatus(sw_txhdr->aml_vif, mgmt, cfm.status.acknowledged);
 
                 if (ieee80211_is_action(mgmt->frame_control)) {
                     u32 len_diff = sw_txhdr->frame_len;
@@ -2594,6 +2620,9 @@ int aml_txdatacfm(void *pthis, void *arg)
         if ((ieee80211_is_deauth(mgmt->frame_control)) && (sw_txhdr->aml_vif->is_disconnect == 1)) {
             sw_txhdr->aml_vif->is_disconnect = 0;
         }
+
+        aml_pkt_mgmt_txstatus(sw_txhdr->aml_vif, mgmt, cfm->status.acknowledged);
+
         if (ieee80211_is_action(mgmt->frame_control)) {
             u32 len_diff = sw_txhdr->frame_len;
 

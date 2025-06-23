@@ -39,7 +39,8 @@ enum interface_type {
 
 enum custom_version {
     DEFAULT_VER,
-    ROKU_VER
+    ROKU_DONGLE_VER,
+    ROKU_TV_VER
 };
 
 //bt should synchronous editing

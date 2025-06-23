@@ -1,4 +1,4 @@
-AML_VERS_NUM=v1.16.6_2025-06.12-w2l driver:a9526861
+AML_VERS_NUM=v1.16.7_2025-06.23-w2l driver:89dc37c1
 # KERNELDIR ?= /usr/lib/modules/$(shell uname -r)/build
 PWD=$(shell pwd)
 ifeq ($(ARCH),)
@@ -228,6 +228,7 @@ subdir-ccflags-$(CONFIG_SDIO_RX_AUTO_INT) += -DCONFIG_SDIO_RX_AUTO_INT
 #subdir-ccflags-$(CONFIG_SDIO_TX_ENH) += -DCONFIG_SDIO_TX_ENH
 subdir-ccflags-$(CONFIG_MDNS_OFFLOAD_FEATURE) += -DMDNS_OFFLOAD_FEATURE
 subdir-ccflags-$(CONFIG_RF_POWER_OPTI) += -DRF_POWER_OPTI
+subdir-ccflags-$(ROKU_TV_PROJECT) += -DROKU_TV_PROJECT
 subdir-ccflags-$(SDIO_MODE_ON) += -DSDIO_MODE_ON
 subdir-ccflags-$(CONFIG_AML_WOW_GOOGLE_CAST_EN) += -DAML_WOW_GOOGLE_CAST_EN
 subdir-ccflags-$(CONFIG_AML_WOW_MAGIC_PACKET_EN) += -DAML_WOW_MAGIC_PACKET_EN

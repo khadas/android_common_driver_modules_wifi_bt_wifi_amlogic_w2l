@@ -1135,6 +1135,11 @@ static void aml_sdio_usb_rx_confirm(struct aml_rx *rx, uint32_t received)
     u32 state = rx->fw.state | flags;
     addr32_t confirm;
 
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 20, 0) && LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 39))
+    struct timespec ts;
+    get_monotonic_boottime(&ts);
+#endif
+
     switch (state) {
     case FW_BUFFER_NARROW: {
         addr32_t end = rx->layouts[AML_RX_BUF_NARROW].rx_end;
@@ -1190,6 +1195,13 @@ static void aml_sdio_usb_rx_confirm(struct aml_rx *rx, uint32_t received)
     if ((rx->fw.confirm.last ^ confirm) & (AML_RX_BUF_FW_FLAGS | AML_RX_BUF_HOST_FLAGS))
         AML_NOTICE("RX confirm %x last %x\n", confirm, rx->fw.confirm.last);
     rx->fw.confirm.last = confirm;
+
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0))
+    rx->confirm_stamp = ktime_to_us(ktime_get_boottime());
+#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 39))
+    rx->confirm_stamp = ((u64)ts.tv_sec * 1000000) + ts.tv_nsec / 1000;
+#endif
+
     if (aml_bus_type == USB_MODE) {
         if (state || flags || received >= ((rx->fw.end - RXBUF_START_ADDR) / 4)
             || auc_cmd_rxrd_set(confirm) != 0)
@@ -1405,8 +1417,8 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
                     "wrong len/tot_len/pkt_len: %d/%d/%d!\n",
                     fw_pos, next_pos, frag0, rx->fw.skip, last, len, tot_len, pkt_len);
             goto error;
-            len = 0;    /* drop the remainder */
-            break;
+            //len = 0;    /* drop the remainder */
+            //break;
         }
 
         if (len < tot_len) {
@@ -1477,8 +1489,18 @@ int aml_sdio_usb_rxdataind(struct aml_rx *rx)
     addr32_t rx_head = rx->fw.head & ~AML_RX_WRAP_FLAG;
     addr32_t rx_tail = rx->fw.tail & ~AML_RX_WRAP_FLAG;
     int received = 0;
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 20, 0) && LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 39))
+    struct timespec ts;
+    get_monotonic_boottime(&ts);
+#endif
 
     rx->irq_pending = 0;
+
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0))
+    rx->read_stamp = ktime_to_us(ktime_get_boottime());
+#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 39))
+    rx->read_stamp = ((u64)ts.tv_sec * 1000000) + ts.tv_nsec / 1000;
+#endif
 
     if (bus_state_detect.bus_err || bus_state_detect.usb_disconnect
 #ifdef CONFIG_AML_RECOVERY

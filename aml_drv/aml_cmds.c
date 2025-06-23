@@ -109,6 +109,7 @@ int aml_msg_task(void *data)
         spin_unlock_bh(&cmd_mgr->lock);
 
         if (found) {
+            /* coverity[missing_lock] */
             CMD_PRINT(cmd);
             spin_lock_bh(&cmd_mgr->lock);
             cmd->flags &= ~AML_CMD_FLAG_WAIT_PUSH;

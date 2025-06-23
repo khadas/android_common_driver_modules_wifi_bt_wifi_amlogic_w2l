@@ -266,15 +266,17 @@ static int aml_rps_sock_flow_sysctl_set(unsigned int size)
     mutex_lock(&sock_flow_mutex);
     orig_sock_table = rcu_dereference_protected(orig_sock_table,
             lockdep_is_held(&sock_flow_mutex));
+    /* coverity[dead_error_line] */
     orig_size = orig_sock_table ? orig_sock_table->mask + 1 : 0;
 
-    if (size > 1 << 29) {
+    if (size > (1 << 29)) {
         /* Enforce limit to prevent overflow */
         mutex_unlock(&sock_flow_mutex);
         AML_INFO("size is large %d\n", size);
         return -EINVAL;
     }
-    size = roundup_pow_of_two(size);
+    /* coverity[CONSTANT_EXPRESSION_RESULT] */
+    size = (unsigned int)roundup_pow_of_two(size);
     if (size != orig_size && size > 0) {
         sock_table = vmalloc(sizeof(u32) * (size + 1)/*RPS_SOCK_FLOW_TABLE_SIZE(size)*/);
         if (!sock_table) {
@@ -283,9 +285,11 @@ static int aml_rps_sock_flow_sysctl_set(unsigned int size)
             return -ENOMEM;
         }
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 9, 0)
-        net_hotdata.rps_cpu_mask = roundup_pow_of_two(nr_cpu_ids) - 1;
+        /* coverity[CONSTANT_EXPRESSION_RESULT] */
+        net_hotdata.rps_cpu_mask = (unsigned int)roundup_pow_of_two(nr_cpu_ids) - 1;
 #else
-        rps_cpu_mask = roundup_pow_of_two(nr_cpu_ids) - 1;
+        /* coverity[CONSTANT_EXPRESSION_RESULT] */
+        rps_cpu_mask = (unsigned int)roundup_pow_of_two(nr_cpu_ids) - 1;
 #endif
         sock_table->mask = size - 1;
     } else {

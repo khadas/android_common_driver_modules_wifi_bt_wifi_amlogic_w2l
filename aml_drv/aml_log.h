@@ -40,7 +40,7 @@
         AML_LOG_MODULE(INTERFACE,   INFO) \
         AML_LOG_MODULE(IWPRIV,      INFO) \
         AML_LOG_MODULE(MAIN,        DEBUG) \
-        AML_LOG_MODULE(MDNS,        INFO) \
+        AML_LOG_MODULE(MDNS,        WARNING) \
         AML_LOG_MODULE(MSG_RX,      DEBUG) \
         AML_LOG_MODULE(MSG_TX,      DEBUG) \
         AML_LOG_MODULE(PLATF,       INFO) \
