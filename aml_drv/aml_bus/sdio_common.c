@@ -297,9 +297,9 @@ static void  aml_sdio_remove(struct sdio_func *func)
     }
 
     //enter 7 times
-    //AML_INFO("\n==========================================\n");
-    //AML_INFO("aml_sdio_remove++ func->num =%d \n",func->num);
-    //AML_INFO("==========================================\n");
+    if (func->num == 7) {
+        AML_INFO("\n=====================aml_sdio_remove=====================\n");
+    }
 
     sdio_claim_host(func);
     sdio_disable_func(func);

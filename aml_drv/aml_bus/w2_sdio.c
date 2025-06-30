@@ -637,12 +637,18 @@ int aml_sdio_scat_req_rw(struct amlw_hif_scatter_req *scat_req)
     //unsigned int reg_data = 0;
 
     int result = SDIOH_API_RC_FAIL;
+    bool sdio_bus_block = false;
 
     BUG_ON(!scat_req);
+
     if (scat_req->req & HIF_WRITE)
         func_num = SDIO_FUNC4;
     else
         func_num = SDIO_FUNC6;
+
+    sdio_bus_block = aml_sdio_block_bus_opt(func_num, 0);
+    if (sdio_bus_block)
+       return result;
 
     func = hif_sdio->sdio_func_if[func_num];
     host = func->card->host;
@@ -887,7 +893,7 @@ static int amlw_sdio_alloc_prep_scat_req(struct aml_hwif_sdio *hif_sdio)
     }
 
     /* allocate the scatter request */
-    scat_req = ZMALLOC(sizeof(struct amlw_hif_scatter_req), "sdio_write", GFP_KERNEL);
+    scat_req = ZMALLOC(sizeof(struct amlw_hif_scatter_req), "sdio_write", GFP_KERNEL | GFP_DMA);
     if (scat_req == NULL)
     {
         AML_ERR("[sdio sg alloc_scat_req]: no mem\n");

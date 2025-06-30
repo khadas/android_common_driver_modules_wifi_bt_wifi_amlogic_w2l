@@ -41,11 +41,10 @@
 struct aml_recy *aml_recy = NULL;
 
 extern struct aml_pm_type g_wifi_pm;
-
 extern int g_cali_cfg_done;
 extern struct wakeup_source *aml_wifi_wakeup_source;
-
 extern unsigned int trace_flag;
+extern unsigned char g_wifi_in_insmod;
 extern struct log_file_info trace_log_file_info;
 
 static const char *const aml_recy_reason_code2str[RECY_REASON_CODE_MAX] = {
@@ -404,6 +403,7 @@ out:
 #endif
     bus_state_detect.is_recy_ongoing = 0;
     aml_recy_flags_clr(AML_RECY_FW_ONGOING);
+    g_wifi_in_insmod = 1;
     return ret;
 }
 
@@ -768,7 +768,11 @@ int aml_recy_doit(struct aml_hw *aml_hw, void *reason, int len)
 
     memset(&(aml_recy->recy_test), 0, sizeof(struct aml_recy_test));
     scnprintf(fbuf, sizeof(fbuf), "recovery reason: 0x%02x(%s)\n", aml_recy->reason, aml_recy_reason_code2str[aml_recy->reason]);
-    AML_INFO("%s", fbuf);
+
+    if (atomic_read(&g_wifi_pm.is_shut_down)) {
+        AML_DBG("system already shut down\n");
+        return 0;
+    }
 
     if (aml_bus_type == USB_MODE) {
         if (aml_recy->reason == RECY_REASON_CODE_BUS_ERR) {
@@ -778,6 +782,8 @@ int aml_recy_doit(struct aml_hw *aml_hw, void *reason, int len)
             }
         }
     }
+
+    AML_INFO("%s", fbuf);
 
     if (aml_wifi_wakeup_source && (!aml_wifi_wakeup_source->active)) {
         __pm_stay_awake(aml_wifi_wakeup_source);

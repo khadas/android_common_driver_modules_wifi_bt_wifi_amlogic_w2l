@@ -5387,11 +5387,11 @@ int aml_cancel_scan(struct aml_hw *aml_hw, struct aml_vif *vif)
 static int aml_set_arp_agent(struct aml_hw *aml_hw, struct aml_vif *aml_vif, u8 enable)
 {
     struct in_device *in_dev;
-    struct in_ifaddr *ifa_v4;
+    struct in_ifaddr *ifa_v4 = NULL;
     struct inet6_dev *idev_v6 = NULL;
     struct inet6_ifaddr *ifa_v6 = NULL;
     struct in6_addr *ipv6_ptr = NULL;
-    __be32 ipv4;
+    __be32 ipv4 = 0;
 
     unsigned char ipv6[IPV6_ADDR_BUF_LEN] = {0};
     int i = 0, j = 0;
@@ -5407,45 +5407,42 @@ static int aml_set_arp_agent(struct aml_hw *aml_hw, struct aml_vif *aml_vif, u8 
         return 0;
     }
 
+    memset(&ipv4, 0, sizeof(ipv4));
     ifa_v4 = in_dev->ifa_list;
     if (!ifa_v4) {
         AML_INFO("ifa_v4 is NULL\n");
-        return 0;
+    } else {
+        ipv4 = ifa_v4->ifa_local;
     }
-    memset(&ipv4, 0, sizeof(ipv4));
-    ipv4 = ifa_v4->ifa_local;
 
     /*get ipv6 addr */
     idev_v6 = __in6_dev_get(aml_vif->ndev);
     if (!idev_v6) {
         AML_ERR("not support ipv6\n");
-        return 0;
-    }
+    } else {
+        read_lock_bh(&idev_v6->lock);
+        list_for_each_entry(ifa_v6, &idev_v6->addr_list, if_list) {
+            unsigned int addr_type = __ipv6_addr_type(&ifa_v6->addr);
+            if ((ifa_v6->flags & IFA_F_TENTATIVE) &&
+                (!(ifa_v6->flags & IFA_F_OPTIMISTIC)))
+                continue;
 
-    read_lock_bh(&idev_v6->lock);
-    list_for_each_entry(ifa_v6, &idev_v6->addr_list, if_list) {
-        unsigned int addr_type = __ipv6_addr_type(&ifa_v6->addr);
+            if (unlikely(addr_type == IPV6_ADDR_ANY ||
+                        addr_type & IPV6_ADDR_MULTICAST))
+                continue;
 
-        if ((ifa_v6->flags & IFA_F_TENTATIVE) &&
-              (!(ifa_v6->flags & IFA_F_OPTIMISTIC)))
-            continue;
-
-        if (unlikely(addr_type == IPV6_ADDR_ANY ||
-                     addr_type & IPV6_ADDR_MULTICAST))
-            continue;
-
-        ipv6_ptr = &ifa_v6->addr;
-        if (ipv6_ptr->in6_u.u6_addr8[0] != 0) {
-            memcpy(ipv6 + j * sizeof(struct in6_addr), ipv6_ptr->in6_u.u6_addr8, sizeof(struct in6_addr));
-            j++;
+            ipv6_ptr = &ifa_v6->addr;
+            if (ipv6_ptr->in6_u.u6_addr8[0] != 0) {
+                memcpy(ipv6 + j * sizeof(struct in6_addr), ipv6_ptr->in6_u.u6_addr8, sizeof(struct in6_addr));
+                j++;
+            }
+            i++;
+            /* we just support 3 ipv6 addr at most. */
+            if (i > 2)
+                break;
         }
-        i++;
-        /* we just support 3 ipv6 addr at most. */
-        if (i > 2)
-            break;
+        read_unlock_bh(&idev_v6->lock);
     }
-    read_unlock_bh(&idev_v6->lock);
-
     return aml_send_arp_agent_req(aml_hw, aml_vif, enable, ipv4, ipv6);
 }
 
@@ -5582,13 +5579,13 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
     } else if (msg_type == MM_SUB_SCANU_CANCEL_REQ) {
         return 2;
 
-    } else if (msg_type == MM_SUB_SET_REKEY_DATA) {
+    } else if (msg_type == MM_SEND_ACTION_REQ) {
         return 3;
 
-    } else if (msg_type == MM_SUB_TKO_CONFIG_REQ) {
+    } else if (msg_type == MM_SUB_FW_RESET) {
         return 4;
 
-    } else if (msg_type == MM_SUB_TKO_ACTIVATE_REQ) {
+    } else if (msg_type == MM_SUB_SET_MACBYPASS) {
         return 5;
 
     } else if (msg_type == MM_SUB_COEX_GET_STATUS) {
@@ -5619,6 +5616,12 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
         return 14;
 
     } else if (msg_type == MDNS_ADD_PASS_LIST) {
+        return 15;
+
+    } else if (msg_type == MM_SUB_NOTIFY_IP) {
+        return 16;
+
+    } else if (msg_type == MM_SUB_SET_LA_CAPTURE) {
         return HOST_CMD_COUNT - 1;
 
     } else {
