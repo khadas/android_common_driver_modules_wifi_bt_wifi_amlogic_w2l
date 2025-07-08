@@ -5083,8 +5083,7 @@ int aml_set_fwlog_cmd(struct net_device *dev, int mode)
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     int ret = 0;
 
-    if (aml_bus_type != PCIE_MODE && g_trace_nl_info.enable && trace_log_file_info.log_buf
-        && trace_log_file_info.ptr && trace_log_file_info.fail_buf) {
+    if (aml_bus_type != PCIE_MODE) {
         trace_flag = mode;
         if (mode == 0) {
             aml_hw->trace_bit_flag &= ~TRACE_ENABLE_BIT_FLAG;
@@ -6022,7 +6021,7 @@ static int aml_iwpriv_get(struct net_device *dev,
             aml_del_apf_filter_program(dev);
             break;
 #endif
-        case AML_CLOSE_SOCKET:
+        case AML_IWP_CLOSE_SOCKET:
             aml_close_netlink_socket(dev);
             break;
         default:
@@ -6533,7 +6532,7 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
         AML_IWP_GET_AGG,
         0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "get_agg"},
     {
-        AML_CLOSE_SOCKET,
+        AML_IWP_CLOSE_SOCKET,
         0, IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, "close_socket"},
 #ifdef CONFIG_AML_APF
     {

@@ -408,9 +408,9 @@ static ssize_t aml_proc_cfg_read(struct file *file,
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
                      "StaHTBfee|0\n");
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "StaVHTBfee|%d\n", aml_hw->mod_params->bfmer);
+                     "StaVHTBfee|%d\n", aml_hw->mod_params->bfmee);
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "StaVHTMuBfee|%d\n", aml_hw->customer_priv.vht_mu_bfmee);
+                     "StaVHTMuBfee|%d\n", aml_hw->mod_params->murx);
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
                      "Sta5gBw|%d\n", aml_hw->mod_params->use_80 ? 2 : (aml_hw->mod_params->use_2040 ? 1 : 0));
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
@@ -478,9 +478,9 @@ static ssize_t aml_proc_cfg_write(struct file *file,
             pos += offset;
             add_len = aml_get_value_from_str(pos, endptr - pos, 10, &bfmee);     // 10 is decimalism
             if (bfmee == 1)
-                aml_hw->mod_params->bfmee = true;
+                aml_hw->mod_params->murx = true;
             else if (bfmee == 0)
-                aml_hw->mod_params->bfmee = false;
+                aml_hw->mod_params->murx = false;
             else {
                 AML_ERR("error param %d : %s, expect: 1 or 0, actuality: %d,\n", __LINE__, pos, bfmee);
                 return -EINVAL;

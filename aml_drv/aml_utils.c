@@ -2178,15 +2178,15 @@ int aml_traceind(struct aml_hw *aml_hw)
     int ret = 0;
     int loop_flag = 0;
 
-    if ((aml_bus_type == PCIE_MODE) || !g_trace_nl_info.enable || !trace_flag
+    if ((aml_bus_type == PCIE_MODE) || !g_trace_nl_info.enable
         || atomic_read(&g_wifi_pm.bus_suspend_cnt) || atomic_read(&g_wifi_pm.drv_suspend_cnt)
-        || bus_state_detect.bus_err){
+        || bus_state_detect.bus_err) {
         g_trace_nl_info.fail_count++;
         if ((g_trace_nl_info.fail_count == 1) || (!g_trace_nl_info.enable &&
             (g_trace_nl_info.fail_count % 500 == 0))) {
-            AML_ERR("bus not ready aml_bus_type:%d g_trace_nl_info.enable:%d trace_flag:%d"
+            AML_ERR("bus not ready aml_bus_type:%d g_trace_nl_info.enable:%d"
             "bus_supend:%d drv_suspend:%d bus_err:%d\n",
-            aml_bus_type, g_trace_nl_info.enable, trace_flag, atomic_read(&g_wifi_pm.bus_suspend_cnt),
+            aml_bus_type, g_trace_nl_info.enable, atomic_read(&g_wifi_pm.bus_suspend_cnt),
             atomic_read(&g_wifi_pm.drv_suspend_cnt), bus_state_detect.bus_err);
         }
         return 0;

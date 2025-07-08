@@ -5622,6 +5622,9 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
         return 16;
 
     } else if (msg_type == MM_SUB_SET_LA_CAPTURE) {
+        return 17;
+
+    } else if (msg_type == MM_SUB_GET_WIFI_INFO_REQ) {
         return HOST_CMD_COUNT - 1;
 
     } else {
@@ -5629,7 +5632,7 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
     }
 }
 
-char g_cmd_index = (HOST_CMD_COUNT - 1);
+char g_cmd_index = (HOST_CMD_COUNT);
 unsigned char aml_download_cmd_fw(struct aml_hw *aml_hw, unsigned char msg_type)
 {
     unsigned int cmd_fw_lock_status = 0;
@@ -5910,6 +5913,9 @@ int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err)
     atomic_set(&g_wifi_pm.drv_suspend_cnt, 0);
     aml_hw->state = WIFI_SUSPEND_STATE_NONE;
 
+    AML_INFO("after resume send sync tarce\n");
+    aml_send_sync_trace(aml_hw);
+
     return 0;
 }
 
@@ -6184,6 +6190,9 @@ static int aml_ps_wow_suspend(struct aml_hw *aml_hw, struct cfg80211_wowlan *wow
          AML_INFO("aml_send_me_set_ps_mode fail\n");
          return ret;
     }
+
+    AML_INFO("before suspend send sync tarce\n");
+    aml_send_sync_trace(aml_hw);
 
     aml_hw->state = WIFI_SUSPEND_STATE_WOW;
 

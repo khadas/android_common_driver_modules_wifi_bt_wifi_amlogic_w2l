@@ -86,6 +86,8 @@ enum
 #define MDNS_RAW_DATA_LENGTH_MAX    492
 #define MDNS_LIST_CRITERIA_MAX      8
 #define MDNS_QNAME_LENGTH_MAX       256
+/// The len of a label in mdns name
+#define MDNS_NAME_LABL_LEN_MAX      63
 
 #define MAX_SCHED_SCAN_PLANS 1
 #define MAX_MATCH_COUNT 2

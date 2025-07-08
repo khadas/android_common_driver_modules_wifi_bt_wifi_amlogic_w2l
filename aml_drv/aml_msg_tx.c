@@ -4745,6 +4745,7 @@ int aml_send_fwlog_cmd(struct aml_hw *aml_hw, int mode)
         return -ENOMEM;
 
     fwlog_param->mode = mode;
+    AML_INFO("fwlog_param->mode:%d\n", fwlog_param->mode);
 
     /* coverity[leaked_storage] - fwlog_param will be freed later */
     return aml_priv_send_msg(aml_hw, fwlog_param, 0, 0, NULL);
@@ -4784,7 +4785,7 @@ int aml_send_sync_trace(struct aml_hw *aml_hw)
 
     sync_trace->token = sync_token++;
     sync_trace->time = ktime_get_ns();
-    //AML_INFO("sync token[%d] time[%llu]", sync_trace->token, sync_trace->time);
+    AML_INFO("sync token[%d] time[%llu]", sync_trace->token, sync_trace->time);
 
     /* coverity[leaked_storage] - sync_trace will be freed later */
     return aml_priv_send_msg(aml_hw, sync_trace, 0, 0, NULL);

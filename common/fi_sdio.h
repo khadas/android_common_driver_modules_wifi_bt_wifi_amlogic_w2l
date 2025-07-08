@@ -28,6 +28,8 @@
 
  /* txcfm start address in sram  */
 #define SRAM_TXCFM_START_ADDR       (0xa17000)
+/*rf save data start address in sram,  size 2260bytes*/
+#define SRAM_RF_DATA_ADDR           (0xa17600)
  /* flag start base address for store some flag info in sram */
 #define SRAM_FLAG_MEM_BASE          (0xa17fc0)
 #define CHAN_SWITCH_IND_MSG_ADDR    (0xa17fe4)

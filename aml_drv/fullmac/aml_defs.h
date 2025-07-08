@@ -598,6 +598,9 @@ struct aml_stats {
 };
 
 #ifdef CONFIG_SDIO_TX_ENH
+
+#error "CONFIG_SDIO_TX_ENH doesn't work for W2L! Please disable it."
+
 #define SDIO_TX_ENH_DBG
 #ifdef SDIO_TX_ENH_DBG
 typedef struct {

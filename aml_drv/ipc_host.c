@@ -331,9 +331,7 @@ static void ipc_host_dbg_handler(struct ipc_host_env_tag *env)
 
 static void ipc_host_trace_handler(struct aml_hw *aml_hw)
 {
-    if (aml_bus_type != PCIE_MODE) {
-       aml_traceind(aml_hw);
-    }
+    aml_traceind(aml_hw);
 }
 
 /**

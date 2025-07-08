@@ -141,50 +141,56 @@ extern const struct nla_policy mdns_offload_attr_policy[];
     DEFINE_MDNS_OFFLOAD_ATTR_POLICY;\
     const struct MDNS_OFFLOAD_OPS mdns_offload_ops
 
-static inline char *__mdnsOffload_decode_qname(unsigned char *buf,
-    uint32_t buf_len, uint32_t offset)
+static inline char *__mdnsOffload_decode_qname(const uint8_t *buf,
+    uint32_t buf_len, int offset)
 {
     char *qname = NULL;
-    unsigned char *p = NULL, *c = NULL;
-    uint32_t n = 0, i = 0;
+    const uint8_t *p = NULL;
+    uint16_t location = 0;
+    uint32_t ptr_count = 0;
+    uint32_t label_len = 0;
+    uint32_t total_len = 0;
 
-    if (!buf || buf_len < 1 || (offset == 0) || offset > buf_len - 1)
+    if (!buf || buf_len < 1 || offset < 0 || offset > buf_len - 1)
         goto err;
     p = buf + offset;
     if (*p == 0)
         goto err;
-    qname = (char *)kmalloc(256, GFP_KERNEL);
+    qname = (char *)kmalloc(MDNS_QNAME_LENGTH_MAX, GFP_KERNEL);
     if (!qname) {
         AML_M_ERR(MDNS, "mdnsOffload: alloc failed!\n");
         return NULL;
     }
-    memset(qname, 0, 256);
-    c = (unsigned char *)qname;
+    memset(qname, 0, MDNS_QNAME_LENGTH_MAX);
     while (*p) {
-        if ((*p >> 6) == 0x03) {
-            n = (((*p << 8) | *(p + 1)) & 0x3fff);
-            if (n > (buf_len - 1))
+        if ((*p & 0xC0) == 0xC0) {
+            if (ptr_count++ > 10)
                 goto err;
-            p = buf + n;
+            location = ((*p << 8) | *(p + 1)) & 0x3fff;
+            if (location > (buf_len - 1))
+                goto err;
+            p = buf + location;
             continue;
         }
-        n = *p;
-        if (p + n > buf + buf_len - 1)
+        label_len = *p++;
+        if (label_len > MDNS_NAME_LABL_LEN_MAX
+          || total_len + label_len + 1 > MDNS_QNAME_LENGTH_MAX
+          || p + label_len > buf + buf_len)
             goto err;
-        p++;
-        for (i = 0; i < n; i++) {
-            if (*p > 32 && *p < 127)
-                *c++ = *p++;
-            else
-                goto err;
-        }
-        if (*p != 0)
-            *c++ = '.';
+        memcpy(qname + total_len, p, label_len);
+        p += label_len;
+        total_len += label_len;
+        qname[total_len++] = '.';
     }
+    if (total_len > 0)
+        qname[total_len-1] = '\0';
+    else
+        qname[0] = '\0';
     return qname;
 err:
     AML_M_ERR(MDNS, "mdnsOffload: decode qname failed!\n");
-    kfree(qname);
+    if (qname)
+        kfree(qname);
     return NULL;
 }
 
@@ -195,13 +201,13 @@ static inline void __mdnsOffload_dump_msg(unsigned char *buf,
     uint32_t n = 0;
     unsigned char *dump = NULL;
 
-    dump = (unsigned char *)kmalloc(256, GFP_KERNEL);
+    dump = (unsigned char *)kmalloc(MDNS_QNAME_LENGTH_MAX, GFP_KERNEL);
     if (!dump) {
         AML_M_ERR(MDNS, "mdnsOffload: alloc failed!\n");
         return;
     }
     for (i = 0; i < len; i++) {
-        memset(dump, 0, 256);
+        memset(dump, 0, MDNS_QNAME_LENGTH_MAX);
         n = 0;
         n += sprintf(dump + n, "%04x|", i);
         for (j = i; j < i + line; j++) {
@@ -220,11 +226,14 @@ static inline void __mdnsOffload_dump_msg(unsigned char *buf,
             else
                 n += sprintf(dump + n, ".");
         }
-        AML_M_WARN(MDNS, "%s\n", dump);
+        AML_M_INFO(MDNS, "%s\n", dump);
         i = i + line - 1;
     }
-    kfree(dump);
-    dump = NULL;
+    if (dump) {
+        kfree(dump);
+        /* coverity[assigned_pointer] - for debug print ignore */
+        dump = NULL;
+    }
 }
 
 static inline int __mdnsOffload_send_vendor_cmd_reply(struct wiphy *wiphy,
@@ -392,10 +401,6 @@ static inline int __mdnsOffload_addProtocolResponses(struct wiphy *wiphy,
         /* coverity[value_overwrite] - ignore */
         qname = __mdnsOffload_decode_qname(pkt_data, pkt_len,
             criteriaList[i].nameOffset);
-        if (qname == NULL) {
-            err = -ENOMEM;
-            goto exit;
-        }
         AML_M_INFO(MDNS, "%d. type:%d\tnameOffset:%d\tname:%s\n", i + 1,
             criteriaList[i].type,
             criteriaList[i].nameOffset,
@@ -403,7 +408,7 @@ static inline int __mdnsOffload_addProtocolResponses(struct wiphy *wiphy,
         kfree(qname);
         qname = NULL;
     }
-    //__mdnsOffload_dump_msg(pkt_data, pkt_len);
+    __mdnsOffload_dump_msg(pkt_data, pkt_len);
     if (mdns_offload_ops.addProtocolResponses) {
         offloadData.rawOffloadPacketLen = pkt_len;
         offloadData.rawOffloadPacket = pkt_data;
@@ -503,7 +508,7 @@ static inline int __mdnsOffload_getAndResetHitCounter(struct wiphy *wiphy,
         recordKey);
     if (mdns_offload_ops.getAndResetHitCounter) {
         reply = mdns_offload_ops.getAndResetHitCounter(aml_hw, recordKey);
-        //AML_M_INFO(MDNS, "mdnsOffload: getAndResetHitCounter: reply:%d\n", reply);
+        AML_M_INFO(MDNS, "mdnsOffload: getAndResetHitCounter: reply:%d\n", reply);
         err = __mdnsOffload_send_vendor_cmd_reply(wiphy,
             WIFI_MDNS_OFFLOAD_GET_AND_RESET_HIT_COUNTER,
             &reply, sizeof(reply));
@@ -532,7 +537,7 @@ static inline int __mdnsOffload_getAndResetMissCounter(struct wiphy *wiphy,
             WIFI_MDNS_OFFLOAD_GET_AND_RESET_MISS_COUNTER,
             &reply, sizeof(reply));
     } else {
-        //AML_M_INFO(MDNS, "mdnsOffload: getAndResetMissCounter: unsupported!\n");
+        AML_M_INFO(MDNS, "mdnsOffload: getAndResetMissCounter: unsupported!\n");
         err = -EPERM;
         goto exit;
     }
@@ -580,7 +585,7 @@ static inline int __mdnsOffload_addToPassthroughList(struct wiphy *wiphy,
     AML_M_INFO(MDNS, "mdnsOffload: addToPassthroughList: length:%d qname:%s\n", strlen(qname), qname);
     if (mdns_offload_ops.addToPassthroughList) {
         reply = mdns_offload_ops.addToPassthroughList(aml_hw, ifname, qname);
-        //AML_M_INFO(MDNS, "mdnsOffload: addToPassthroughList: reply:%u\n", reply);
+        AML_M_INFO(MDNS, "mdnsOffload: addToPassthroughList: reply:%u\n", reply);
         err = __mdnsOffload_send_vendor_cmd_reply(wiphy,
             WIFI_MDNS_OFFLOAD_ADD_TO_PASSTHROUGH_LIST,
             &reply, sizeof(reply));
