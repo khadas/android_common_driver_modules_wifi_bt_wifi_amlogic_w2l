@@ -525,6 +525,7 @@ enum mm_sub_a2e_tag {
     MM_SUB_RF_GAIN_SETTING_PAARM_REQ,
     MM_SUB_RF_CALI_SETTING_PAARM_REQ,
     MM_SUB_TRIG_SEC_TEST,
+    MM_SUB_SET_RX_BW_NSS,
     /// the MAX
     MM_SUB_A2E_MAX,
     /// New members cannot be added below

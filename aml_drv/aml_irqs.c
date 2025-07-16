@@ -184,8 +184,12 @@ void aml_irq_usb_hdlr(struct urb *urb)
 {
     extern int bt_wt_ptr;
     extern int bt_rd_ptr;
+    struct aml_hw *aml_hw = NULL;
 
-    struct aml_hw *aml_hw = (struct aml_hw *)(urb->context);
+    if (!urb) {
+        AML_ERR("urb is NULL");
+        return;
+    }
 
     AML_PROF_CNT(urb_irq, 0);
     AML_PROF_CNT(urb_status, urb->status);
@@ -197,6 +201,7 @@ void aml_irq_usb_hdlr(struct urb *urb)
     if (bus_state_detect.bus_err)
         return;
 
+    aml_hw = (struct aml_hw *)(urb->context);
     bt_rd_ptr = __le32_to_cpu(aml_hw->usb->fw_ptrs[2]);
     bt_wt_ptr = __le32_to_cpu(aml_hw->usb->fw_ptrs[3]);
 
@@ -207,8 +212,19 @@ void aml_irq_usb_hdlr(struct urb *urb)
 /* FIXME: move aml_usb_irq_urb_submit() into w2_usb.c */
 int aml_usb_irq_urb_submit(struct aml_hw *aml_hw)
 {
-    struct urb *urb = &aml_hw->usb->urb;
+    struct urb *urb = NULL;
     int ret = 0;
+
+    if (!aml_hw || !aml_hw->usb) {
+        AML_ERR("params err.");
+        return -1;
+    }
+
+    urb = &aml_hw->usb->urb;
+    if (!urb) {
+        AML_ERR("urb err.");
+        return -1;
+    }
 
     USB_BEGIN_LOCK();
     if (urb->status != -EINPROGRESS) {

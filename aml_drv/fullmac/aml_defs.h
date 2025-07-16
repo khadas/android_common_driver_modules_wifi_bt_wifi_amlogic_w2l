@@ -211,6 +211,7 @@ struct aml_csa {
     int count;
     int status;
     int ch_idx;
+    bool block_tx;
     struct work_struct work;
 };
 
@@ -837,6 +838,7 @@ struct priv_custom {
     /* word4 */
     u8 retry_cnt;
     bool wake_on_pno;
+    unsigned char pno_sec_mode;
     u8 res[2];
     u32 lock_kt;
     // struct

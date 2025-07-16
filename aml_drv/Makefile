@@ -1,4 +1,4 @@
-AML_VERS_NUM=v1.16.9_2025-07.08-w2l driver:f6858eb17 fw:7c17fde3
+AML_VERS_NUM=v1.16.10_2025-07.16-w2l driver:c83897069 fw:cc5ce8ed
 # KERNELDIR ?= /usr/lib/modules/$(shell uname -r)/build
 PWD=$(shell pwd)
 ifeq ($(ARCH),)

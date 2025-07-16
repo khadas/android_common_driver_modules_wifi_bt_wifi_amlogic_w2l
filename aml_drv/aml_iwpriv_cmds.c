@@ -4497,6 +4497,22 @@ static int aml_set_br_gain_idx_req(struct net_device *dev, unsigned char br_gain
     return 0;
 }
 
+static int aml_set_rx_bw_nss(struct net_device *dev, unsigned char bw, unsigned char nss)
+{
+    struct aml_vif *aml_vif = netdev_priv(dev);
+    if (bw > 2) {
+        AML_INFO("Invalid value, Bw[%d] must be 0-2, 0:20M, 1:40M, 2:80M \n", bw);
+        return -1;
+    }
+    if (nss > 1) {
+        AML_INFO("Invalid value, nss[%d] must be 0 or 1, 0:1nss, 1:2nss \n", nss);
+        return -1;
+    }
+
+    _aml_set_rx_bw_nss(aml_vif, bw, nss);
+    return 0;
+}
+
 static int aml_get_all_efuse(struct net_device *dev,union iwreq_data *wrqu, char *extra)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
@@ -5850,6 +5866,9 @@ static int aml_iwpriv_send_para2(struct net_device *dev,
         case AML_IWP_SET_AGG_RX:
             aml_set_agg_rx(dev, set1,set2);
             break;
+        case AML_IWP_SET_RX_BW_NSS:
+            aml_set_rx_bw_nss(dev, set1,set2);
+            break;
         default:
             break;
     }
@@ -6757,6 +6776,9 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
     {
         AML_IWP_SET_AGG_RX,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2, 0, "set_agg_rx"},
+    {
+        AML_IWP_SET_RX_BW_NSS,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2, 0, "set_rx_bw_nss"},
     {
         SIOCIWFIRSTPRIV + 3,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 3, 0, ""},

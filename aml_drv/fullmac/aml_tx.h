@@ -69,7 +69,6 @@
 #define AUTH_TYPE               0x0b
 #define PROBE_RSP_TYPE          0X05
 #define ASSOC_RSP_TYPE          0X01
-
 #define PUBLIC_ACTION           0x04
 #define VENDOR_SPEC             0x7f
 #define OUI_TYPE_P2P            0x09
@@ -88,6 +87,7 @@
 #define TXCFM_TRIGGER_TX_THR  20
 
 extern const int aml_tid2hwq[IEEE80211_NUM_TIDS];
+extern const unsigned char BROADCAST_ADDRESS[MAC_ADDR_LEN];
 
 /**
  * struct aml_amsdu_txhdr - Structure added in skb headroom (instead of

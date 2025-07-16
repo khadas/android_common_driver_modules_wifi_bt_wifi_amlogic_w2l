@@ -1215,8 +1215,20 @@ void aml_tx_rx_buf_init(struct aml_hw *aml_hw)
 /* FIXME: move aml_usb_irq_urb_init() into w2_usb.c */
 static void aml_usb_irq_urb_init(struct aml_hw *aml_hw, struct usb_device *udev)
 {
-    struct urb *urb = &aml_hw->usb->urb;
-    struct usb_ctrlrequest *req = &aml_hw->usb->req;
+    struct urb *urb = NULL;
+    struct usb_ctrlrequest *req = NULL;
+
+    if (!aml_hw || !aml_hw->usb || !udev) {
+        AML_ERR("params err.");
+        return;
+    }
+
+    urb = &aml_hw->usb->urb;
+    if (!urb) {
+        AML_ERR("urb err.");
+        return;
+    }
+    req = &aml_hw->usb->req;
 
     /* fill in the devrequest structure */
     req->bRequestType = USB_CTRL_IN_REQTYPE;
@@ -1665,7 +1677,8 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
     if (aml_bus_type == USB_MODE) {
         aml_usb_irq_urb_init(aml_hw, g_udev);
         aml_usb_irq_urb_submit(aml_hw);
-        auc_irq_urb_set(&aml_hw->usb->urb);
+        if (aml_hw->usb)
+            auc_irq_urb_set(&aml_hw->usb->urb);
         USB_BEGIN_LOCK();
         coex_flag = 1;
         USB_END_LOCK();

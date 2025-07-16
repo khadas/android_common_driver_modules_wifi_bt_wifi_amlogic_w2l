@@ -173,7 +173,6 @@ static void ipc_host_chan_switch_ind_handler(void *pthis)
     struct chan_switch_ind_info ind_info = {0};
     struct ipc_e2a_msg msg;
     struct mm_channel_pre_switch_ind * pre_ind = NULL;
-    struct mm_channel_switch_ind * ind = NULL;
 
     if (aml_bus_type == USB_MODE) {
         aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)&ind_info,
@@ -190,11 +189,7 @@ static void ipc_host_chan_switch_ind_handler(void *pthis)
         pre_ind->chan_index = ind_info.chan_index;
     } else if (ind_info.msg_id == MM_CHANNEL_SWITCH_IND) {
         msg.id = MM_CHANNEL_SWITCH_IND;
-        ind = (struct mm_channel_switch_ind *)msg.param;
-        ind->chan_index = ind_info.chan_index;
-        ind->roc = ind_info.roc;
-        ind->roc_tdls = ind_info.roc_tdls;
-        ind->vif_index = ind_info.vif_index;
+        memcpy(&msg.param, &ind_info, sizeof(struct chan_switch_ind_info));
     } else {
         return;
     }

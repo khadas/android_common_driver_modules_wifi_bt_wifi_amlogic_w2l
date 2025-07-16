@@ -376,30 +376,47 @@ void aml_scc_csa_finish(struct work_struct *ws)
     vif->ap.csa = NULL;
 }
 
-int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_vif *aml_vif, struct aml_sta *sta, struct cfg80211_chan_def chan_def)
+int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_sta *sta, struct aml_csa *csa)
 {
+    struct aml_vif *vif = csa->vif;
+    struct cfg80211_chan_def chan_def = csa->chandef;
     struct sk_buff *skb;
-    int ret = 0;
-    const u8 *peer = sta->mac_addr;
+    const u8 *peer = NULL;
     struct aml_csa_data* csa_data_p = NULL;
     u64 cookie;
     struct cfg80211_mgmt_tx_params params = {0,};
     u8 operating_class = 0;
+    int ret = 0;
+
+    if (sta) {
+        peer = sta->mac_addr;
+    }
+    else {
+        peer = BROADCAST_ADDRESS;
+        params.dont_wait_for_ack = true;
+    }
+
+    skb = netdev_alloc_skb(vif->ndev, sizeof(struct aml_csa_data));
+
+    if (!skb) {
+        WARN(1, "skb alloc fail");
+        return -ENOMEM;
+    }
 
     ieee80211_chandef_to_operating_class(&chan_def, &operating_class);
-    skb = netdev_alloc_skb(aml_vif->ndev,sizeof(struct aml_csa_data));
     csa_data_p = (struct aml_csa_data*)skb_put(skb, sizeof(struct aml_csa_data));
     csa_data_p->mac_header.frame_ctl = IEEE80211_STYPE_ACTION;
     csa_data_p->mac_header.duration_id = 0;
-    memcpy(csa_data_p->mac_header.da, peer,MAC_ADDR_LEN);
-    memcpy(csa_data_p->mac_header.sa, aml_vif->ndev->dev_addr,MAC_ADDR_LEN);
-    memcpy(csa_data_p->mac_header.bssid, aml_vif->ndev->dev_addr,MAC_ADDR_LEN);
+    csa_data_p->mac_header.seq_ctl = 0;
+    memcpy(csa_data_p->mac_header.da, peer, MAC_ADDR_LEN);
+    memcpy(csa_data_p->mac_header.sa, vif->ndev->dev_addr, MAC_ADDR_LEN);
+    memcpy(csa_data_p->mac_header.bssid, vif->ndev->dev_addr, MAC_ADDR_LEN);
     csa_data_p->extend_csa.category = WLAN_CATEGORY_PUBLIC;
     csa_data_p->extend_csa.action_code = WLAN_PUB_ACTION_EXT_CHANSW_ANN; //ACT_PUBLIC_EXT_CHL_SWITCH
-    csa_data_p->extend_csa.info[0] = CSA_BLOCK_TX;
+    csa_data_p->extend_csa.info[0] = csa->block_tx;
     csa_data_p->extend_csa.info[1] = operating_class;
     csa_data_p->extend_csa.info[2] = ieee80211_frequency_to_channel(chan_def.chan->center_freq);
-    csa_data_p->extend_csa.info[3] = CSA_COUNT;
+    csa_data_p->extend_csa.info[3] = csa->count;
     csa_data_p->csa_wrapper.ie = WLAN_EID_WIDE_BW_CHANNEL_SWITCH;
     csa_data_p->csa_wrapper.len = 3;
     /* New channel width */
@@ -425,7 +442,12 @@ int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_vif *aml_vif, struct a
         csa_data_p->csa_wrapper.info[2] = 0;
     params.len = skb->len;
     params.buf = skb->data;
-    ret = aml_start_mgmt_xmit(aml_vif, sta, &params, false, &cookie);
+
+    AML_INFO("dst:%pM, cfreq=%d, counter:%d, ret:%d\n",
+            peer, csa->chandef.chan->center_freq, csa->count, ret);
+
+    ret = aml_start_mgmt_xmit(vif, sta, &params, false, &cookie);
+    dev_kfree_skb(skb);
     return ret;
 }
 
@@ -463,21 +485,37 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
         }
     }
 
+    csa = kzalloc(sizeof(struct aml_csa), GFP_KERNEL);
+    if (!csa) {
+        AML_INFO("csa alloc fail");
+        return -ENOMEM;
+    }
+
+    memset(csa, 0, sizeof(struct aml_csa));
+    vif->ap.csa = csa;
+    csa->vif = vif;
+    csa->chandef = chan_def;
+    csa->block_tx = CSA_BLOCK_TX;
+    csa->count = CSA_COUNT;
+#ifdef CONFIG_ROKU
+    csa->status = CSA_STARTED;
+#endif
+
     memcpy(scc_csa_bcn,bcn_save,bcn->len);
     bcn_buf = scc_csa_bcn;
     pos = &scc_csa_bcn[bcn->len];
     *(pos + idx++) = WLAN_EID_CHANNEL_SWITCH; //ie
     *(pos + idx++) = 3; //len
-    *(pos + idx++) = CSA_BLOCK_TX;//block tx
+    *(pos + idx++) = csa->block_tx;//block tx
     *(pos + idx++) = ieee80211_frequency_to_channel(chan_def.chan->center_freq);//new chan no
-    *(pos + idx++) = CSA_COUNT;//count
+    *(pos + idx++) = csa->count;//count
     *(pos + idx++) = WLAN_EID_EXT_CHANSWITCH_ANN; //ie
     *(pos + idx++) = 4; //len
-    *(pos + idx++) = CSA_BLOCK_TX;//block tx
+    *(pos + idx++) = csa->block_tx;//block tx
     ieee80211_chandef_to_operating_class(&chan_def, &operating_class);
     *(pos + idx++) = operating_class;//new operating class
     *(pos + idx++) = ieee80211_frequency_to_channel(chan_def.chan->center_freq);//chan no
-    *(pos + idx++) = CSA_COUNT;//count
+    *(pos + idx++) = csa->count;//count
     /*add second channel offset ie for 40M width*/
     if (chan_def.width == NL80211_CHAN_WIDTH_40) {
         *(pos + idx++) = WLAN_EID_SECONDARY_CHANNEL_OFFSET; //ie
@@ -537,19 +575,6 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
 #endif
     }
 
-    csa = kzalloc(sizeof(struct aml_csa), GFP_KERNEL);
-    if (!csa) {
-        AML_INFO("csa alloc fail");
-        return -ENOMEM;
-    }
-
-    memset(csa, 0, sizeof(struct aml_csa));
-    vif->ap.csa = csa;
-    csa->vif = vif;
-    csa->chandef = chan_def;
-#ifdef CONFIG_ROKU
-    csa->status = CSA_STARTED;
-#endif
     /* Send new Beacon. FW will extract channel and count from the beacon */
     error = aml_send_bcn_change(aml_hw, vif->vif_index, buf.dma_addr, bcn->len + idx, bcn->head_len, bcn->tim_len, csa_oft);
     if (error) {
@@ -559,7 +584,7 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
     } else {
         INIT_WORK(&csa->work, aml_scc_csa_finish);
 #ifndef CONFIG_PT_MODE
-        aml_cfg80211_ch_switch_started_notify(vif->ndev, &csa->chandef, 0, CSA_COUNT, CSA_BLOCK_TX);
+        aml_cfg80211_ch_switch_started_notify(vif->ndev, &csa->chandef, 0, csa->count, csa->block_tx);
 #endif
     }
 
@@ -656,7 +681,7 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
                 }
 #endif
 
-                AML_INFO("chan %d, bw:%s --> chan %d, bw:%s ",
+                AML_INFO("chan %d, bw:%s --> chan %d, bw:%s",
                     aml_ieee80211_freq_to_chan(cur_chdef.chan->center_freq, cur_chdef.chan->band),
                     chan_width_trace[cur_chdef.width],
                     aml_ieee80211_freq_to_chan(target_chdef.chan->center_freq, target_chdef.chan->band),
@@ -664,15 +689,13 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
 
                 if (!(list_empty(&vif->ap.sta_list)) && scc_use_csa) {
                     struct aml_sta *sta, *tmp;
+                    aml_scc_channel_switch(aml_hw, vif, target_chdef);
+                    aml_csa_send_action(aml_hw, NULL, vif->ap.csa);
                     list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
                         if (sta->valid) {
-                            int ret;
-                            aml_ps_bh_enable(aml_hw, sta, 1);//we always consider peer is sleep
-                            ret = aml_csa_send_action(aml_hw, vif, sta, target_chdef);
-                            AML_INFO("send csa action to :%pM, ret:%d", sta->mac_addr, ret);
+                            aml_csa_send_action(aml_hw, sta, vif->ap.csa);
                         }
                     }
-                    aml_scc_channel_switch(aml_hw, vif, target_chdef);
                 }
                 else {
                     if (!aml_scc_change_beacon_ht_ie(vif->aml_hw->wiphy,vif->ndev,target_chdef)) {
@@ -717,6 +740,7 @@ int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr)
             {
                 struct cfg80211_chan_def cur_chdef;
                 struct cfg80211_chan_def target_chdef;
+                struct aml_sta *sta, *tmp;
 
                 cur_chdef = vif->aml_hw->chanctx_table[vif->ch_index].chan_def;
                 target_chdef = vif->go_home_channel;
@@ -732,18 +756,13 @@ int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr)
                     return 0;
                 }
 
-                if (!(list_empty(&vif->ap.sta_list)) && scc_use_csa) {
-                    struct aml_sta *sta, *tmp;
-                    list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
-                        if (sta->valid) {
-                            int ret;
-                            aml_ps_bh_enable(aml_hw, sta, 1);//we always consider peer is sleep
-                            ret = aml_csa_send_action(aml_hw, vif, sta, target_chdef);
-                            AML_INFO("send csa action to :%pM, ret:%d", sta->mac_addr, ret);
-                        }
+                aml_scc_channel_switch(aml_hw, vif, target_chdef);
+                aml_csa_send_action(aml_hw, NULL, vif->ap.csa);
+                list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
+                    if (sta->valid) {
+                        aml_csa_send_action(aml_hw, sta, vif->ap.csa);
                     }
                 }
-                aml_scc_channel_switch(aml_hw, vif, target_chdef);
                 break;
             }
             default:

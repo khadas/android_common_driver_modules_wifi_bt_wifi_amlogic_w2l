@@ -37,6 +37,16 @@ static struct BAND_INFO {
     unsigned char util_busy;
 }g_bandInfo;
 
+
+enum {
+    PNO_SEC_MODE_NONE = 0,
+    PNO_SEC_MODE_OPEN,
+    PNO_SEC_MODE_WEP,
+    PNO_SEC_MODE_WPA,
+    PNO_SEC_MODE_WPA2,
+    PNO_SEC_MODE_MAX
+};
+
 #define AML_PROC_HDL_SSEQ(_name, _show, _write) \
         { .name = _name, .type = AML_PROC_HDL_TYPE_SSEQ, .u.show = (int (*)(struct seq_file *, void *))_show, .write = _write }
 
@@ -1432,27 +1442,48 @@ static ssize_t aml_sysfs_wake_on_pno_read(struct device *dev, struct device_attr
 }
 
 static ssize_t aml_sysfs_wake_on_pno_write(struct device *dev, struct device_attribute *attr,
-			 const char *user_buf, size_t count)
+                                            const char *user_buf, size_t count)
 {
     struct net_device *ndev = container_of(dev, struct net_device, dev);
     struct aml_vif *vif = netdev_priv(ndev);
     struct aml_hw *aml_hw = vif->aml_hw;
-    char buf[10] = {0};
-    u8 new_state;
-    bool len = min_t(size_t, sizeof(buf), count);
+    u8 new_state = *user_buf - 48;;
 
-    if (copy_from_user(buf , user_buf, len)) {
-        AML_INFO("copy_from_user fail\n");
-        return -EFAULT;
-    }
-
-    new_state = buf[0] - '0';
-    AML_INFO("input param:%c, new_state:%d, old_state:%d\n", buf[0], new_state, aml_hw->customer_priv.wake_on_pno);
+    AML_INFO("new_state:%d, old_state:%d\n", new_state, aml_hw->customer_priv.wake_on_pno);
     aml_hw->customer_priv.wake_on_pno = new_state;
 
     return count;
 }
 static SYSFS_RW_FILE_OPS(wake_on_pno);
+
+static ssize_t aml_sysfs_pno_sec_mode_read(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    struct net_device *ndev = container_of(dev, struct net_device, dev);
+    struct aml_vif *vif = netdev_priv(ndev);
+    struct aml_hw *aml_hw = vif->aml_hw;
+
+    AML_INFO("pno_sec_mode = %d\n", aml_hw->customer_priv.pno_sec_mode);
+    return sprintf(buf, "pno_sec_mode: %d\n", aml_hw->customer_priv.pno_sec_mode);
+}
+
+static ssize_t aml_sysfs_pno_sec_mode_write(struct device *dev, struct device_attribute *attr,
+                                const char *user_buf, size_t count)
+{
+    struct net_device *ndev = container_of(dev, struct net_device, dev);
+    struct aml_vif *vif = netdev_priv(ndev);
+    struct aml_hw *aml_hw = vif->aml_hw;
+    unsigned char sec_mode = *user_buf - 48;
+
+    if (sec_mode >= PNO_SEC_MODE_MAX) {
+        AML_INFO("error input, pno_sec_mode = %d\n", sec_mode);
+        return -EFAULT;
+    }
+
+    aml_hw->customer_priv.pno_sec_mode = sec_mode;
+    return count;
+}
+static SYSFS_RW_FILE_OPS(pno_sec_mode);
+
 
 /************************ P2P *********************************/
 
@@ -1951,6 +1982,7 @@ static struct attribute *aml_sysfs_sta_entries[] = {
     &dev_attr_band_info.attr,
     &dev_attr_band_query_flag.attr,
     &dev_attr_wake_on_pno.attr,
+    &dev_attr_pno_sec_mode.attr,
     NULL,
 };
 

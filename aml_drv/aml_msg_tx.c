@@ -4056,6 +4056,22 @@ int _aml_set_efuse(struct aml_vif *aml_vif, u32 addr, u32 value)
     return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
 }
 
+int _aml_set_rx_bw_nss(struct aml_vif *aml_vif, u8 bw, u8 nss)
+{
+    struct aml_hw *aml_hw = aml_vif->aml_hw;
+    struct rx_bw_nss_param *req = NULL;
+    req = aml_priv_msg_zalloc(MM_SUB_SET_RX_BW_NSS, sizeof(struct rx_bw_nss_param));
+    if (!req)
+        return -ENOMEM;
+
+    req->bw = bw;
+    req->nss = nss;
+    req->vif_idx = aml_vif->vif_index;
+
+    /* coverity[leaked_storage] - req will be freed later */
+    return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
+}
+
 #ifdef CONFIG_AML_RECOVERY
 int aml_fw_reset(struct aml_hw *aml_hw, uint32_t mode)
 {

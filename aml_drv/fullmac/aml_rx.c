@@ -44,6 +44,8 @@ struct vendor_radiotap_hdr {
 
 struct hecapa_from_assocreq g_hecapa_from_assocreq = {0};
 
+extern void aml_del_sta(struct aml_vif *aml_vif, const u8 *mac_addr, u32 freq);
+
 /**
  * aml_rx_get_vif - Return pointer to the destination vif
  *
@@ -488,6 +490,15 @@ static void aml_rx_mgmt(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
 #ifdef DRV_P2P_SCC_MODE
             aml_rx_parse_p2p_chan_list(skb->data, skb->len);
 #endif
+        }
+        else if (((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER))
+            && (ieee80211_is_auth(mgmt->frame_control))) {
+            struct aml_sta *sta = aml_get_sta(aml_hw, mgmt->sa);
+            if (sta) {
+                AML_INFO("sta try connect, but sta_idx:%d exist, addr:%pM", sta->sta_idx, sta->mac_addr);
+                aml_del_sta(aml_vif, sta->mac_addr, sta->center_freq);
+                return;
+            }
         }
         cfg80211_rx_mgmt(&aml_vif->wdev, hw_rxhdr->phy_info.phy_prim20_freq,
                          rxvect->rssi1, skb->data, skb->len, 0);

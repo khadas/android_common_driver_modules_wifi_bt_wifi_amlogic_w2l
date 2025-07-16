@@ -208,11 +208,18 @@ static inline int aml_rx_chan_switch_ind(struct aml_hw *aml_hw,
     struct aml_sta *aml_sta;
 #endif
     struct aml_vif *aml_vif;
-    int chan_idx = ((struct mm_channel_switch_ind *)msg->param)->chan_index;
-    bool roc_req = ((struct mm_channel_switch_ind *)msg->param)->roc;
-    bool roc_tdls = ((struct mm_channel_switch_ind *)msg->param)->roc_tdls;
+    struct chan_switch_ind_info *switch_info = (struct chan_switch_ind_info *)msg->param;
+    int chan_idx = switch_info->chan_index;
+    bool roc_req = switch_info->roc;
+    bool roc_tdls = switch_info->roc_tdls;
+    bool scan = switch_info->scan;
 
-    //AML_INFO("chan_idx:%d, req:%d, tdls:%d", chan_idx, roc_req, roc_tdls);
+    if (scan) {
+#ifdef CONFIG_ROKU
+        AML_INFO("Scan CH:%d, scan_ch_ms:%d", switch_info->chan_no, switch_info->duration_us / 1000);
+#endif
+        return 0;
+    }
 
     REG_SW_SET_PROFILING_CHAN(aml_hw, SW_PROF_CHAN_CTXT_SWTCH_BIT);
 
@@ -484,7 +491,6 @@ static inline int aml_rx_remain_on_channel_exp_ind(struct aml_hw *aml_hw,
 
     aml_tx_cfm_wait_rsp(aml_hw, false, (u8 *)__func__, __LINE__);
     trace_roc_exp(aml_vif->vif_index);
-    aml_txq_offchan_deinit(aml_vif);
 
     AML_INFO("roc internal=%d, on_chan=%d cookie:%px\n",aml_hw->roc->internal, aml_hw->roc->on_chan, aml_hw->roc);
     if (!aml_hw->roc->internal && aml_hw->roc->on_chan) {
@@ -497,6 +503,7 @@ static inline int aml_rx_remain_on_channel_exp_ind(struct aml_hw *aml_hw,
     kfree(aml_hw->roc);
     aml_hw->roc = NULL;
     spin_unlock_bh(&aml_hw->roc_lock);
+    aml_txq_offchan_deinit(aml_vif);
 
 #endif /* CONFIG_AML_SOFTMAC */
     aml_hw->roc_is_canceling = false;
@@ -683,6 +690,8 @@ static inline int aml_rx_csa_counter_ind(struct aml_hw *aml_hw,
             netdev_err(vif->ndev, "CSA counter update but no active CSA");
 
 #endif
+        if (ind->csa_count == 2)
+            aml_csa_send_action(aml_hw, NULL, vif->ap.csa);
     }
 
     return 0;

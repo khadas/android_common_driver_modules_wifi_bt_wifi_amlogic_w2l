@@ -8,6 +8,7 @@
 typedef enum {
     RF_TYPE_HIGH_PERFORMANCE = 0,
     RF_TYPE_LOW_POWER,
+    RF_TYPE_UNREADY,
     RF_TYPE_MAX,
 } RF_TYPE_ENUM;
 
@@ -914,5 +915,11 @@ typedef union FI_CMDFIFO_PARAM
     struct Phy_Interface_Param phy_interface_cmd;
     struct PagelenCmd page_len_cmd;
 } FI_CMDFIFO_PARAM;
+
+struct rx_bw_nss_param {
+    unsigned char bw;
+    unsigned char nss;
+    unsigned char vif_idx;
+};
 
 #endif

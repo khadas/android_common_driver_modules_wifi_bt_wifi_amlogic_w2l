@@ -547,13 +547,13 @@ unsigned int g_rf_cfg_type = RF_TYPE_HIGH_PERFORMANCE;
 
 TXPWR_5G_CFG_T txpwr_5g_wf0_LP[] = {
     //pa_gain  da_gain  da_fine_gain  dac_amp_ctrl  lpf_offset  slice_start_idx  tx_ex_gain
-    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x0000003e,   0, 0x00000000},
-    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x0000003e,   6, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x00000000,   0, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x00000000,   6, 0x00000000},
     {0x00000007, 0x0000000C, 0x00000003, 0x00000002, 0x00000000,  14, 0x00000048},
     {0x00000007, 0x00000003, 0x00000003, 0x00000002, 0x00000000,  21, 0x00000090},
     {0x00000003, 0x00000003, 0x00000003, 0x00000002, 0x00000000,  27, 0x000000D8},
-    {0x00000006, 0x0000000F, 0x00000003, 0x00000005, 0x0000003e,   0, 0x00000000},
-    {0x00000006, 0x0000000C, 0x00000003, 0x00000004, 0x0000003e,   6, 0x00000120},
+    {0x00000006, 0x0000000F, 0x00000003, 0x00000005, 0x00000000,   0, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000004, 0x00000000,   6, 0x00000120},
     {0x00000006, 0x00000003, 0x00000003, 0x00000005, 0x00000000,  14, 0x00000048},
     {0x00000006, 0x00000001, 0x00000003, 0x00000005, 0x00000000,  21, 0x00000090},
     {0x00000002, 0x00000001, 0x00000003, 0x00000005, 0x00000000,  27, 0x000000D8}
@@ -561,8 +561,8 @@ TXPWR_5G_CFG_T txpwr_5g_wf0_LP[] = {
 
 TXPWR_5G_CFG_T txpwr_5g_wf1_LP[] = {
     //pa_gain  da_gain  da_fine_gain  dac_amp_ctrl  lpf_offset  slice_start_idx  tx_ex_gain
-    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x0000003e,   0, 0x00000000},
-    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x0000003e,  6, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x00000000,   0, 0x00000000},
+    {0x00000006, 0x0000000C, 0x00000003, 0x00000006, 0x00000000,   6, 0x00000000},
     {0x00000007, 0x0000000C, 0x00000003, 0x00000002, 0x00000000,  14, 0x00000048},
     {0x00000007, 0x00000003, 0x00000003, 0x00000002, 0x00000000,  21, 0x00000090},
     {0x00000003, 0x00000001, 0x00000003, 0x00000002, 0x00000000,  27, 0x000000D8},
@@ -963,6 +963,7 @@ static void aml_del_csa(struct aml_vif *vif)
 {
     struct aml_hw *aml_hw = vif->aml_hw;
     struct aml_csa *csa = vif->ap.csa;
+    AML_INFO("del csa:%p\n", csa);
 
     if (!csa)
         return;
@@ -4352,6 +4353,8 @@ static int aml_cfg80211_channel_switch(struct wiphy *wiphy,
     vif->ap.csa = csa;
     csa->vif = vif;
     csa->chandef = params->chandef;
+    csa->block_tx = params->block_tx;
+    csa->count = params->count;
 
     /* Send new Beacon. FW will extract channel and count from the beacon */
     error = aml_send_bcn_change(aml_hw, vif->vif_index, buf.dma_addr,
@@ -4364,14 +4367,13 @@ static int aml_cfg80211_channel_switch(struct wiphy *wiphy,
 #ifndef CONFIG_PT_MODE
         aml_cfg80211_ch_switch_started_notify(dev, &csa->chandef, 0, params->count, params->block_tx);
 #endif
+        aml_csa_send_action(aml_hw, NULL, csa);
+
         if (!list_empty(&vif->ap.sta_list)) {
             struct aml_sta *sta, *tmp;
             list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
                 if (sta->valid) {
-                    int ret;
-                    aml_ps_bh_enable(aml_hw, sta, 1);//we always consider peer is sleep
-                    ret = aml_csa_send_action(aml_hw, vif, sta, csa->chandef);
-                    AML_INFO("send csa action to :%pM, ret:%d", sta->mac_addr, ret);
+                    aml_csa_send_action(aml_hw, sta, csa);
                 }
             }
         }
@@ -5688,14 +5690,30 @@ extern bool suspend_need_fill_urb;
 
 void aml_check_usb_device_status(struct aml_hw *aml_hw)
 {
-    int ret;
-    struct urb *urb = &aml_hw->usb->urb;
-    struct usb_ctrlrequest *req = &aml_hw->usb->req;
-
+    int ret = 0;
+    struct urb *urb = NULL;
+    struct usb_ctrlrequest *req = NULL;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
-    struct device_link * dev_link = device_link_add(&aml_hw->wiphy->dev, &g_udev->dev, DL_FLAG_PM_RUNTIME);
+    struct device_link *dev_link = NULL;
 #endif
 
+    if (!aml_hw || !aml_hw->usb) {
+        AML_ERR("params err.");
+        return;
+    }
+
+    urb = &aml_hw->usb->urb;
+    if (!urb) {
+        AML_ERR("urb err.");
+        return;
+    }
+
+    req = &aml_hw->usb->req;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
+    if (aml_hw->wiphy && g_udev) {
+        dev_link = device_link_add(&aml_hw->wiphy->dev, &g_udev->dev, DL_FLAG_PM_RUNTIME);
+    }
+#endif
     // If the USB has been re-enumerated and the usb_dev has changed,
     // the device information corresponding to aml_hw needs to be updated,
     // and the URB needs to be refilled
@@ -5703,9 +5721,11 @@ void aml_check_usb_device_status(struct aml_hw *aml_hw)
     {
         suspend_need_fill_urb = false;
         AML_INFO(" suspend_need_fill_urb\n");
-        dev_set_drvdata(&g_udev->dev, aml_hw);
+        if (g_udev)
+            dev_set_drvdata(&g_udev->dev, aml_hw);
         aml_hw->dev = aml_platform_get_dev(aml_hw->plat);
-        set_wiphy_dev(aml_hw->wiphy, aml_hw->dev);
+        if (aml_hw->wiphy && aml_hw->dev)
+            set_wiphy_dev(aml_hw->wiphy, aml_hw->dev);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
         if (!dev_link) {
             AML_INFO("device_link_add fail\n");
@@ -5713,14 +5733,15 @@ void aml_check_usb_device_status(struct aml_hw *aml_hw)
             AML_INFO("device_link_add success\n");
         }
 #endif
-        usb_fill_control_urb(urb,
-           g_udev,
-           usb_rcvctrlpipe(g_udev, USB_EP0),
-           (unsigned char *)req,
-           aml_hw->usb->fw_ptrs,
-           sizeof(aml_hw->usb->fw_ptrs),
-           aml_irq_usb_hdlr,
-           aml_hw);
+        if (g_udev)
+            usb_fill_control_urb(urb,
+               g_udev,
+               usb_rcvctrlpipe(g_udev, USB_EP0),
+               (unsigned char *)req,
+               aml_hw->usb->fw_ptrs,
+               sizeof(aml_hw->usb->fw_ptrs),
+               aml_irq_usb_hdlr,
+               aml_hw);
     }
     else {
        AML_INFO("usb device no need update\n");

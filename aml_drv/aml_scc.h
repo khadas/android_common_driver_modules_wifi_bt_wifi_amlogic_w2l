@@ -46,7 +46,7 @@ void aml_scc_init(void);
 void aml_scc_deinit(void);
 void aml_check_scc(void);
 void aml_scc_p2p_action_restore(u8 *buf, u32* len_diff);
-int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_vif *aml_vif, struct aml_sta *sta, struct cfg80211_chan_def chan_def);
+int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_sta *sta, struct aml_csa *csa);
 #ifdef CONFIG_ROKU
 int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr);
 #endif

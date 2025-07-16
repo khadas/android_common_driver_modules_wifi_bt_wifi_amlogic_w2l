@@ -241,6 +241,7 @@ int _aml_set_tx_lft(struct aml_hw *aml_hw, u32 tx_lft);
 int aml_set_ldpc_tx(struct aml_hw *aml_hw, struct aml_vif *aml_vif);
 int _aml_set_stbc(struct aml_hw *aml_hw, u8 vif_idx, u8 stbc_on);
 int aml_set_temp_start(struct aml_hw *aml_hw);
+int _aml_set_rx_bw_nss(struct aml_vif *aml_vif, u8 bw, u8 nss);
 
 int aml_mdns_reset_all(struct aml_hw *aml_hw);
 int aml_mdns_set_offload_state(struct aml_hw *aml_hw, int enable);

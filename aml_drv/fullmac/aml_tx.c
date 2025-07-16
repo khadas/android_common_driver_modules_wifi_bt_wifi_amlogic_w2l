@@ -39,6 +39,8 @@
 #endif
 #include "aml_scc.h"
 
+const unsigned char BROADCAST_ADDRESS[MAC_ADDR_LEN] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+
 static const char *sp_frame_status_trace[] = {
     [SP_STATUS_TX_START] = "[SP FRAME TX]",
     [SP_STATUS_RX] = "[SP FRAME RX]",
@@ -1530,8 +1532,9 @@ uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E 
                             }
                 }
                 else if (action_code == WLAN_PUB_ACTION_EXT_CHANSW_ANN) {
+                    struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)buf;
                     ret |= AML_CSA_ACTION_FRAME;
-                    offset += snprintf(p + offset,sizeof(str) - offset, "CSA ACTION:%d", action_code);
+                    offset += snprintf(p + offset,sizeof(str) - offset, "csa action, da:%pM", mgmt->da);
                 }
                 else {
                     offset += snprintf(p + offset,sizeof(str) - offset, "action code:%d ", action_code);
@@ -1565,6 +1568,7 @@ uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E 
             return ret;
         }
         case ASSOC_RSP_TYPE: {
+            ret |= AML_SP_FRAME;
             offset += sprintf(p + offset, sp_frame_status_trace[sp_status]);
             offset += sprintf(p + offset, "vif:%d, ASSOC_RSP", vif->vif_index);
             p[offset] = '\0';
@@ -1965,14 +1969,17 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
     data = skb_put(skb, frame_len);
     memcpy(data, params->buf, frame_len);
     sp_mgmt_ret = aml_filter_sp_mgmt_frame(vif, data, SP_STATUS_TX_START, frame_len, &len_diff, (uintptr_t)skb);
+
     if ((sp_mgmt_ret & AML_DPP_ACTION_FRAME) && offchan) {
         txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
         AML_INFO("DPP change txq ---> off chan");
     }
+
     if (len_diff) {
         AML_INFO("[P2P SCC] frame_len:%d frame_len_diff:%d", frame_len, len_diff);
         frame_len -= len_diff;
     }
+
     robust = ieee80211_is_robust_mgmt_frame(skb);
 
     /* Update CSA counter if present */
@@ -2021,15 +2028,22 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
     desc->host.vif_idx = vif->vif_index;
     desc->host.tid = 0xFF;
     desc->host.flags = TXU_CNTRL_MGMT;
+
     if (sp_mgmt_ret & AML_SP_FRAME) {
         desc->host.flags |= TXU_CNTRL_SP_FRAME;
     }
 
-    if (robust)
+    if (robust) {
         desc->host.flags |= TXU_CNTRL_MGMT_ROBUST;
+    }
 
-    if (params->no_cck)
+    if (params->dont_wait_for_ack)  {
+        memcpy(desc->host.eth_dest_addr.array, BROADCAST_ADDRESS, ETH_ALEN);
+    }
+
+    if (params->no_cck) {
         desc->host.flags |= TXU_CNTRL_MGMT_NO_CCK;
+    }
 
     if (aml_bus_type == PCIE_MODE) {
         /* store Tx info in skb headroom */
@@ -2425,11 +2439,15 @@ int aml_tx_cfm_task(void *data)
                     sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm.status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (uintptr_t)skb);
                     sw_txhdr->frame_len = len_diff;
                     if (sp_ret & AML_CSA_ACTION_FRAME) {
-                        AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
-                            cfm.status.acknowledged, (sw_txhdr->aml_sta) ? sw_txhdr->aml_sta->sta_idx : 0xFF);
+                        struct aml_csa *csa = sw_txhdr->aml_vif->ap.csa;
+                        struct aml_sta *sta = sw_txhdr->aml_sta;
 
-                        if (!cfm.status.acknowledged && sw_txhdr->aml_vif->ap.csa) {
-                            AML_INFO("retry csa action");
+                        AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
+                            cfm.status.acknowledged, sta ? sta->sta_idx : 0xFF);
+
+                        if (!cfm.status.acknowledged && csa) {
+                            AML_INFO("retry csa action, count:%d\n", csa->count);
+                            mgmt->u.action.u.ext_chan_switch.data.count = csa->count;
                             aml_tx_retry(aml_hw, skb, sw_txhdr, cfm.status);
                             continue;
                         }
@@ -2629,11 +2647,15 @@ int aml_txdatacfm(void *pthis, void *arg)
             sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm->status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (uintptr_t)skb);
             sw_txhdr->frame_len = len_diff;
             if (sp_ret & AML_CSA_ACTION_FRAME) {
-                AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
-                    cfm->status.acknowledged, (sw_txhdr->aml_sta) ? sw_txhdr->aml_sta->sta_idx : 0xFF);
+                struct aml_csa *csa = sw_txhdr->aml_vif->ap.csa;
+                struct aml_sta *sta = sw_txhdr->aml_sta;
 
-                if (!cfm->status.acknowledged && sw_txhdr->aml_vif->ap.csa) {
-                    AML_INFO("retry csa action");
+                AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
+                    cfm->status.acknowledged, sta ? sta->sta_idx : 0xFF);
+
+                if (!cfm->status.acknowledged && csa) {
+                    AML_INFO("retry csa action, count:%d\n", csa->count);
+                    mgmt->u.action.u.ext_chan_switch.data.count = csa->count;
                     aml_tx_retry(aml_hw, skb, sw_txhdr, cfm->status);
                     return 0;
                 }
