@@ -24,7 +24,7 @@
  *  PR  = 20 + nice
  * where nice range is -20 to 19
  * PR = 0 to 39 which is same as 100 to 139.
- * */
+ */
 #if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 16, 20)
 #define AML_TASK_FUNC(data, name, func) do { \
     struct aml_hw *aml_hw = (struct aml_hw *)data; \

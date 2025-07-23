@@ -1,4 +1,11 @@
 
+/* SPDX-License-Identifier: GPL-2.0 */
+/*
+* Copyright (C) 202X Original Author (retain original author information)
+* Copyright (C) 202X Amlogic, Inc. All rights reserved.
+*
+* Description:
+*/
 #define AML_MODULE  COMMON
 
 #include <linux/version.h>
@@ -178,30 +185,33 @@ int _aml_sdio_request_buffer(unsigned char func_num,
     AML_PROF_CNT(cmd53, nbytes);
     /* Claim host controller */
     sdio_claim_host(func);
+    if (bus_state_detect.bus_err) {
+        AML_ERR("sdio bus request buffer error \n");
 
-    if (write && !fifo)
-    {
-        /* write, increment */
-        align_nbytes = sdio_align_size(func, nbytes);
-        err_ret = sdio_memcpy_toio(func, addr, buf, align_nbytes);
+    } else {
+        if (write && !fifo)
+        {
+            /* write, increment */
+            align_nbytes = sdio_align_size(func, nbytes);
+            err_ret = sdio_memcpy_toio(func, addr, buf, align_nbytes);
+        }
+        else if (write)
+        {
+            /* write, fifo */
+            err_ret = sdio_writesb(func, addr, buf, align_nbytes);
+        }
+        else if (fifo)
+        {
+            /* read */
+            err_ret = sdio_readsb(func, buf, addr, align_nbytes);
+        }
+        else
+        {
+            /* read */
+            align_nbytes = sdio_align_size(func, nbytes);
+            err_ret = sdio_memcpy_fromio(func, buf, addr, align_nbytes);
+        }
     }
-    else if (write)
-    {
-        /* write, fifo */
-        err_ret = sdio_writesb(func, addr, buf, align_nbytes);
-    }
-    else if (fifo)
-    {
-        /* read */
-        err_ret = sdio_readsb(func, buf, addr, align_nbytes);
-    }
-    else
-    {
-        /* read */
-        align_nbytes = sdio_align_size(func, nbytes);
-        err_ret = sdio_memcpy_fromio(func, buf, addr, align_nbytes);
-    }
-
     /* Release host controller */
     sdio_release_host(func);
     AML_PROF_CNT(cmd53, 0);
@@ -386,7 +396,7 @@ void aml_sdio_shutdown(struct device *device)
     //notify bt wifi will go shutdown
     aml_sdio_random_word_write(RG_AON_A16, aml_sdio_random_word_read(RG_AON_A16) | BIT(28));
 
-    //prevrnt msg_send & reg read_write
+    //prevent msg_send & reg read_write
     atomic_set(&g_wifi_pm.is_shut_down, 1);
 }
 

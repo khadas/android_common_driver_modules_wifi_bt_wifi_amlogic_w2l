@@ -1,4 +1,4 @@
-AML_VERS_NUM=v1.16.10_2025-07.16-w2l driver:c83897069 fw:cc5ce8ed
+AML_VERS_NUM=v1.16.11_2025-07.23-w2l driver:ac4836e17 fw:677bc48d
 # KERNELDIR ?= /usr/lib/modules/$(shell uname -r)/build
 PWD=$(shell pwd)
 ifeq ($(ARCH),)
@@ -173,7 +173,7 @@ CONFIG_AML_RX_BIGSIZE ?= n
 #support NAPI
 CONFIG_AML_NAPI ?= y
 
-# support MDNS_OFFLOAD featrue
+# support MDNS_OFFLOAD feature
 CONFIG_MDNS_OFFLOAD_FEATURE ?= y
 
 # support rf low power feature

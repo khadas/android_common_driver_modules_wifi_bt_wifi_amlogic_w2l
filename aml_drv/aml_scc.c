@@ -378,8 +378,8 @@ void aml_scc_csa_finish(struct work_struct *ws)
 
 int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_sta *sta, struct aml_csa *csa)
 {
-    struct aml_vif *vif = csa->vif;
-    struct cfg80211_chan_def chan_def = csa->chandef;
+    struct aml_vif *vif;
+    struct cfg80211_chan_def chan_def;
     struct sk_buff *skb;
     const u8 *peer = NULL;
     struct aml_csa_data* csa_data_p = NULL;
@@ -387,6 +387,14 @@ int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_sta *sta, struct aml_c
     struct cfg80211_mgmt_tx_params params = {0,};
     u8 operating_class = 0;
     int ret = 0;
+
+    if (!csa) {
+        AML_WARN("csa null");
+        return -ENOMEM;
+    }
+
+    vif = csa->vif;
+    chan_def = csa->chandef;
 
     if (sta) {
         peer = sta->mac_addr;
@@ -654,8 +662,10 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
                         vif->go_home_channel = cur_chdef;
                     }
 #else
-                    AML_INFO("target is radar chan");
-                    break;
+                    if (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO) {
+                        AML_INFO("target is radar chan");
+                        break;
+                    }
 #endif
                 }
 

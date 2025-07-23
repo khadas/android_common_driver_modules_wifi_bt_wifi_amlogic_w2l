@@ -690,7 +690,7 @@ static inline int aml_rx_csa_counter_ind(struct aml_hw *aml_hw,
             netdev_err(vif->ndev, "CSA counter update but no active CSA");
 
 #endif
-        if (ind->csa_count == 2)
+        if ((ind->csa_count == 2) && (vif->ap.csa))
             aml_csa_send_action(aml_hw, NULL, vif->ap.csa);
     }
 
@@ -831,9 +831,6 @@ void aml_sta_notify_csa_ch_switch(struct aml_hw *aml_hw, struct ipc_e2a_msg *msg
         }
 
         if (AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION) {
-#ifdef CONFIG_AML_RECOVERY
-            aml_recy_flags_set(AML_RECY_CHECK_SCC);
-#endif
             aml_check_scc();
         }
 
@@ -1537,7 +1534,10 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
 
 #ifdef CONFIG_AML_RECOVERY
         /*recovery connect has no inetaddr_event,so check scc here */
-        aml_check_scc();
+        if (aml_recy_flags_chk(AML_RECY_CHECK_SCC)) {
+            aml_check_scc();
+            aml_recy_flags_clr(AML_RECY_CHECK_SCC);
+        }
 #endif
         if (pt_mode)
             aml_set_scan_hang(aml_vif, 1, (u8 *)__func__, __LINE__);
@@ -1908,7 +1908,7 @@ static inline int aml_rx_mesh_peer_update_ind(struct aml_hw *aml_hw,
                 aml_dbgfs_register_sta(aml_hw, aml_sta);
 
 #ifdef CONFIG_AML_BFMER
-                // TODO: update indication to contains vht capabilties
+                // TODO: update indication to contains vht capabilities
                 if (aml_hw->mod_params->bfmer)
                     aml_send_bfmer_enable(aml_hw, aml_sta, NULL);
 

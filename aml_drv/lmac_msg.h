@@ -361,7 +361,7 @@ enum mm_msg_tag
     MM_RSSI_STATUS_IND,
     /// Indication that CSA is done
     MM_CSA_FINISH_IND,
-    /// Indication that CSA is in prorgess (resp. done) and traffic must be stopped (resp. restarted)
+    /// Indication that CSA is in progress (resp. done) and traffic must be stopped (resp. restarted)
     MM_CSA_TRAFFIC_IND,
     /// Request to update the group information of a station
     MM_MU_GROUP_UPDATE_REQ,
@@ -526,6 +526,8 @@ enum mm_sub_a2e_tag {
     MM_SUB_RF_CALI_SETTING_PAARM_REQ,
     MM_SUB_TRIG_SEC_TEST,
     MM_SUB_SET_RX_BW_NSS,
+    MM_SUB_REGDOM_EN,
+    MM_SUB_PHY_CFG_MASKFILTER_REQ,
     /// the MAX
     MM_SUB_A2E_MAX,
     /// New members cannot be added below
@@ -1686,7 +1688,7 @@ struct scanu_sched_scan_start_req
     //to the specified band while deciding whether a better BSS is reported
     //using @relative_rssi. If delta is a negative number, the BSSs that
     //belong to the specified band will be penalized by delta dB in relative
-    //comparisions.
+    //comparisons.
     struct scanu_bss_select_adjust rssi_adjust;
 };
 
@@ -1931,7 +1933,7 @@ struct me_sta_add_req
     u8_l opmode;
     /// Index of the VIF the station is attached to
     u8_l vif_idx;
-    /// Whether the the station is TDLS station
+    /// Whether the station is TDLS station
     bool_l tdls_sta;
     /// Indicate if the station is TDLS link initiator station
     bool_l tdls_sta_initiator;
@@ -1955,7 +1957,7 @@ struct me_sta_del_req
 {
     /// Index of the station to be deleted
     u8_l sta_idx;
-    /// Whether the the station is TDLS station
+    /// Whether the station is TDLS station
     bool_l tdls_sta;
 };
 
@@ -3055,7 +3057,7 @@ struct ftm_done_ind
 
 struct mm_other_cmd {
     u32_l     mm_sub_index;
-    char      param[];        // lenght is dynamic
+    char      param[];        // length is dynamic
 };
 
 struct rf_write_req
@@ -3703,6 +3705,13 @@ struct send_action_req
     u8_l type;
     u8_l vif_idx;
 };
+
+/// Structure containing the parameters of the @ref MM_SUB_REGDOM_EN message.
+struct regdom_en_req
+{
+    uint32_t reg_en;
+};
+
 
 #ifdef CONFIG_AML_APF
 struct apf_capabilities

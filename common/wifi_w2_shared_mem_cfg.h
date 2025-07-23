@@ -1,7 +1,14 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+/*
+* Copyright (C) 202X Original Author (retain original author information)
+* Copyright (C) 202X Amlogic, Inc. All rights reserved.
+*
+* Description:
+*/
 #ifndef __WIFI_W2_SHARED_MEM_CFG_H__
 #define __WIFI_W2_SHARED_MEM_CFG_H__
 
-/* orignal patch_rxdesc bigger than mini patch_rxdesc 136 byte */
+/* original patch_rxdesc bigger than mini patch_rxdesc 136 byte */
 /* reference code patch_fwmain.c line 400 */
 #define SHARED_MEM_BASE_ADDR             (0x60000000)
 #define TXPAGE_DESC_ADDR                 (0x6000d07c) /* size 0x114  */
@@ -149,7 +156,7 @@ extern struct usb_trace_control usb_trace_ctrl;
 
 #define RX_HAS_DATA        BIT(0)
 
-// For debug excepiton and assert_err
+// For debug exception and assert_err
 #define DBG_INFO_LEN                   (1024)
 #define DBG_EXCEPTION_PATTERN          (0xC0DEEACE)
 #define DBG_ASSERT_PATTERN             (0xC0DEDEAD)
@@ -208,7 +215,7 @@ struct assert_info
 #define WIFI_CMD_CODE_LEN (2048)
 #endif
 
-#define HOST_CMD_COUNT 19
+#define HOST_CMD_COUNT 20
 #define HOST_CMD_SIZE_LONG (2048)
 #define HOST_CMD_SIZE (1024)
 #define HOST_CMD_CODE_ADDR (0x0006f800)

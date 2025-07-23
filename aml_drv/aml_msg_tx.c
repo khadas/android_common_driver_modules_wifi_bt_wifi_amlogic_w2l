@@ -33,6 +33,7 @@
 #include "aml_p2p.h"
 #include "aml_mdns_offload.h"
 #include "aml_main.h"
+#include "aml_regdom.h"
 
 const struct mac_addr mac_addr_bcst = {{0xFFFF, 0xFFFF, 0xFFFF}};
 extern struct aml_pm_type g_wifi_pm;
@@ -141,7 +142,7 @@ bool aml_msg_send_mtheod(int id)
 
 #ifdef CONFIG_AML_FULLMAC
 /**
- * copy_connect_ies -- Copy Association Elements in the the request buffer
+ * copy_connect_ies -- Copy Association Elements in the request buffer
  * send to the firmware
  *
  * @vif: Vif that received the connection request
@@ -153,7 +154,7 @@ bool aml_msg_send_mtheod(int id)
  * air. if FT is possible, send the FT elements (as received in update_ft_ies callback)
  * to the firmware
  *
- * In all other cases simply copy the list povided by the user space in the
+ * In all other cases simply copy the list provided by the user space in the
  * request buffer
  */
 static void copy_connect_ies(struct aml_vif *vif, struct sm_connect_req *req,
@@ -210,7 +211,7 @@ static void copy_connect_ies(struct aml_vif *vif, struct sm_connect_req *req,
  * FT over the air is possible if:
  * - auth_type = AUTOMATIC (if already set to FT then it means FT over DS)
  * - already associated to a FT BSS
- * - Target Mobility domain is the same as the curent one
+ * - Target Mobility domain is the same as the current one
  *
  * If FT is not possible return ie length of the connection info
  */
@@ -1868,6 +1869,8 @@ int aml_send_me_chan_config_req(struct aml_hw *aml_hw)
 {
     struct me_chan_config_req *req;
     struct wiphy *wiphy = aml_hw->wiphy;
+    unsigned char ofdm_power = 80;
+    unsigned char dsss_power = 80;
     int i;
 
     AML_DBG(AML_FN_ENTRY_STR);
@@ -1888,7 +1891,16 @@ int aml_send_me_chan_config_req(struct aml_hw *aml_hw)
             req->chan2G4[req->chan2G4_cnt].flags |= get_chan_flags(b->channels[i].flags);
             req->chan2G4[req->chan2G4_cnt].band = NL80211_BAND_2GHZ;
             req->chan2G4[req->chan2G4_cnt].freq = b->channels[i].center_freq;
-            req->chan2G4[req->chan2G4_cnt].tx_power = chan_to_fw_pwr(b->channels[i].max_power);
+            if (regdom_en != 1)
+            {
+                req->chan2G4[req->chan2G4_cnt].tx_power = chan_to_fw_pwr(b->channels[i].max_power);
+            } else
+            {
+                aml_regdom_table_pwr_get(aml_ieee80211_freq_to_chan(b->channels[i].center_freq, NL80211_BAND_2GHZ), NL80211_BAND_2GHZ, &ofdm_power, &dsss_power);
+                ofdm_power = ofdm_power & 0x7f;
+                dsss_power = dsss_power & 0x7f;
+                req->chan2G4[req->chan2G4_cnt].tx_power = aml_regdom_set_pwr(chan_to_fw_pwr(b->channels[i].max_power), aml_regdom_set_pwr(dsss_power, ofdm_power));
+            }
             req->chan2G4_cnt++;
             if (req->chan2G4_cnt == MAC_DOMAINCHANNEL_24G_MAX)
                 break;
@@ -1905,7 +1917,17 @@ int aml_send_me_chan_config_req(struct aml_hw *aml_hw)
             req->chan5G[req->chan5G_cnt].flags |= get_chan_flags(b->channels[i].flags);
             req->chan5G[req->chan5G_cnt].band = NL80211_BAND_5GHZ;
             req->chan5G[req->chan5G_cnt].freq = b->channels[i].center_freq;
-            req->chan5G[req->chan5G_cnt].tx_power = chan_to_fw_pwr(b->channels[i].max_power);
+            if (regdom_en != 1) {
+                req->chan5G[req->chan5G_cnt].tx_power = chan_to_fw_pwr(b->channels[i].max_power);
+            }
+            else
+            {
+                aml_regdom_table_pwr_get(aml_ieee80211_freq_to_chan(b->channels[i].center_freq, NL80211_BAND_5GHZ), NL80211_BAND_5GHZ, &ofdm_power, &dsss_power);
+                ofdm_power = ofdm_power & 0x7f;
+                dsss_power = dsss_power & 0x7f;
+                req->chan5G[req->chan5G_cnt].tx_power = aml_regdom_set_pwr(chan_to_fw_pwr(b->channels[i].max_power), aml_regdom_set_pwr(dsss_power, ofdm_power));
+                //req->chan5G[req->chan5G_cnt].tx_power = 80;
+            }
             req->chan5G_cnt++;
             if (req->chan5G_cnt == MAC_DOMAINCHANNEL_5G_MAX)
                 break;
@@ -2663,7 +2685,8 @@ int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     struct scanu_start_req *req;
     int i;
     uint8_t chan_flags = 0;
-
+    unsigned char dsss_power;
+    unsigned char ofdm_power;
     AML_INFO("vif:%d", aml_vif->vif_index);
 
     /* Build the SCANU_START_REQ message */
@@ -2743,7 +2766,27 @@ int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
         req->chan[i].band = chan->band;
         req->chan[i].freq = chan->center_freq;
         req->chan[i].flags = chan_flags | get_chan_flags(chan->flags);
-        req->chan[i].tx_power = chan_to_fw_pwr(chan->max_reg_power);
+        //used for scan country limit setting
+        if (regdom_en != 1)
+        {
+            req->chan[i].tx_power = chan_to_fw_pwr(chan->max_reg_power);
+        }
+        else
+        {
+            aml_regdom_table_pwr_get(aml_ieee80211_freq_to_chan(req->chan[i].freq, req->chan[i].band), req->chan[i].band, &ofdm_power, &dsss_power);
+            ofdm_power = ofdm_power & 0x7f;
+            dsss_power = dsss_power & 0x7f;
+
+            if (req->chan[i].band == NL80211_BAND_2GHZ)
+            {
+                req->chan[i].tx_power = (aml_regdom_set_pwr(chan_to_fw_pwr(chan->max_reg_power),  aml_regdom_set_pwr(dsss_power, ofdm_power))) / 4;
+            }
+            else
+            {
+                req->chan[i].tx_power = (aml_regdom_set_pwr(chan_to_fw_pwr(chan->max_reg_power),  ofdm_power)) / 4;
+            }
+        }
+
     }
 
     /* Send the SCANU_START_REQ message to LMAC FW */
@@ -2864,7 +2907,7 @@ int aml_send_mesh_start_req(struct aml_hw *aml_hw, struct aml_vif *vif,
     for (i = 0; i < band->n_bitrates; i++) {
         u16 rate = band->bitrates[i].bitrate;
 
-        /* Read value is in in units of 100 Kbps, provided value is in units
+        /* Read value is in units of 100 Kbps, provided value is in units
          * of 1Mbps, and multiplied by 2 so that 5.5 becomes 11 */
         rate = (rate << 1) / 10;
 
@@ -3555,7 +3598,11 @@ int aml_send_me_shutdown(struct aml_hw *aml_hw)
     int count = 0;
     bool msg_recv;
     unsigned int value;
-    AML_INFO(" aml_send_me_shutdown begin \n");
+
+    if (bus_state_detect.bus_err || bus_state_detect.is_recy_ongoing) {
+        AML_INFO("bus err %d, recy ongong %d\n", bus_state_detect.bus_err, bus_state_detect.is_recy_ongoing);
+        return 0;
+    }
 
     shutdown_req = aml_priv_msg_zalloc(MM_SUB_SHUTDOWN, 0);
     if (!shutdown_req)
@@ -3578,8 +3625,9 @@ int aml_send_me_shutdown(struct aml_hw *aml_hw)
     } while (!msg_recv);
 
 #ifdef SDIO_MODE_ON
-    if (aml_bus_type == SDIO_MODE)
+    if (aml_bus_type == SDIO_MODE) {
         while (aml_sdio_ack_irq(aml_hw));
+    }
 #endif
 
     AML_INFO(" shutdown_msg_send_ok! \n");
@@ -3971,13 +4019,11 @@ int aml_set_rf_gain_setting_param_req(struct aml_hw *aml_hw, rf_gain_setting_par
 
 int aml_set_rf_cali_setting_param_req(struct aml_hw *aml_hw,  rf_cali_setting_param_t *rf_cali_setting_param)
 {
-    struct rf_cali_setting_param_t *req;
+    rf_cali_setting_param_t *req;
     req = aml_priv_msg_zalloc(MM_SUB_RF_CALI_SETTING_PAARM_REQ, sizeof(rf_cali_setting_param_t));
 
     if (!req)
         return -ENOMEM;
-
-    AML_INFO("aml_set_rf_cali_setting_param_req size: 0x%08x\n", sizeof(rf_cali_setting_param_t));
 
     memcpy(req, rf_cali_setting_param, sizeof(rf_cali_setting_param_t));
 
@@ -3986,6 +4032,31 @@ int aml_set_rf_cali_setting_param_req(struct aml_hw *aml_hw,  rf_cali_setting_pa
     return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
 }
 
+int aml_set_phy_maskfilter_param_req(struct aml_hw *aml_hw, struct COUNTRY_PWR_LIMIT_CFG *country_pwr_limit_cfg, unsigned char ofdm_power)
+{
+    phy_maskfilter_cfg_param_t *req;
+    unsigned char shift_power;
+    req = aml_priv_msg_zalloc(MM_SUB_PHY_CFG_MASKFILTER_REQ, sizeof( phy_maskfilter_cfg_param_t));
+
+    if (!req)
+        return -ENOMEM;
+
+    shift_power = (ofdm_power >> 7);
+
+    if (shift_power)
+    {
+        memcpy(req, &country_pwr_limit_cfg->phy_maskfilter_cfg[1], sizeof( phy_maskfilter_cfg_param_t));
+    }
+    else
+    {
+        memcpy(req, &country_pwr_limit_cfg->phy_maskfilter_cfg[0], sizeof( phy_maskfilter_cfg_param_t));
+    }
+
+    req->ofdm_power = ofdm_power;
+
+    /* coverity[leaked_storage] - req will be freed later */
+    return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
+}
 
 int _aml_enable_wf(struct aml_vif *aml_vif, u32 wfflag)
 {
@@ -4805,6 +4876,20 @@ int aml_send_sync_trace(struct aml_hw *aml_hw)
 
     /* coverity[leaked_storage] - sync_trace will be freed later */
     return aml_priv_send_msg(aml_hw, sync_trace, 0, 0, NULL);
+}
+
+int aml_regdom_en(struct aml_hw *aml_hw, uint32_t reg_en)
+{
+    struct regdom_en_req *req = NULL;
+
+    req = aml_priv_msg_zalloc(MM_SUB_REGDOM_EN, sizeof(struct regdom_en_req));
+    if (!req)
+        return -ENOMEM;
+    memset((void *)req, 0,sizeof(struct regdom_en_req));
+    req->reg_en = reg_en;
+
+    /* coverity[leaked_storage] - req will be freed later */
+    return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
 }
 
 int aml_send_dhcp_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif, uint8_t work)

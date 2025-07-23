@@ -1,3 +1,10 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+/*
+* Copyright (C) 202X Original Author (retain original author information)
+* Copyright (C) 202X Amlogic, Inc. All rights reserved.
+*
+* Description:
+*/
 #define AML_MODULE          SDIO
 #define AML_FMT             AML_FMT_M
 
@@ -81,16 +88,19 @@ static int _aml_sdio_request_byte(unsigned char func_num,
     AML_PROF_HI(cmd52);
     /* Claim host controller */
     sdio_claim_host(func);
+    if (bus_state_detect.bus_err) {
+        AML_ERR("sdio bus request byte error \n");
 
-    if (write) {
-        /* CMD52 Write */
-        sdio_writeb(func, *kmalloc_buf, reg_addr, &err_ret);
+    } else {
+        if (write) {
+            /* CMD52 Write */
+            sdio_writeb(func, *kmalloc_buf, reg_addr, &err_ret);
+        }
+        else {
+            /* CMD52 Read */
+            *byte = sdio_readb(func, reg_addr, &err_ret);
+        }
     }
-    else {
-        /* CMD52 Read */
-        *byte = sdio_readb(func, reg_addr, &err_ret);
-    }
-
     /* Release host controller */
     sdio_release_host(func);
     AML_PROF_LO(cmd52);
@@ -202,10 +212,9 @@ int aml_sdio_bottom_write(unsigned char func_num, unsigned int addr, void *buf, 
     AML_BT_WIFI_MUTEX_ON();
     kmalloc_buf = (unsigned char *)g_func_kmalloc_buf;
     memcpy(kmalloc_buf, buf, len);
-
     result = _aml_sdio_request_buffer(func_num, incr_addr, SDIO_WRITE, addr, kmalloc_buf, len);
-
     AML_BT_WIFI_MUTEX_OFF();
+
     if (result && !bus_state_detect.bus_err && (atomic_read(&g_wifi_pm.is_shut_down) == 0)) {
         if (bus_state_detect.is_drv_load_finished) {
             bus_state_detect.bus_err = 1;
@@ -316,11 +325,9 @@ void aml_sdio_random_word_write(unsigned int addr, unsigned int data)
     unsigned int len = sizeof(unsigned int);
 
     AML_WIFI_IPC_MUTEX_ON();
-
     aml_sdio_self_define_domain_write32(RG_SCFG_FUNC2_BADDR_A, (unsigned long)(addr) & 0xfffe0000);
     aml_sdio_bottom_write(SDIO_FUNC2, (SYS_TYPE)addr & SDIO_ADDR_MASK,
         (unsigned char *)&data, len, (len > 8 ? SDIO_OPMODE_INCREMENT : SDIO_OPMODE_FIXED));
-
     AML_WIFI_IPC_MUTEX_OFF();
 }
 
@@ -330,7 +337,6 @@ unsigned int aml_sdio_random_word_read(unsigned int addr)
     unsigned int len = sizeof(unsigned int);
 
     AML_WIFI_IPC_MUTEX_ON();
-
     aml_sdio_self_define_domain_write32(RG_SCFG_FUNC2_BADDR_A, (unsigned long)(addr) & 0xfffe0000);
     aml_sdio_bottom_read(SDIO_FUNC2, (SYS_TYPE)addr & SDIO_ADDR_MASK,
         (unsigned char*)&regdata, len, (len > 8 ? SDIO_OPMODE_INCREMENT : SDIO_OPMODE_FIXED));
@@ -742,6 +748,13 @@ int aml_sdio_scat_req_rw(struct amlw_hif_scatter_req *scat_req)
         sdio_claim_host(func);
         mmc_set_data_timeout(&mmc_dat, func->card);
         mmc_wait_for_req(func->card->host, &mmc_req);
+
+        if (mmc_cmd.error || mmc_dat.error)
+        {
+            AML_ERR("ERROR CMD53 %s cmd_error = %d data_error=%d\n", (scat_req->req & HIF_WRITE) ? "write" : "read", mmc_cmd.error, mmc_dat.error);
+            bus_state_detect.bus_err = 1;
+        }
+
         sdio_release_host(func);
         AML_PROF_CNT(cmd53_tx, 0);
 
@@ -750,18 +763,8 @@ int aml_sdio_scat_req_rw(struct amlw_hif_scatter_req *scat_req)
             // mmc_dat.blksz, mmc_dat.blocks, ttl_len,
             // sg_count, scat_req->scat_count, ttl_page_num);
 
-        if (mmc_cmd.error || mmc_dat.error)
-        {
-            AML_ERR("ERROR CMD53 %s cmd_error = %d data_error=%d\n",
-                (scat_req->req & HIF_WRITE) ? "write" : "read", mmc_cmd.error, mmc_dat.error);
-#ifdef CONFIG_AML_RECOVERY
-            if (!bus_state_detect.bus_err) {
-               bus_state_detect.bus_err = 1;
-            }
+        if (bus_state_detect.bus_err)
             break;
-#endif
-        }
-
     }
 
     result = mmc_cmd.error ? mmc_cmd.error : mmc_dat.error;
@@ -769,7 +772,7 @@ int aml_sdio_scat_req_rw(struct amlw_hif_scatter_req *scat_req)
     scat_req->result = result;
 
     if (scat_req->result)
-        AML_ERR("Scatter write request failed:%d\n", scat_req->result);
+        AML_ERR("Scatter write request failed:%d, req 0x%08x\n", scat_req->result, scat_req->req);
 
     if (scat_req->req & HIF_ASYNCHRONOUS)
         aml_sdio_scat_complete(scat_req);

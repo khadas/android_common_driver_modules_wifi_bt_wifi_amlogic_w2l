@@ -315,7 +315,7 @@ int aml_irq_task(void *data)
 /**
  * aml_irq_hdlr - IRQ handler
  *
- * Handler registerd by the platform driver
+ * Handler registered by the platform driver
  */
 irqreturn_t aml_irq_pcie_hdlr(int irq, void *dev_id)
 {
@@ -354,7 +354,7 @@ void aml_pcie_task(unsigned long data)
 
     REG_SW_SET_PROFILING(aml_hw, SW_PROF_AML_IPC_IRQ_HDLR);
 
-    /* Ack unconditionnally in case ipc_host_get_status does not see the irq */
+    /* Ack unconditionally in case ipc_host_get_status does not see the irq */
     aml_plat->ack_irq(aml_hw);
 
     while ((status = ipc_host_get_status(aml_hw->ipc_env))) {

@@ -162,7 +162,7 @@ int aml_fw_trace_buf_init(struct aml_fw_trace_buf *shared_buf,
     shared_buf->end = &ipc->end;
     shared_buf->reset_idx = ++trace_last_reset;
 
-    /* backward compatibilty with firmware without trace activation */
+    /* backward compatibility with firmware without trace activation */
     if ((ipc->nb_compo >> 16) == AML_FW_TRACE_READY) {
         shared_buf->nb_compo = ipc->nb_compo & 0xffff;
         shared_buf->compo_table = (uint32_t *)((uint8_t *)(&ipc->offset_compo)
@@ -279,7 +279,7 @@ static inline int aml_fw_trace_strlen(uint16_t *entry)
 /**
  * aml_fw_trace_to_str() - Convert one trace entry to a string
  *
- * @trace: Poitner to the trace entry
+ * @trace: pointer to the trace entry
  * @buf: Buffer for the string
  * @size: Size of the string buffer, updated with the actual string size
  *
@@ -682,7 +682,7 @@ void _aml_fw_trace_dump(struct aml_fw_trace_buf *trace_buf)
  * _aml_fw_trace_reset() - Reset trace buffer at firmware level
  *
  * @trace: Pointer to shared trace buffer;
- * @bool: Indicate if mutex must be aquired before
+ * @bool: Indicate if mutex must be acquired before
  */
 int _aml_fw_trace_reset(struct aml_fw_trace *trace, bool lock)
 {
@@ -708,7 +708,7 @@ int _aml_fw_trace_reset(struct aml_fw_trace *trace, bool lock)
  * aml_fw_trace_get_trace_level() - Get trace level for a given component
  *
  * @trace: Pointer to shared trace buffer;
- * @compo_id: Index of the componetn in the table
+ * @compo_id: Index of the component in the table
  *
  * Return: The trace level set for the given component, 0 if component index
  * is invalid.
@@ -767,7 +767,7 @@ static uint32_t aml_fw_trace_get_trace_level(struct aml_fw_trace_buf *trace_buf,
  * aml_fw_trace_set_trace_level() - Set trace level for a given component
  *
  * @trace_buf: Pointer to shared trace buffer;
- * @compo_id: Index of the componetn in the table
+ * @compo_id: Index of the component in the table
  * @level: Trace level to set
  *
  * Set all components if compo_id is equals to the number of component and
@@ -966,7 +966,7 @@ int aml_fw_trace_save_filters(struct aml_fw_trace *trace)
 }
 
 /**
- * aml_fw_trace_restore_filters() - Restore filters previoulsy saved
+ * aml_fw_trace_restore_filters() - Restore filters previously saved
  * by aml_fw_trace_save_filters()
  *
  * @trace: Fw trace control structure

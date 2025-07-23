@@ -1,4 +1,10 @@
-
+/* SPDX-License-Identifier: GPL-2.0 */
+/*
+* Copyright (C) 202X Original Author (retain original author information)
+* Copyright (C) 202X Amlogic, Inc. All rights reserved.
+*
+* Description:
+*/
 #define AML_MODULE  IWPRIV
 
 #include <linux/sort.h>
@@ -28,6 +34,8 @@
 #include "aml_csi.h"
 #include "aml_cfg.h"
 #include <linux/wireless.h>
+#include "aml_regdom.h"
+#include "aml_msg_tx.h"
 
 #define RC_AUTO_RATE_INDEX -1
 #define MAX_CHAR_SIZE 60
@@ -772,7 +780,7 @@ int aml_set_csi(struct net_device *dev, char* arg_iw)
     #arg4-BIT3：frame type
     #arg5-BIT4：tx addr1
     #arg6-BIT5：rx addr2
-    **/
+    */
     if (count != 6)
         return 0;
 
@@ -3548,110 +3556,81 @@ static int aml_hesu_siso_wf1_tx(struct net_device *dev,
 }
 
 extern struct COUNTRY_PWR_LIMIT_CFG country_pwr_limit_cfg;
-static U8 aml_country_pwr_limit(U8 tx_pwr, int prot, U8 rate, U8 bw, U8 channel)
+U8 aml_country_pwr_limit(struct net_device *dev, U8 tx_pwr, int prot, U8 rate, U8 bw, U8 channel)
 {
-    U8 idx = 0;
     U8 limit_pwr = 0;
+    U8 filter_type = 0;
+    int8_t i = 0;
+    int8_t band = 0;
+    unsigned char ofdm_power = 0;
+    unsigned char dsss_power = 0;
 
-    if (prot == 0x0 || prot == 0x1) {
-        if (rate == 1) {
-            idx = 0;
-        }
-        else if (rate == 2) {
-            idx = 1;
-        }
-        else if (rate == 5) {
-            idx = 2;
-        }
-        else if (rate == 11) {
-            idx = 3;
-        }
-        else if (rate == 6) {
-            idx = 0;
-        }
-        else if (rate == 9) {
-            idx = 1;
-        }
-        else if (rate == 12) {
-            idx = 2;
-        }
-        else if (rate == 18) {
-            idx = 3;
-        }
-        else if (rate == 24) {
-            idx = 4;
-        }
-        else if (rate == 36) {
-            idx = 5;
-        }
-        else if (rate == 48) {
-            idx = 6;
-        }
-        else if (rate == 54) {
-            idx = 7;
-        }
-    }
-
-    if (channel > 14) { //5g
-        if (prot == 0x1) { //11a
-            limit_pwr = country_pwr_limit_cfg.wf5g_11a_limit[idx];
-        }
-        else if (prot == 0x2) { //11n
-            if (bw == 0x0) {
-                limit_pwr = country_pwr_limit_cfg.wf5g_ht20_limit[idx];
-            }
-            else {
-                limit_pwr = country_pwr_limit_cfg.wf5g_ht40_limit[idx];
-            }
-        }
-        else if (prot == 0x3) { //11ac
-            if (bw == 0x0) {
-                limit_pwr = country_pwr_limit_cfg.wf5g_vht20_limit[idx];
-            }
-            else if (bw == 0x1) {
-                limit_pwr = country_pwr_limit_cfg.wf5g_vht40_limit[idx];
-            }
-            else {
-                limit_pwr = country_pwr_limit_cfg.wf5g_vht80_limit[idx];
-            }
-        }
-        else if (prot == 0x4) { //11ax
-            if (bw == 0x0) {
-                limit_pwr = country_pwr_limit_cfg.wf5g_he20_limit[idx];
-            }
-            else if (bw == 0x1) {
-                limit_pwr = country_pwr_limit_cfg.wf5g_he40_limit[idx];
-            }
-            else {
-                limit_pwr = country_pwr_limit_cfg.wf5g_he80_limit[idx];
-            }
-        }
+    if (channel > 14)
+    {
+        band = 1;
     }
     else //2g
     {
-        if ((prot == 0x0) && (idx < 4)) { //11b
-            limit_pwr = country_pwr_limit_cfg.wf2g_11b_limit[idx];
-        }
-        else if (prot == 0x1) { //11g
-            limit_pwr = country_pwr_limit_cfg.wf2g_11g_limit[idx];
-        }
-        else if (prot == 0x2) { //11n
-            if (bw == 0x0) {
-                limit_pwr = country_pwr_limit_cfg.wf2g_ht20_limit[idx];
-            }
-            else {
-                limit_pwr = country_pwr_limit_cfg.wf2g_ht40_limit[idx];
-            }
-        }
-        else if (prot == 0x4) { //11ax
-            if (bw == 0x0) {
-                limit_pwr = country_pwr_limit_cfg.wf2g_he20_limit[idx];
-            }
-            else {
-                limit_pwr = country_pwr_limit_cfg.wf2g_he40_limit[idx];
-            }
-        }
+        band = 0;
     }
+
+    aml_regdom_table_pwr_get(channel, band, &ofdm_power, &dsss_power);
+    if (prot == 0)
+    {
+        limit_pwr = dsss_power;
+    }
+    else
+    {
+        limit_pwr = ofdm_power;
+    }
+
+    filter_type = (limit_pwr >> 7);
+
+    for (i = 0; i < 11; i++)
+    {
+        aml_set_reg(dev, 0x00a0e5f0 + i*4, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].maskfilter[0+i]); //wf0 11b
+        aml_set_reg(dev, 0x00a0e530 + i*4, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].maskfilter[11+i]); //wf0 ofdm 20
+        aml_set_reg(dev, 0x00a0e55c + i*4, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].maskfilter[22+i]); //wf0 ofdm 40
+        aml_set_reg(dev, 0x00a0e588 + i*4, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].maskfilter[33+i]); //wf0 ofdm 80
+        aml_set_reg(dev, 0x00a0f5f0 + i*4, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].maskfilter[44+i]); //wf11 11b
+        aml_set_reg(dev, 0x00a0f530 + i*4, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].maskfilter[55+i]); //wf1 ofdm 20
+        aml_set_reg(dev, 0x00a0f55c + i*4, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].maskfilter[66+i]); //wf1 ofdm 40
+        aml_set_reg(dev, 0x00a0f588 + i*4, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].maskfilter[77+i]); //wf1 ofdm 80
+    }
+
+   limit_pwr = limit_pwr & 0x7f;
+
+   if (band == 0)
+   {
+       if (bw == 0)
+       {
+           aml_set_reg(dev, 0x00a0e5ec, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].mask_bw_cfg[0]); //wf0 11b
+           aml_set_reg(dev, 0x00a0f5ec, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].mask_bw_cfg[0]); //wf0 11b
+       }
+       else
+       {
+           aml_set_reg(dev, 0x00a0e5ec, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].mask_bw_cfg[1]); //wf0 11b
+           aml_set_reg(dev, 0x00a0f5ec, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].mask_bw_cfg[1]); //wf0 11b
+       }
+   }
+   else
+   {
+       if (bw == 0)
+       {
+           aml_set_reg(dev, 0x00a0e5ec, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].mask_bw_cfg[2]); //wf0 11b
+           aml_set_reg(dev, 0x00a0f5ec, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].mask_bw_cfg[2]); //wf0 11b
+       }
+       else if (bw == 1)
+       {
+           aml_set_reg(dev, 0x00a0e5ec, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].mask_bw_cfg[3]); //wf0 11b
+           aml_set_reg(dev, 0x00a0f5ec, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].mask_bw_cfg[3]); //wf0 11b
+       }
+       else
+       {
+           aml_set_reg(dev, 0x00a0e5ec, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].mask_bw_cfg[4]); //wf0 11b
+           aml_set_reg(dev, 0x00a0f5ec, country_pwr_limit_cfg.phy_maskfilter_cfg[filter_type].mask_bw_cfg[4]); //wf0 11b
+       }
+   }
 
     if (tx_pwr < limit_pwr) {
         limit_pwr = tx_pwr;
@@ -3679,8 +3658,9 @@ static int aml_set_tx_prot(struct net_device *dev, int tx_pam, int tx_pam1)
     S8 s_int_pwr = 0;
     S8 s_frac_pwr = 0;
 
-    if (country_pwr_limit_cfg.country_pwr_limit_en == 1) {
-        tx_pwr = aml_country_pwr_limit(tx_pwr, prot, rate, bw, channel);
+    if (regdom_en == 1)
+    {
+        tx_pwr = aml_country_pwr_limit(dev, tx_pwr, prot, rate, bw, channel);
     }
 
     AML_INFO("set_tx_prot_1:%d\n", tx_pwr);
@@ -4798,7 +4778,7 @@ static int aml_set_recovery(struct net_device *dev, int recy_id)
             aml_fw_reset(aml_hw, 7);
             break;
         default:
-            AML_INFO("unknow recovery operation");
+            AML_INFO("unknown recovery operation");
             break;
     }
     return 0;
@@ -5573,6 +5553,20 @@ int aml_del_apf_filter_program(struct net_device *dev)
 }
 #endif //end CONFIG_AML_APF
 
+int aml_set_regdom_en(struct net_device *dev, int reg_en)
+{
+    struct aml_vif *aml_vif = netdev_priv(dev);
+    struct aml_hw * aml_hw = aml_vif->aml_hw;
+
+    AML_INFO("reg_en: 0x%08x\n", reg_en);
+
+    regdom_en = reg_en;
+    aml_regdom_en(aml_hw, reg_en);
+    aml_send_me_chan_config_req(aml_hw);
+
+    return 0;
+}
+
 #if defined(CONFIG_WEXT_PRIV)
 static int aml_iwpriv_send_para1(struct net_device *dev,
     struct iw_request_info *info, union iwreq_data *wrqu, char *extra)
@@ -5773,6 +5767,9 @@ static int aml_iwpriv_send_para1(struct net_device *dev,
             aml_add_apf_filter_program(dev, set1);
             break;
 #endif
+        case AML_IWP_SET_REGDOM_EN:
+            aml_set_regdom_en(dev, set1);
+            break;
         default:
             AML_ERR(" param err\n");
             break;
@@ -6725,6 +6722,9 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
     {
         SIOCIWFIRSTPRIV + 2,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2, 0, ""},
+    {
+        AML_IWP_SET_REGDOM_EN,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "regdom_en"},
     {
         AML_IWP_SET_RATE_LEGACY_CCK,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2, 0, "set_rate_cck"},

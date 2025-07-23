@@ -1,3 +1,10 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+/*
+* Copyright (C) 202X Original Author (retain original author information)
+* Copyright (C) 202X Amlogic, Inc. All rights reserved.
+*
+* Description:
+*/
 #ifndef __AML_IWPRIV_CMD_H
 #define __AML_IWPRIV_CMD_H
 #include <net/iw_handler.h>
@@ -180,6 +187,7 @@ enum aml_iwpriv_subcmd
     AML_IWP_PT_SEC_TEST  = 170,
     AML_IWP_CLOSE_SOCKET = 171,
     AML_IWP_SET_RX_BW_NSS = 172,
+    AML_IWP_SET_REGDOM_EN = 173,
 };
 
 #define IW_PRIV_INT_SIZE_MASK   0x01FF

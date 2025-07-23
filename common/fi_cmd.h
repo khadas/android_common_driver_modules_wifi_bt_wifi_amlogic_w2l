@@ -1,4 +1,11 @@
-#ifndef DRI_TEST_CMD
+
+/* SPDX-License-Identifier: GPL-2.0 */
+/*
+* Copyright (C) 202X Original Author (retain original author information)
+* Copyright (C) 202X Amlogic, Inc. All rights reserved.
+*
+* Description:
+*/#ifndef DRI_TEST_CMD
 #define DRI_TEST_CMD
 
 #include "fi_sdio.h"
@@ -342,29 +349,47 @@ typedef struct rf_cali_setting_param
     TBL_FREQBLOCK_T rf_pa_vgcg0_cfg_normal_tbl[1][2];
 } rf_cali_setting_param_t;
 
+typedef struct phy_maskfilter_cfg_param
+{
+    uint32_t maskfilter[88];
+    uint32_t mask_bw_cfg[5];
+    unsigned char ofdm_power;
+} phy_maskfilter_cfg_param_t;
+
 typedef struct COUNTRY_PWR_LIMIT_CFG
 {
     unsigned char version;
     unsigned char country_pwr_limit_en;
+    unsigned char regdom_code;
+    //unsigned char wf2g_test[5];
 
-    unsigned char wf2g_11b_limit[4];
-    unsigned char wf2g_11g_limit[8];
-    unsigned char wf2g_ht20_limit[8];
-    unsigned char wf2g_ht40_limit[8];
-    unsigned char wf2g_vht20_limit[9];
-    unsigned char wf2g_vht40_limit[10];
-    unsigned char wf2g_he20_limit[12];
-    unsigned char wf2g_he40_limit[12];
+//2.4G
+    unsigned char wf2g_ofdm_limit[14][5];
+    unsigned char wf2g_dsss_limit[14][5];
 
-    unsigned char wf5g_11a_limit[8];
-    unsigned char wf5g_ht20_limit[8];
-    unsigned char wf5g_ht40_limit[8];
-    unsigned char wf5g_vht20_limit[9];
-    unsigned char wf5g_vht40_limit[10];
-    unsigned char wf5g_vht80_limit[10];
-    unsigned char wf5g_he20_limit[12];
-    unsigned char wf5g_he40_limit[12];
-    unsigned char wf5g_he80_limit[12];
+//5G 20M band0 ch36~ch64
+    unsigned char wf5g_bw20_band0[8][5];
+//5G 20M band1 ch100~ch144
+    unsigned char wf5g_bw20_band1[12][5];
+//5G 20M band2 ch149~ch177
+    unsigned char wf5g_bw20_band2[8][5];
+
+//5G 40M band0 ch38~ch62
+    unsigned char wf5g_bw40_band0[4][5];
+//5G 40M band1 ch102~ch142
+    unsigned char wf5g_bw40_band1[6][5];
+//5G 40M band2 ch151~ch175
+    unsigned char wf5g_bw40_band2[4][5];
+
+//5G 80M band0 ch42~ch58
+    unsigned char wf5g_bw80_band0[2][5];
+//5G 80M band1 ch106~ch138
+    unsigned char wf5g_bw80_band1[3][5];
+//5G 80M band3 ch155
+    unsigned char wf5g_bw80_band2[1][5];
+    //uint32_t maskfilter[2][88];
+    //uint32_t mask_bw_cfg[2][5];
+    phy_maskfilter_cfg_param_t phy_maskfilter_cfg[2];
 } COUNTRY_PWR_LIMIT_CFG;
 
 //================cmd=========================================
@@ -740,7 +765,7 @@ typedef struct NDPAnncmntCmd
 
 ///TxBA_TYPE
 #define  BA_DELAY  0
-#define  BA_IMMIDIATE  1
+#define  BA_IMMEDIATE  1
 
 ///AuthRole
 #define BA_INITIATOR  0

@@ -1,4 +1,10 @@
-
+/* SPDX-License-Identifier: GPL-2.0 */
+/*
+* Copyright (C) 202X Original Author (retain original author information)
+* Copyright (C) 202X Amlogic, Inc. All rights reserved.
+*
+* Description:
+*/
 #define AML_MODULE     CSI
 
 #include <aml_defs.h>
@@ -200,7 +206,7 @@ int aml_send_csi_data_to_user(char *pbuf, uint16_t len, int msg_type)
     nlh = nlmsg_put(nl_skb, 0, 0, AML_CSI_NL_PROTOCOL, buf_len, 0);
     if (nlh == NULL)
     {
-        AML_ERR("nlmsg_put failaure \n");
+        AML_ERR("nlmsg_put failure\n");
         nlmsg_free(nl_skb);
         /* coverity[leaked_storage] - nl_skb is freed */
         return -1;

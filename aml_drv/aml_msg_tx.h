@@ -226,6 +226,7 @@ int aml_tko_config_req(struct aml_hw *aml_hw, struct aml_vif *vif,
 int aml_set_cali_param_req(struct aml_hw *aml_hw, struct Cali_Param *cali_param);
 int aml_set_rf_gain_setting_param_req(struct aml_hw *aml_hw, rf_gain_setting_param_t *rf_gain_setting_param);
 int aml_set_rf_cali_setting_param_req(struct aml_hw *aml_hw, rf_cali_setting_param_t *rf_cali_setting_param);
+int aml_set_phy_maskfilter_param_req(struct aml_hw *aml_hw, struct COUNTRY_PWR_LIMIT_CFG *country_pwr_limit_cfg, unsigned char ofdm_power);
 
 int aml_fw_reset(struct aml_hw *aml_hw, uint32_t mode);
 int _aml_get_efuse(struct aml_vif *aml_vif, u32 addr);
@@ -304,6 +305,8 @@ int aml_send_early_beacon_mode(struct aml_hw *aml_hw, struct early_bcn *early_bc
 int aml_set_wfa_rts_based_txop(struct aml_vif *aml_vif, int enable);
 int aml_set_wmm_ie(struct aml_vif *aml_vif, int enable);
 int aml_suspend_form_fw_dynamic_check(struct aml_hw *aml_hw, int check);
+int aml_regdom_en(struct aml_hw *aml_hw, uint32_t reg_en);
+
 #ifdef SDIO_MODE_ON
 int aml_sdio_fw_alive_detect(struct aml_hw *aml_hw);
 #endif

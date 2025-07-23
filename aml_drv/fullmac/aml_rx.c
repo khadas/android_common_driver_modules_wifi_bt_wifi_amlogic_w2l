@@ -210,7 +210,7 @@ static int aml_rx_data_skb(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
          (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_P2P_GO)) &&
         !(aml_vif->ap.flags & AML_AP_ISOLATE)) {
         if (eth && unlikely(is_multicast_ether_addr(eth->h_dest))) {
-            /* broadcast pkt need to be forwared to upper layer and resent
+            /* broadcast pkt need to be forward to upper layer and resent
                on wireless interface */
             resend = true;
         } else if (rxhdr->flags_dst_idx != AML_STA_ID_UNKNOWN) {
@@ -513,7 +513,7 @@ static void aml_rx_mgmt(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
  * @rxhdr: HW rx descriptor
  *
  * Process the management frame and free the corresponding skb.
- * If vif is not specified in the rx descriptor, the the frame is uploaded
+ * If vif is not specified in the rx descriptor, the frame is uploaded
  * on all active vifs.
  */
 void aml_rx_mgmt_any(struct aml_hw *aml_hw, struct sk_buff *skb, struct hw_rxhdr *hw_rxhdr)

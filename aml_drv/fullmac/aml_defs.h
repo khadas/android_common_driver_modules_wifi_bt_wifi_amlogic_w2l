@@ -81,7 +81,7 @@
 
 #define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf"
 
-#define WIFI_COUNTRY_PWR_LIMIT_VERSION  (1)
+#define WIFI_COUNTRY_PWR_LIMIT_VERSION  (2)
 //#define WIFI_COUNTRY_PWR_LIMIT "w2l/aml_country_pwr_limit.txt"
 #define WIFI_COUNTRY_PWR_LIMIT     "w2l/aml_country_pwr_limit.txt"
 
@@ -798,7 +798,7 @@ enum DisconnectionReasonCode{
     DISCONNECT_NETDEVDOWN,         ///< Disconnection initiated by driver when the network interface is down.
     DISCONNECT_DFSDETECTION,       ///< Disconnection by Driver when DFS is detected on the serving channel.
     DISCONNECT_UNSUPCHAN,          ///< Disconnection by Driver when AP switched to an unsupported channel.
-    DISCONNECT_DFSCHAN,            ///< Disconnection by Driver when AP switched to an DFS channel.
+    DISCONNECT_DFSCHAN,            ///< Disconnection by Driver when AP switched to a DFS channel.
     DISCONNECT_APLEAVE,            ///< Disconnection by Driver when connection to AP is lost.
     DISCONNECT_APROAMFAIL,         ///< Disconnection by Driver when Roaming Failed.
     DISCONNECT_RCVDEAUTH,          ///< Disconnection initiated by AP and Deauth Received.

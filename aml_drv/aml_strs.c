@@ -183,6 +183,7 @@ const char *const aml_mm_other_id2str[MM_SUB_A2E_MAX] = {
     [MM_SUB_SET_PROT_TYPE]           = "MM_SUB_SET_PROT_TYPE",
     [MM_SUB_TRIG_SEC_TEST]           = "MM_SUB_TRIG_SEC_TEST",
     [MM_SUB_SET_RX_BW_NSS]           = "MM_SUB_SET_RX_BW_NSS",
+    [MM_SUB_REGDOM_EN]               = "MM_SUB_REGDOM_EN",
 };
 
 static const char *const aml_dbgid2str[MSG_I(DBG_MAX)] = {

@@ -889,6 +889,15 @@ void aml_chanctx_link(struct aml_vif *vif, u8 ch_idx, struct cfg80211_chan_def *
             || (chandef->center_freq2 != ctxt->chan_def.center_freq2)) {
 
             ctxt->chan_def = *chandef;
+            if (regdom_en == 1) {
+                struct regdom_set_power_req req;
+
+                req.vif_index = vif->vif_index;
+                req.width = chandef->width - 1; //chandef->width start 1(bw20)
+                req.channel = aml_ieee80211_freq_to_chan(chandef->chan->center_freq, chandef->chan->band);
+                req.band = chandef->chan->band;
+                aml_wq_do_data(aml_regdom_doit, vif->aml_hw, &req, sizeof(req));
+            }
         } else {
             // TODO. check that chandef is the same as the one already
             // set for this ctxt
@@ -1210,7 +1219,7 @@ int g_cali_cfg_done = 0;
  ********************************************************************/
 /**
  * int (*ndo_open)(struct net_device *dev);
- *     This function is called when network device transistions to the up
+ *     This function is called when network device transitions to the up
  *     state.
  *
  * - Start FW if this is the first interface opened
@@ -1355,7 +1364,7 @@ static int aml_open(struct net_device *dev)
      * so, it's more suitable to move this to aml_cfg80211_init,
      * however, if we do like this, fw doesn't config cali param
      * cause software runtime sequence really.
-     * */
+     */
     aml_config_cali_param(aml_hw);
     if ((AML_VIF_TYPE(aml_vif) != NL80211_IFTYPE_AP) && (AML_VIF_TYPE(aml_vif) != NL80211_IFTYPE_P2P_GO))  {
 #ifdef CONFIG_AML_RECOVERY
@@ -1387,7 +1396,7 @@ void aml_sta_deinit(struct aml_hw *aml_hw, struct aml_sta *sta)
 
 /**
  * int (*ndo_stop)(struct net_device *dev);
- *     This function is called when network device transistions to the down
+ *     This function is called when network device transitions to the down
  *     state.
  *
  * - Remove interface at fw level
@@ -2435,6 +2444,8 @@ static int aml_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
     struct sm_connect_cfm sm_connect_cfm;
     int error = 0;
     int err = 0;
+    unsigned char ofdm_power = 0;
+    unsigned char dsss_power = 0;
 
     AML_INFO("<%s> vif:%d privacy=%d, key=%p, key_len=%d, key_idx=%d auth_type:%d wpa_versions:%d\n",
             dev->name, aml_vif->vif_index, sme->privacy, sme->key, sme->key_len, sme->key_idx,sme->auth_type,sme->crypto.wpa_versions);
@@ -2482,6 +2493,16 @@ static int aml_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
     } else {
         spin_unlock_bh(&aml_hw->scan_req_lock);
         aml_set_scan_hang(aml_vif, 1, (u8 *)__func__, __LINE__);
+    }
+
+    if (regdom_en == 1) //LP mode
+    {
+         aml_regdom_table_pwr_get(aml_ieee80211_freq_to_chan(sme->channel->center_freq, sme->channel->band), sme->channel->band, &ofdm_power, &dsss_power);
+              AML_INFO("aml_cfg80211_connect regdom_en 0x%08x,  ofdm_power 0x%08x\n", regdom_en, ofdm_power);
+         err = aml_set_phy_maskfilter_param_req(aml_hw, &country_pwr_limit_cfg, ofdm_power);
+         if (err) {
+         AML_INFO("set phy maskfilter param req failed");
+         }
     }
 
     /* Forward the information to the LMAC */
@@ -2751,7 +2772,7 @@ static int aml_cfg80211_add_station(struct wiphy *wiphy, struct net_device *dev,
 #endif
             /*FIXME:
              * need add the connected sta's assoc req ies info,
-             * */
+             */
             sta_info.assoc_req_ies = NULL;
             sta_info.assoc_req_ies_len = 0;
             cfg80211_new_sta(dev, mac, &sta_info, GFP_KERNEL);
@@ -3385,7 +3406,7 @@ static int aml_cfg80211_stop_ap(struct wiphy *wiphy, struct net_device *dev)
  *	If no interfaces are active or the device is down, the channel should
  *	be stored for when a monitor interface becomes active.
  *
- * Also called internaly with chandef set to NULL simply to retrieve the channel
+ * Also called internally with chandef set to NULL simply to retrieve the channel
  * configured at firmware level.
  */
 static int aml_cfg80211_set_monitor_channel(struct wiphy *wiphy,
@@ -3554,7 +3575,7 @@ static int aml_cfg80211_set_power_mgmt(struct wiphy *wiphy,
      * Enable power save mode which will cause STA
      * connect/disconnect repeating.
      * For stability, temporarily closed power save mode.
-     * */
+     */
     //return aml_send_me_set_ps_mode(aml_hw, ps_mode);
     aml_send_me_set_ps_mode(aml_hw, MM_PS_MODE_OFF, false);
     return 0;
@@ -5627,6 +5648,9 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
         return 17;
 
     } else if (msg_type == MM_SUB_GET_WIFI_INFO_REQ) {
+        return 18;
+
+    } else if (msg_type == MM_SUB_SET_RX_BW_NSS) {
         return HOST_CMD_COUNT - 1;
 
     } else {
@@ -6797,47 +6821,165 @@ unsigned char aml_parse_country_pwr_limit(char *varbuf, int len, struct COUNTRY_
 
     AML_INFO("======>>>>>> version = 0x%x\n", country_pwr_limit_cfg->version);
     AML_INFO("======>>>>>> country_pwr_limit_en = 0x%x\n", country_pwr_limit_cfg->country_pwr_limit_en);
-    AML_INFO("======>>>>>> country_pwr_limit_cfg version = %d\n", country_pwr_limit_cfg->version);
-    AML_INFO("======>>>>>> country_pwr_limit_en = %d\n", country_pwr_limit_cfg->country_pwr_limit_en);
+    AML_INFO("======>>>>>> regdom_code = 0x%x\n", country_pwr_limit_cfg->regdom_code);
 
     if (country_pwr_limit_cfg->country_pwr_limit_en == 1)
     {
-        aml_get_s8_item(varbuf, len, "wf2g_11b_limit", &country_pwr_limit_cfg->wf2g_11b_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf2g_11g_limit", &country_pwr_limit_cfg->wf2g_11g_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf2g_ht20_limit", &country_pwr_limit_cfg->wf2g_ht20_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf2g_ht40_limit", &country_pwr_limit_cfg->wf2g_ht40_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf2g_he20_limit", &country_pwr_limit_cfg->wf2g_he20_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf2g_he40_limit", &country_pwr_limit_cfg->wf2g_he40_limit[0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch1_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[0][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch1_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[0][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch2_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[1][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch2_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[1][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch3_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[2][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch3_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[2][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch4_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[3][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch4_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[3][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch5_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[4][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch5_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[4][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch6_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[5][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch6_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[5][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch7_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[6][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch7_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[6][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch8_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[7][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch8_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[7][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch9_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[8][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch9_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[8][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch10_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[9][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch10_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[9][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch11_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[10][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch11_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[10][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch12_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[11][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch12_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[11][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch13_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[12][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch13_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[12][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch14_ofdm", &country_pwr_limit_cfg->wf2g_ofdm_limit[13][0]);
+        aml_get_s8_item(varbuf, len, "wf2g_ch14_dsss", &country_pwr_limit_cfg->wf2g_dsss_limit[13][0]);
 
+        //5G 20M band0 ch36~ch64
+        aml_get_s8_item(varbuf, len, "wf5g_ch36", &country_pwr_limit_cfg->wf5g_bw20_band0[0][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch40", &country_pwr_limit_cfg->wf5g_bw20_band0[1][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch44", &country_pwr_limit_cfg->wf5g_bw20_band0[2][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch48", &country_pwr_limit_cfg->wf5g_bw20_band0[3][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch52", &country_pwr_limit_cfg->wf5g_bw20_band0[4][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch56", &country_pwr_limit_cfg->wf5g_bw20_band0[5][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch60", &country_pwr_limit_cfg->wf5g_bw20_band0[6][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch64", &country_pwr_limit_cfg->wf5g_bw20_band0[7][0]);
 
-        aml_get_s8_item(varbuf, len, "wf5g_11a_limit", &country_pwr_limit_cfg->wf5g_11a_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf5g_ht20_limit", &country_pwr_limit_cfg->wf5g_ht20_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf5g_ht40_limit", &country_pwr_limit_cfg->wf5g_ht40_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf5g_vht20_limit", &country_pwr_limit_cfg->wf5g_vht20_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf5g_vht40_limit", &country_pwr_limit_cfg->wf5g_vht40_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf5g_vht80_limit", &country_pwr_limit_cfg->wf5g_vht80_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf5g_he20_limit", &country_pwr_limit_cfg->wf5g_he20_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf5g_he40_limit", &country_pwr_limit_cfg->wf5g_he40_limit[0]);
-        aml_get_s8_item(varbuf, len, "wf5g_he80_limit", &country_pwr_limit_cfg->wf5g_he80_limit[0]);
+        //5G 20M band1 ch100~ch132
+        aml_get_s8_item(varbuf, len, "wf5g_ch100", &country_pwr_limit_cfg->wf5g_bw20_band1[0][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch104", &country_pwr_limit_cfg->wf5g_bw20_band1[1][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch108", &country_pwr_limit_cfg->wf5g_bw20_band1[2][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch112", &country_pwr_limit_cfg->wf5g_bw20_band1[3][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch116", &country_pwr_limit_cfg->wf5g_bw20_band1[4][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch120", &country_pwr_limit_cfg->wf5g_bw20_band1[5][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch124", &country_pwr_limit_cfg->wf5g_bw20_band1[6][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch128", &country_pwr_limit_cfg->wf5g_bw20_band1[7][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch132", &country_pwr_limit_cfg->wf5g_bw20_band1[8][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch136", &country_pwr_limit_cfg->wf5g_bw20_band1[9][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch140", &country_pwr_limit_cfg->wf5g_bw20_band1[10][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch144", &country_pwr_limit_cfg->wf5g_bw20_band1[11][0]);
 
-#if 0
-        AML_INFO("======>>>>>> wf2g_he20_limit_mcs0_tpwr = %d\n", country_pwr_limit_cfg->wf2g_he20_limit[0]);
-        AML_INFO("======>>>>>> wf2g_he40_limit_mcs0_tpwr = %d\n", country_pwr_limit_cfg->wf2g_he40_limit[0]);
-        AML_INFO("======>>>>>> wf5g_he20_limit_mcs0_tpwr = %d\n", country_pwr_limit_cfg->wf5g_he20_limit[0]);
-        AML_INFO("======>>>>>> wf5g_he40_limit_mcs0_tpwr = %d\n", country_pwr_limit_cfg->wf5g_he40_limit[0]);
-        AML_INFO("======>>>>>> wf5g_he80_limit_mcs0_tpwr = %d\n", country_pwr_limit_cfg->wf5g_he80_limit[0]);
-        AML_INFO("======>>>>>> wf2g_he20_limit_mcs9_tpwr = %d\n", country_pwr_limit_cfg->wf2g_he20_limit[9]);
-        AML_INFO("======>>>>>> wf2g_he40_limit_mcs9_tpwr = %d\n", country_pwr_limit_cfg->wf2g_he40_limit[9]);
-        AML_INFO("======>>>>>> wf5g_he20_limit_mcs9_tpwr = %d\n", country_pwr_limit_cfg->wf5g_he20_limit[9]);
-        AML_INFO("======>>>>>> wf5g_he40_limit_mcs9_tpwr = %d\n", country_pwr_limit_cfg->wf5g_he40_limit[9]);
-        AML_INFO("======>>>>>> wf5g_he80_limit_mcs9_tpwr = %d\n", country_pwr_limit_cfg->wf5g_he80_limit[9]);
-        AML_INFO("======>>>>>> wf2g_he20_limit_mcs11_tpwr = %d\n", country_pwr_limit_cfg->wf2g_he20_limit[11]);
-        AML_INFO("======>>>>>> wf2g_he40_limit_mcs11_tpwr = %d\n", country_pwr_limit_cfg->wf2g_he40_limit[11]);
-        AML_INFO("======>>>>>> wf5g_he20_limit_mcs11_tpwr = %d\n", country_pwr_limit_cfg->wf5g_he20_limit[11]);
-        AML_INFO("======>>>>>> wf5g_he40_limit_mcs11_tpwr = %d\n", country_pwr_limit_cfg->wf5g_he40_limit[11]);
-        AML_INFO("======>>>>>> wf5g_he80_limit_mcs11_tpwr = %d\n", country_pwr_limit_cfg->wf5g_he80_limit[11]);
-#endif
+        //5G 20M band2 ch149~ch165
+        aml_get_s8_item(varbuf, len, "wf5g_ch149", &country_pwr_limit_cfg->wf5g_bw20_band2[0][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch153", &country_pwr_limit_cfg->wf5g_bw20_band2[1][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch157", &country_pwr_limit_cfg->wf5g_bw20_band2[2][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch161", &country_pwr_limit_cfg->wf5g_bw20_band2[3][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch165", &country_pwr_limit_cfg->wf5g_bw20_band2[4][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch169", &country_pwr_limit_cfg->wf5g_bw20_band2[5][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch173", &country_pwr_limit_cfg->wf5g_bw20_band2[6][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch177", &country_pwr_limit_cfg->wf5g_bw20_band2[7][0]);
 
+        //5G 40M band0 ch38~ch62
+        aml_get_s8_item(varbuf, len, "wf5g_ch38", &country_pwr_limit_cfg->wf5g_bw40_band0[0][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch46", &country_pwr_limit_cfg->wf5g_bw40_band0[1][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch54", &country_pwr_limit_cfg->wf5g_bw40_band0[2][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch62", &country_pwr_limit_cfg->wf5g_bw40_band0[3][0]);
+
+        //5G 40M band1 ch102~ch142
+        aml_get_s8_item(varbuf, len, "wf5g_ch102", &country_pwr_limit_cfg->wf5g_bw40_band1[0][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch110", &country_pwr_limit_cfg->wf5g_bw40_band1[1][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch118", &country_pwr_limit_cfg->wf5g_bw40_band1[2][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch126", &country_pwr_limit_cfg->wf5g_bw40_band1[3][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch134", &country_pwr_limit_cfg->wf5g_bw40_band1[4][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch142", &country_pwr_limit_cfg->wf5g_bw40_band1[5][0]);
+
+        //5G 40M band2 ch151~ch175
+        aml_get_s8_item(varbuf, len, "wf5g_ch151", &country_pwr_limit_cfg->wf5g_bw40_band2[0][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch159", &country_pwr_limit_cfg->wf5g_bw40_band2[1][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch167", &country_pwr_limit_cfg->wf5g_bw40_band2[2][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch175", &country_pwr_limit_cfg->wf5g_bw40_band2[3][0]);
+
+        //5G 80M band0 ch42~ch58
+        aml_get_s8_item(varbuf, len, "wf5g_ch42", &country_pwr_limit_cfg->wf5g_bw80_band0[0][0]);
+        aml_get_s8_item(varbuf, len, "wf5g_ch58", &country_pwr_limit_cfg->wf5g_bw80_band0[1][0]);
+
+        //5G 80M band1 ch106~ch138
+        aml_get_s8_item(varbuf, len, "wf5g_ch106", &country_pwr_limit_cfg->wf5g_bw80_band1[0][0]);
+
+        aml_get_s8_item(varbuf, len, "wf5g_ch122", &country_pwr_limit_cfg->wf5g_bw80_band1[1][0]);
+
+        aml_get_s8_item(varbuf, len, "wf5g_ch138", &country_pwr_limit_cfg->wf5g_bw80_band1[2][0]);
+
+        //5G 80M band2 ch106~ch155
+        aml_get_s8_item(varbuf, len, "wf5g_ch155", &country_pwr_limit_cfg->wf5g_bw80_band2[0][0]);
+
+        //aml_get_s32_item(varbuf, len, "default_filter_11b_0", &country_pwr_limit_cfg->maskfilter[0][0]);
+        aml_get_s32_item(varbuf, len, "default_filter_11b_0", &country_pwr_limit_cfg->phy_maskfilter_cfg[0].maskfilter[0]);
+
+        //aml_get_s32_item(varbuf, len, "default_filter_ofdm_20_0", &country_pwr_limit_cfg->maskfilter[0][11]);
+        aml_get_s32_item(varbuf, len, "default_filter_ofdm_20_0", &country_pwr_limit_cfg->phy_maskfilter_cfg[0].maskfilter[11]);
+
+        //aml_get_s32_item(varbuf, len, "default_filter_ofdm_40_0", &country_pwr_limit_cfg->maskfilter[0][22]);
+        aml_get_s32_item(varbuf, len, "default_filter_ofdm_40_0", &country_pwr_limit_cfg->phy_maskfilter_cfg[0].maskfilter[22]);
+
+        //aml_get_s32_item(varbuf, len, "default_filter_ofdm_80_0", &country_pwr_limit_cfg->maskfilter[0][33]);
+        aml_get_s32_item(varbuf, len, "default_filter_ofdm_80_0", &country_pwr_limit_cfg->phy_maskfilter_cfg[0].maskfilter[33]);
+
+        //aml_get_s32_item(varbuf, len, "default_filter_11b_1", &country_pwr_limit_cfg->maskfilter[0][44]);
+        aml_get_s32_item(varbuf, len, "default_filter_11b_1", &country_pwr_limit_cfg->phy_maskfilter_cfg[0].maskfilter[44]);
+
+        //aml_get_s32_item(varbuf, len, "default_filter_ofdm_20_1", &country_pwr_limit_cfg->maskfilter[0][55]);
+        aml_get_s32_item(varbuf, len, "default_filter_ofdm_20_1", &country_pwr_limit_cfg->phy_maskfilter_cfg[0].maskfilter[55]);
+
+        //aml_get_s32_item(varbuf, len, "default_filter_ofdm_40_1", &country_pwr_limit_cfg->maskfilter[0][66]);
+        aml_get_s32_item(varbuf, len, "default_filter_ofdm_40_1", &country_pwr_limit_cfg->phy_maskfilter_cfg[0].maskfilter[66]);
+
+        //aml_get_s32_item(varbuf, len, "default_filter_ofdm_80_1", &country_pwr_limit_cfg->maskfilter[0][77]);
+        aml_get_s32_item(varbuf, len, "default_filter_ofdm_80_1", &country_pwr_limit_cfg->phy_maskfilter_cfg[0].maskfilter[77]);
+
+        //aml_get_s32_item(varbuf, len, "default_bw_filter_config", &country_pwr_limit_cfg->mask_bw_cfg[0][0]);
+        aml_get_s32_item(varbuf, len, "default_bw_filter_config", &country_pwr_limit_cfg->phy_maskfilter_cfg[0].mask_bw_cfg[0]);
+
+        //aml_get_s32_item(varbuf, len, "modify_filter_11b_0", &country_pwr_limit_cfg->maskfilter[1][0]);
+        aml_get_s32_item(varbuf, len, "modify_filter_11b_0", &country_pwr_limit_cfg->phy_maskfilter_cfg[1].maskfilter[0]);
+
+        //aml_get_s32_item(varbuf, len, "modify_filter_ofdm_20_0", &country_pwr_limit_cfg->maskfilter[1][11]);
+        aml_get_s32_item(varbuf, len, "modify_filter_ofdm_20_0", &country_pwr_limit_cfg->phy_maskfilter_cfg[1].maskfilter[11]);
+
+        //aml_get_s32_item(varbuf, len, "modify_filter_ofdm_40_0", &country_pwr_limit_cfg->maskfilter[1][22]);
+        aml_get_s32_item(varbuf, len, "modify_filter_ofdm_40_0", &country_pwr_limit_cfg->phy_maskfilter_cfg[1].maskfilter[22]);
+
+        //aml_get_s32_item(varbuf, len, "modify_filter_ofdm_80_0", &country_pwr_limit_cfg->maskfilter[1][33]);
+        aml_get_s32_item(varbuf, len, "modify_filter_ofdm_80_0", &country_pwr_limit_cfg->phy_maskfilter_cfg[1].maskfilter[33]);
+
+        //aml_get_s32_item(varbuf, len, "modify_filter_11b_1", &country_pwr_limit_cfg->maskfilter[1][44]);
+        aml_get_s32_item(varbuf, len, "modify_filter_11b_1", &country_pwr_limit_cfg->phy_maskfilter_cfg[1].maskfilter[44]);
+
+        //aml_get_s32_item(varbuf, len, "modify_filter_ofdm_20_1", &country_pwr_limit_cfg->maskfilter[1][55]);
+        aml_get_s32_item(varbuf, len, "modify_filter_ofdm_20_1", &country_pwr_limit_cfg->phy_maskfilter_cfg[1].maskfilter[55]);
+
+        //aml_get_s32_item(varbuf, len, "modify_filter_ofdm_40_1", &country_pwr_limit_cfg->maskfilter[1][66]);
+        aml_get_s32_item(varbuf, len, "modify_filter_ofdm_40_1", &country_pwr_limit_cfg->phy_maskfilter_cfg[1].maskfilter[66]);
+
+        //aml_get_s32_item(varbuf, len, "modify_filter_ofdm_80_1", &country_pwr_limit_cfg->maskfilter[1][77]);
+        aml_get_s32_item(varbuf, len, "modify_filter_ofdm_80_1", &country_pwr_limit_cfg->phy_maskfilter_cfg[1].maskfilter[77]);
+
+        //aml_get_s32_item(varbuf, len, "modify_bw_filter_config", &country_pwr_limit_cfg->mask_bw_cfg[1][0]);
+        aml_get_s32_item(varbuf, len, "modify_bw_filter_config", &country_pwr_limit_cfg->phy_maskfilter_cfg[1].mask_bw_cfg[0]);
+
+        regdom_en = 1;
+
+        regdom_used.regdom_used_code[0] = regdom_power_table[country_pwr_limit_cfg->regdom_code].regdom_code[0];
+        regdom_used.regdom_used_code[1] = regdom_power_table[country_pwr_limit_cfg->regdom_code].regdom_code[1];
     }
 
     return 0;
@@ -7071,7 +7213,7 @@ int aml_config_cali_param(struct aml_hw *aml_hw)
     }
 
     if (country_pwr_limit_cfg.country_pwr_limit_en == 1)
-        aml_set_rf_target_power_update((unsigned char *)(cali_param.wf2g_11b_tpwr), 160, (unsigned char *)(country_pwr_limit_cfg.wf2g_11b_limit));
+        //aml_set_rf_target_power_update((unsigned char *)(cali_param.wf2g_11b_tpwr), 160, (unsigned char *)(country_pwr_limit_cfg.wf2g_11b_limit));
 
     memcpy(&aml_hw->customer_priv.cali_param, &cali_param, sizeof(struct Cali_Param));
     err = aml_set_cali_param_req(aml_hw, &cali_param);
@@ -7423,6 +7565,9 @@ static void aml_reg_notifier(struct wiphy *wiphy,
 
     if (!g_wifi_in_insmod)
         return;
+    memcpy(regdom_used.regdom_used_code, request->alpha2, 3);
+
+    aml_regdom_en(aml_hw, regdom_en);
 
     aml_wq_do_data(aml_wq_set_regdom, aml_hw, request, sizeof(*request));
 }
@@ -7755,7 +7900,7 @@ static int aml_panic_callback(struct notifier_block *nb, unsigned long event, vo
 {
     /* can support more operation for debug when panic happened,
      * just print version info.
-     * */
+     */
     AML_INFO("panic version info:\n");
     AML_INFO("driver version:%s\n", AML_VERS_REV);
     AML_INFO("fw info:%s\n", FIRMWARE_INFO);
