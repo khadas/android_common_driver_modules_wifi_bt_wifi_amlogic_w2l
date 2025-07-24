@@ -11,7 +11,6 @@
  */
 #include "aml_regdom.h"
 #include "aml_utils.h"
-#include "aml_msg_tx.h"
 
 unsigned char regdom_en = 0;
 REGDOM_USED_T regdom_used = {"00"};
@@ -306,10 +305,6 @@ unsigned char aml_regdom_pwr_table_index_get(void)
 {
     unsigned char index = 0;
 
-    AML_INFO("aml_regdom_pwr_table_index_get regdom_used_code is : %s\n", regdom_used.regdom_used_code[0]);
-    AML_INFO("aml_regdom_pwr_table_index_get regdom_used_code is : %s\n", regdom_used.regdom_used_code[1]);
-
-
     while (index < REGDOM_PWR_MODE_MAX)
     {
         if ((regdom_used.regdom_used_code[0] == regdom_power_table[index].regdom_code[0]) &&
@@ -376,7 +371,7 @@ int aml_regdom_doit(struct aml_hw *aml_hw, void *regdom_wq, int len)
 
     aml_regdom_table_pwr_get(req->channel, req->band, &ofdm_power, &dsss_power);
     ofdm_power = (ofdm_power & 0x7f) / 4;
-    AML_INFO("aml_regdom_doit is : %lx\n", ofdm_power);
+    AML_INFO("aml_regdom_doit is : %x\n", ofdm_power);
     ret = aml_send_set_power(aml_hw, req->vif_index, ofdm_power, NULL);
 
     return ret;

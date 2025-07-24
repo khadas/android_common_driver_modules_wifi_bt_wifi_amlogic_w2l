@@ -1089,7 +1089,11 @@ void aml_wake_source_init(struct aml_hw *aml_hw)
 {
     BUG_ON(aml_hw->wifi_wakeup_source);
 
-    aml_hw->wifi_wakeup_source = wakeup_source_register(NULL, "wifi_wakeup_source");
+    aml_hw->wifi_wakeup_source = wakeup_source_register(
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
+                 NULL,
+#endif
+                 "wifi_wakeup_source");
     if (!aml_hw->wifi_wakeup_source) {
         AML_INFO("Failed to create wakeup source\n");
         return;

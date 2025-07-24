@@ -1157,6 +1157,10 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
     const struct firmware *fw = NULL;
     struct aml_hif_sdio_ops *hif_ops = &g_hif_sdio_ops;
     struct sdio_func *func = aml_priv_to_func(SDIO_FUNC7);
+    unsigned int fw_info_len = 0;
+    unsigned char fw_branch_len = 0;
+    unsigned char fw_author_len = 0;
+    unsigned char fw_date_len = 0;
 
     AML_FN_ENTRY();
     err = request_firmware(&fw, firmware_filename, &func->dev);
@@ -1298,7 +1302,7 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
 
     src = (unsigned char *)fw->data + ((ICCM_ALL_LEN + DCCM_ALL_LEN) / 4) * BYTE_IN_LINE;
     kmalloc_buf += len;
-    len += (HOST_CMD_SIZE_LONG + (HOST_CMD_COUNT - 1) * HOST_CMD_SIZE) + 4;
+    len += (HOST_CMD_SIZE_LONG + (HOST_CMD_COUNT - 1) * HOST_CMD_SIZE) + 8;
 
     for (i = 0; i < len /4; i++) {
         tmp_buf[8] = 0;
@@ -1312,8 +1316,21 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
         src += BYTE_IN_LINE;
     }
 
+    kmalloc_buf += len - 4;
+    fw_info_len = *(unsigned int *)kmalloc_buf;
+    fw_branch_len = (fw_info_len >> 8) & 0xff;
+    fw_author_len = (fw_info_len >> 16) & 0xff;
+    fw_date_len = (fw_info_len >> 24) & 0xff;
+    //AML_INFO("fw_info_len:%02x, fw_branch_len:%02x, fw_author_len:%02x, fw_date_len:%02x\n",
+    //    fw_info_len, fw_branch_len, fw_author_len, fw_date_len);
+
+    fw_info_len = fw_branch_len + fw_author_len + fw_date_len + 2;
+    src = (unsigned char *)fw->data + ((ICCM_ALL_LEN + DCCM_ALL_LEN + len) / 4) * BYTE_IN_LINE;
+    kmalloc_buf += 4;
+    strncpy(kmalloc_buf, (char *)src, fw_info_len);
+
     release_firmware(fw);
-    AML_INFO("Download fw finished\n");
+    AML_INFO("Download fw finished len:%d, fw_info_len:%d, fw_info:%s\n", len, fw_info_len, kmalloc_buf);
 
     return true;
 }

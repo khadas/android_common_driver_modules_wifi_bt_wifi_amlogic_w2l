@@ -5770,6 +5770,9 @@ static int aml_iwpriv_send_para1(struct net_device *dev,
         case AML_IWP_SET_REGDOM_EN:
             aml_set_regdom_en(dev, set1);
             break;
+        case AML_IWP_SET_COEX_MODE:
+            aml_set_coex_mode_cmd(dev, set1);
+            break;
         default:
             AML_ERR(" param err\n");
             break;
@@ -5898,9 +5901,6 @@ static int aml_iwpriv_send_para3(struct net_device *dev,
             aml_pcie_prssr_test(dev, set1, set2, set3);
             break;
 #endif
-        case AML_COEX_CMD:
-            aml_coex_cmd(dev, set1, set2, set3);
-            break;
         case AML_IWP_SET_CCA_TIMER:
             aml_set_cca_timer(dev, set1, set2, set3);
             break;
@@ -6720,6 +6720,9 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "add_apf"},
 #endif
     {
+        AML_IWP_SET_COEX_MODE,
+            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "coex_mode"},
+    {
         SIOCIWFIRSTPRIV + 2,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2, 0, ""},
     {
@@ -6802,9 +6805,6 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
         AML_IWP_PCIE_TEST,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 3, 0, "pcie_test"},
 #endif
-    {
-        AML_COEX_CMD,
-        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 3, 0, "coex_cmd"},
 #ifdef CONFIG_AML_APF
     {
         AML_IWP_SET_APF_MAC_ADDR,

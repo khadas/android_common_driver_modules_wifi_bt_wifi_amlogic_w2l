@@ -725,7 +725,7 @@ rf_gain_setting_param_t g_rf_gain_setting_param;
 rf_cali_setting_param_t g_rf_cali_setting_param;
 
 
-char aml_drv_ver_str[100] = AML_VERS_BANNER"\n";
+char aml_drv_ver_str[200] = AML_VERS_BANNER"\n";
 
 extern struct aml_bus_state_detect bus_state_detect;
 extern struct usb_device *g_udev;
@@ -8710,13 +8710,43 @@ unsigned int aml_get_fw_version(void)
     return fw_ver;
 }
 
+unsigned char *aml_get_fw_info(unsigned int *info_len)
+{
+    unsigned char *kmalloc_buf = NULL;
+
+    kmalloc_buf = (unsigned char *)aml_mem_prealloc(PREALLOC_BUF_FW_DL, 100);
+    kmalloc_buf += (2 * WIFI_SUSPEND_CODE_LEN) + (HOST_CMD_SIZE_LONG + (HOST_CMD_COUNT - 1) * HOST_CMD_SIZE) + 4;
+
+    *info_len = *(unsigned int *)kmalloc_buf;
+
+    return (kmalloc_buf + 4);
+}
+
+
 //when start, not download fw, so fw version is null, call aml_get_drv_version
 char *aml_get_version(void)
 {
+    unsigned char copy_len = 0;
     unsigned int fw_ver = aml_get_fw_version();
+    unsigned int fw_info_len = 0;
+    unsigned char *fw_info = aml_get_fw_info(&fw_info_len);
+    unsigned char fw_branch_len = 0;
+    unsigned char fw_author_len = 0;
+    unsigned char fw_date_len = 0;
+
+    fw_branch_len = (fw_info_len >> 8) & 0xff;
+    fw_author_len = (fw_info_len >> 16) & 0xff;
+    fw_date_len = (fw_info_len >> 24) & 0xff;
     fw_ver = cpu_to_be32(fw_ver);
 
-    snprintf((char *)aml_drv_ver_str + sizeof(AML_VERS_BANNER) - 2, 11, "%08x)\n", fw_ver);
+    copy_len = sizeof(AML_VERS_BANNER) - 2;
+    snprintf((char *)aml_drv_ver_str + copy_len, 12, "%08x)  ", fw_ver);
+
+    copy_len += 10;
+    snprintf((char *)aml_drv_ver_str + copy_len, fw_date_len + fw_branch_len + fw_author_len + 3, "%s", fw_info);
+
+    AML_INFO("copy_len:%d, fw_date_len:%d, fw_branch_len:%d, drv_ver:%s\n",
+        copy_len, fw_date_len, fw_branch_len, aml_drv_ver_str);
     return aml_drv_ver_str;
 }
 

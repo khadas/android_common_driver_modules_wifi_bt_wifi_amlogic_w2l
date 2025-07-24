@@ -3192,7 +3192,8 @@ struct dma_ul_result_ind
 struct coex_get_status
 {
     u8_l coex_state; //TDD or FDD;
-    u8_l work_mode;  // TDD reason;
+    u8_l work_mode_bt;  // TDD reason;
+    u8_l work_mode_15p4;  // TDD reason;
     u8_l tx_agg_num; //the tx agg num coex setting;
     u8_l rx_agg_num; //the rx agg num coex setting;
     u32_l bt_work_status; // bt connect info;

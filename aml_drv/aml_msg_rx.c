@@ -2180,7 +2180,7 @@ static inline int aml_coex_get_status_ind(struct aml_hw *aml_hw,
         {
             ratio = (wifi_act_sum * 100) / time_sum;
         }
-        AML_INFO("coex work on TDD, work mode: %x; \n", ind->work_mode);
+        AML_INFO("coex work on TDD, bt work mode: %d, 15.4 work mode: %d; \n", ind->work_mode_bt, ind->work_mode_15p4);
         AML_INFO("In %dms; wifi_time: %dms; bt_zgb_time: %dms; wifi ratio: %d%%\n", time_sum, wifi_act_sum, wifi_inactive_sum, ratio);
         if (ind->null_data_enable)
         {
@@ -2197,7 +2197,7 @@ static inline int aml_coex_get_status_ind(struct aml_hw *aml_hw,
     }
     else
     {
-        AML_INFO("coex work on FDD, work mode: %x; \n", ind->work_mode);
+        AML_INFO("coex work on FDD, bt work mode: %d, 15.4 work mode: %d; \n", ind->work_mode_bt, ind->work_mode_15p4);
     }
 
     AML_INFO("\nWiFi Calibration Info: \n");
@@ -2230,14 +2230,14 @@ static inline int aml_coex_get_status_ind(struct aml_hw *aml_hw,
     {
         AML_INFO("BT REQ TDD; \n");
     }
-    AML_INFO("\nZGB Link Info: \n");
+    AML_INFO("\n15.4 Link Info: \n");
     if (ind->zgb_work_status & BIT(30))
     {
-        AML_INFO("ZGB associating; \n");
+        AML_INFO("15.4 associating; \n");
     }
     if (ind->zgb_work_status & BIT(26))
     {
-        AML_INFO("ZGB REQ TDD; \n");
+        AML_INFO("15.4 REQ TDD; \n");
     }
 
     return 0;

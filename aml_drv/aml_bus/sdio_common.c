@@ -14,11 +14,7 @@
 #include <linux/firmware.h>
 
 #ifdef CONFIG_AML_PLATFORM_ANDROID
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
-#include <linux/amlogic/aml_sd.h>   /* for sdio_reinit() */
-#else
-void sdio_reinit(void);
-#endif
+void sdio_reinit(void);             /* exported by meson-gx-mmx.c */
 #endif
 
 #include "chip_ana_reg.h"
@@ -492,7 +488,7 @@ try_again:
 
 #ifdef CONFIG_AML_PLATFORM_ANDROID
     msleep(100);
-    sdio_reinit();  /* exported by meson-gx-mmx.c */
+    sdio_reinit();
 #endif
 
     aml_sdio_init();

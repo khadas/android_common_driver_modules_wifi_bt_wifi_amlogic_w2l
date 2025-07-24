@@ -4732,7 +4732,7 @@ int aml_pcie_prssr_test(struct net_device *dev, int start_addr, int len, u32_l p
 }
 #endif
 
-int aml_coex_cmd(struct net_device *dev, u32_l coex_cmd, u32_l cmd_ctxt_1, u32_l cmd_ctxt_2)
+int aml_set_coex_mode_cmd(struct net_device *dev, u32_l coex_cmd)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw *aml_hw = aml_vif->aml_hw;
@@ -4742,9 +4742,7 @@ int aml_coex_cmd(struct net_device *dev, u32_l coex_cmd, u32_l cmd_ctxt_1, u32_l
     if (!coex_cmd_param)
         return -ENOMEM;
     coex_cmd_param->coex_cmd = coex_cmd;
-    coex_cmd_param->cmd_txt_1 = cmd_ctxt_1;
-    coex_cmd_param->cmd_txt_2 = cmd_ctxt_2;
-    AML_INFO(" coex_cmd: %d, cmd_ctxt_1:%X, cmd_ctxt_2:%X", coex_cmd, cmd_ctxt_1, cmd_ctxt_2);
+    AML_INFO("set coex mode cmd: %d", coex_cmd);
     /* coverity[leaked_storage] - coex_cmd_param will be freed later */
     return aml_priv_send_msg(aml_hw, coex_cmd_param, 0, 0, NULL);
 }
