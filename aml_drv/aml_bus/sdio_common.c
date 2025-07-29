@@ -12,6 +12,7 @@
 #include <linux/mutex.h>
 #include <linux/delay.h>
 #include <linux/firmware.h>
+#include <linux/amlogic/wifi_dt.h>
 
 #ifdef CONFIG_AML_PLATFORM_ANDROID
 void sdio_reinit(void);             /* exported by meson-gx-mmx.c */
@@ -427,7 +428,10 @@ static struct sdio_driver aml_sdio_driver =
 int  aml_sdio_init(void)
 {
     int err = 0;
-
+    if (g_sdio_driver_insmoded) {
+        AML_INFO("return g_sdio_driver_insmoded:%d", g_sdio_driver_insmoded);
+        return 0;
+    }
     //amlwifi_set_sdio_host_clk(200000000);//200MHZ
 
 #if defined(CONFIG_AML_PLATFORM_ANDROID) && \
@@ -478,6 +482,7 @@ void aml_sdio_reset(void)
     AML_INFO(" ******* sdio reset begin *******\n");
 try_again:
     aml_wifi_power_on(0);
+    extern_wifi_32k_set_enable(0);
     aml_sdio_exit();
     bus_state_detect.bus_err = 0;
 
@@ -485,6 +490,8 @@ try_again:
         msleep(5);
     }
     aml_wifi_power_on(1);
+    msleep(30);
+    extern_wifi_32k_set_enable(1);
 
 #ifdef CONFIG_AML_PLATFORM_ANDROID
     msleep(100);
@@ -533,6 +540,14 @@ void set_wifi_bt_sdio_driver_bit(bool is_register, int shift)
 
 int aml_sdio_insmod(void)
 {
+    extern_wifi_32k_set_enable(0);
+    aml_wifi_power_on(0);
+    msleep(10);
+    aml_wifi_power_on(1);
+    msleep(10);
+    extern_wifi_32k_set_enable(1);
+
+    sdio_reinit();
     aml_sdio_init();
 
 #ifdef CONFIG_PT_MODE

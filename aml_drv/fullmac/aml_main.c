@@ -8419,6 +8419,9 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
 
     wiphy->max_remain_on_channel_duration = aml_hw->mod_params->roc_dur_max;
 
+    if (aml_partner_cust == TCL_TV_VER)
+        wiphy->max_remain_on_channel_duration = 5000;
+
     wiphy->features |= NL80211_FEATURE_NEED_OBSS_SCAN |
         NL80211_FEATURE_SK_TX_STATUS |
         NL80211_FEATURE_VIF_TXPOWER |

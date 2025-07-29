@@ -966,7 +966,7 @@ static inline int aml_rx_scanu_start_cfm(struct aml_hw *aml_hw,
     };
 #endif
 
-    AML_DBG(AML_FN_ENTRY_STR);
+    AML_INFO("cur_chan:%d", aml_hw->cur_chanctx);
 
     aml_ipc_buf_dealloc(aml_hw, &aml_hw->scan_ie);
 

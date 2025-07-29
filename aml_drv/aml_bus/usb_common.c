@@ -182,40 +182,9 @@ static int auc_suspend(struct usb_interface *interface,pm_message_t state)
 {
     u64 start_time_ns;
     u64 elapsed_time_ns = 0;
-    u64 wait_bt_time_ns = 8000000000; //wait bt 8s
     u64 wait_wifi_time_ns = 12000000000; //wait wifi 12s
 
     AML_INFO("auc_suspend!! \n");
-
-    //bt open
-    if ((auc_read_word_by_ep_for_bt(RG_BT_PMU_A16, USB_EP2) & BIT(31)))
-    {
-        start_time_ns = sched_clock();
-        //bt drv suspend set bit25
-        while ((auc_read_word_by_ep_for_bt(RG_AON_A24, USB_EP2) & BIT(25)) &&
-        (usb_bus_available()) &&
-        (bus_state_detect.is_recy_ongoing == 0) &&
-        (elapsed_time_ns < wait_bt_time_ns))
-        {
-            elapsed_time_ns = sched_clock() - start_time_ns;
-            msleep(10);
-        }
-
-        if (elapsed_time_ns >= wait_bt_time_ns)
-        {
-            AML_INFO("bt suspend fail, return\n");
-        }
-
-        // Detect a bus error or ongoing recovery,
-        // exit immediately to prevent blocking the kernel USB resume call.
-        if (!usb_bus_available() || bus_state_detect.is_recy_ongoing)
-        {
-            AML_ERR("Detect a bus error or ongoing recovery, return\n");
-            return 0;
-        }
-
-    }
-
     elapsed_time_ns = 0;
     if (atomic_read(&g_wifi_pm.wifi_enable))
     {
