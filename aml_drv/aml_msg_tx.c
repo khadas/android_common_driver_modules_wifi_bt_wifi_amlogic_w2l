@@ -457,7 +457,7 @@ static void aml_priv_msg_free(struct aml_hw *aml_hw, const void *msg_params)
     aml_msg_free(aml_hw, msg);
 }
 
-static bool aml_check_suspend_resume_msg(struct aml_hw *aml_hw, struct lmac_msg *msg)
+bool aml_check_suspend_resume_msg(struct aml_hw *aml_hw, struct lmac_msg *msg)
 {
     if ((aml_hw->state !=  WIFI_SUSPEND_STATE_NONE) && (msg->param_len != 0))
     {

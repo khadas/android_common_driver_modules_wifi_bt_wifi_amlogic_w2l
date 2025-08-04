@@ -91,6 +91,16 @@ void aml_wifi_power_on(int on)
 }
 EXPORT_SYMBOL(aml_wifi_power_on);
 
+#ifdef SDIO_MODE_ON
+void aml_wifi_32k_power_on(int on)
+{
+#ifdef CONFIG_AML_PLATFORM_ANDROID
+    extern_wifi_32k_set_enable(on);
+#endif
+}
+EXPORT_SYMBOL(aml_wifi_32k_power_on);
+#endif
+
 EXPORT_SYMBOL(bus_state_detect);
 EXPORT_SYMBOL(wifi_drv_rmmod_ongoing);
 EXPORT_SYMBOL(bus_type);
@@ -168,6 +178,9 @@ void init_custom_ver(void)
 #ifdef ROKU_TV_PROJECT
         aml_partner_cust = ROKU_TV_VER;
 #endif
+    } else if (strncmp(partner_cust, "tcl", 3) == 0)
+    {
+        aml_partner_cust = TCL_TV_VER;
     }
     AML_NOTICE("partner_cust:%d\n", aml_partner_cust);
 }

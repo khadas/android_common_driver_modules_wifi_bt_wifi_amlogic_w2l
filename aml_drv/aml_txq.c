@@ -1943,3 +1943,19 @@ int aml_unktxq_is_empty(struct aml_vif *aml_vif)
     }
     return 1;
 }
+
+int aml_bcmctxq_is_empty(struct aml_vif *aml_vif)
+{
+    int i;
+    struct aml_txq *txq;
+    if (!aml_vif) {
+        return 1;
+    }
+    txq = aml_txq_vif_get(aml_vif, NX_BCMC_TXQ_TYPE);
+    for (i = 0; i < CONFIG_USER_MAX ; i++) {
+        if (txq->pkt_pushed[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}

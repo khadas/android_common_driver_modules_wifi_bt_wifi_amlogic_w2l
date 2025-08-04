@@ -259,7 +259,7 @@ void aml_ps_bh_traffic_req(struct aml_hw *aml_hw, struct aml_sta *sta,
             pkt_req = txq->credits;
         txq->push_limit = pkt_req;
         sta->ps.sp_cnt[ps_id] = pkt_req;
-        aml_txq_add_to_hw_list(txq);
+        aml_txq_start(txq, AML_TXQ_STOP_STA_PS);
     } else {
         int i, tid;
 
@@ -281,13 +281,13 @@ void aml_ps_bh_traffic_req(struct aml_hw *aml_hw, struct aml_sta *sta,
                 pkt_req -= txq_len;
                 txq->push_limit = txq_len;
                 sta->ps.sp_cnt[ps_id] += txq_len;
-                aml_txq_add_to_hw_list(txq);
+                aml_txq_start(txq, AML_TXQ_STOP_STA_PS);
             } else {
                 /* Enough pkt in this txq to complete the request
                    add this txq to hwq list and stop processing txq */
                 txq->push_limit = pkt_req;
                 sta->ps.sp_cnt[ps_id] += pkt_req;
-                aml_txq_add_to_hw_list(txq);
+                aml_txq_start(txq, AML_TXQ_STOP_STA_PS);
                 break;
             }
         }
@@ -2511,7 +2511,7 @@ int aml_tx_cfm_task(void *data)
 
                 /* continue service period */
                 if (unlikely(txq->push_limit && !aml_txq_is_full(txq))) {
-                    aml_txq_add_to_hw_list(txq);
+                    aml_txq_start(txq, AML_TXQ_STOP_FULL);
                 }
             }
             /* coverity[result_independent_of_operands] - Enhance code robustness */
@@ -2719,7 +2719,7 @@ int aml_txdatacfm(void *pthis, void *arg)
 
         /* continue service period */
         if (unlikely(txq->push_limit && !aml_txq_is_full(txq))) {
-            aml_txq_add_to_hw_list(txq);
+            aml_txq_start(txq, AML_TXQ_STOP_FULL);
         }
     }
     /* coverity[result_independent_of_operands] - Enhance code robustness */

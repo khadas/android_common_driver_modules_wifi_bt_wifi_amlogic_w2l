@@ -81,6 +81,10 @@ typedef void (*lp_shutdown_func)(void);
 
 void aml_wifi_power_on(int on);
 
+#ifdef SDIO_MODE_ON
+void aml_wifi_32k_power_on(int on);
+#endif
+
 void aml_bus_state_detect_deinit(void);
 
 #endif

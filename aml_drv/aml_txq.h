@@ -224,9 +224,10 @@ enum aml_txq_flags {
     AML_TXQ_STOP_MU_POS  = BIT(6),
     AML_TXQ_NDEV_FLOW_CTRL = BIT(7),
     AML_TXQ_STOP_COEX_INACTIVE = BIT(8),
+    AML_TXQ_STOP_SUSPEND   = BIT(9),
     AML_TXQ_STOP         = (AML_TXQ_STOP_FULL | AML_TXQ_STOP_CSA |
                              AML_TXQ_STOP_STA_PS | AML_TXQ_STOP_VIF_PS |
-                             AML_TXQ_STOP_CHAN | AML_TXQ_STOP_COEX_INACTIVE) ,
+                             AML_TXQ_STOP_CHAN | AML_TXQ_STOP_COEX_INACTIVE | AML_TXQ_STOP_SUSPEND),
 };
 
 
@@ -524,5 +525,6 @@ void aml_hwq_process(struct aml_hw *aml_hw, struct aml_hwq *hwq);
 void aml_hwq_process_all(struct aml_hw *aml_hw);
 int aml_txq_is_empty(struct aml_vif *aml_vif, struct aml_sta * aml_sta);
 int aml_unktxq_is_empty(struct aml_vif *aml_vif);
+int aml_bcmctxq_is_empty(struct aml_vif *aml_vif);
 
 #endif /* _AML_TXQ_H_ */

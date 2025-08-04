@@ -771,50 +771,6 @@ static ssize_t aml_proc_power_table_read(struct file *file, char __user *user_bu
     return read;
 }
 
-static ssize_t aml_proc_tx_power_ext_info_read(struct file *file,
-                                     char __user *user_buf,
-                                     size_t count, loff_t *ppos)
-{
-    char buf[150];
-    int len = 0;
-    ssize_t read;
-
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                                "tx_power_by_rate: enabled, loaded, file\n");
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                                "tx_power_limit: enabled, loaded, file\n");
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                                "tx_power_limit_ru: enabled, loaded, file\n");
-
-    read = simple_read_from_buffer(user_buf, count, ppos, buf, len);
-
-    return read;
-}
-
-static ssize_t aml_proc_tx_power_limit_info_read(struct file *file,
-                                     char __user *user_buf,
-                                     size_t count, loff_t *ppos)
-{
-    char buf[100];
-    int len = 0;
-    ssize_t read;
-
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                                "US:0x13,FCC\n");
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                                "EU:0x13,CE\n");
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                                "JP:0x13,ARIB\n");
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                                "CN:0x13,SRRC\n");
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                                "BR:0x13,ANATEL\n");
-
-    read = simple_read_from_buffer(user_buf, count, ppos, buf, len);
-
-    return read;
-}
-
 void aml_destroy_proc_dir(struct aml_hw *aml_hw)
 {
     if (aml_hw->customer_priv.proc_dir)
@@ -1037,31 +993,6 @@ static const struct aml_proc_ops aml_proc_scan_param_ops = {
 #endif
 };
 
-static const struct aml_proc_ops aml_proc_tx_power_ext_info_ops = {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
-        .proc_open = aml_drv_proc_open,
-        .proc_read = aml_proc_tx_power_ext_info_read,
-        .proc_lseek = seq_lseek,
-        .proc_release = aml_drv_proc_release,
-#else
-        .owner = THIS_MODULE,
-        .open = aml_drv_proc_open,
-        .read = aml_proc_tx_power_ext_info_read,
-#endif
-};
-static const struct aml_proc_ops aml_proc_tx_power_limit_ops = {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
-        .proc_open = aml_drv_proc_open,
-        .proc_read = aml_proc_tx_power_limit_info_read,
-        .proc_lseek = seq_lseek,
-        .proc_release = aml_drv_proc_release,
-#else
-        .owner = THIS_MODULE,
-        .open = aml_drv_proc_open,
-        .read = aml_proc_tx_power_limit_info_read,
-#endif
-};
-
 #define AML_PROC_ADD_FILE(name, parent, mode) do {                          \
         struct proc_dir_entry *__tmp;                                       \
         __tmp = proc_create(#name, mode, parent, &aml_proc_##name##_ops);   \
@@ -1088,8 +1019,6 @@ int32_t aml_create_proc_dir(struct aml_hw *aml_hw)
     AML_PROC_ADD_FILE(wow_reason, proc_dir, read_mode);
     AML_PROC_ADD_FILE(power_table, proc_dir, read_mode);
     AML_PROC_ADD_FILE(scan_param, proc_dir, read_mode);
-    AML_PROC_ADD_FILE(tx_power_ext_info, proc_dir, read_mode);
-    AML_PROC_ADD_FILE(tx_power_limit, proc_dir, read_mode);
     return 0;
 
 err:

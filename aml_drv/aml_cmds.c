@@ -84,7 +84,7 @@ int aml_msg_task(void *data)
     struct aml_hw *aml_hw = (struct aml_hw *)data;
     struct aml_cmd_mgr *cmd_mgr = &aml_hw->cmd_mgr;
     struct aml_cmd *cmd = NULL;
-    bool found;
+    bool found = false;
 
     aml_sched_rt_set(SCHED_RR, AML_TASK_PRI);
     while (!aml_hw->aml_msg_task_quit) {
@@ -93,7 +93,6 @@ int aml_msg_task(void *data)
             break;
         }
 
-        AML_DBG(AML_FN_ENTRY_STR);
         if (aml_hw->aml_msg_task_quit) {
             break;
         }
@@ -109,23 +108,32 @@ int aml_msg_task(void *data)
         spin_unlock_bh(&cmd_mgr->lock);
 
         if (found) {
+            int ret;
             /* coverity[missing_lock] */
             CMD_PRINT(cmd);
             spin_lock_bh(&cmd_mgr->lock);
             cmd->flags &= ~AML_CMD_FLAG_WAIT_PUSH;
             spin_unlock_bh(&cmd_mgr->lock);
-
             trace_msg_send(cmd->id);
             /* coverity[missing_lock] - spin_unlock can't sleep */
-            aml_ipc_msg_push(aml_hw, cmd, AML_CMD_A2EMSG_LEN(cmd->a2e_msg));
+            ret = aml_ipc_msg_push(aml_hw, cmd, AML_CMD_A2EMSG_LEN(cmd->a2e_msg));
             spin_lock_bh(&cmd_mgr->lock);
             if (cmd->a2e_msg) {
                 kfree(cmd->a2e_msg);
                 cmd->a2e_msg = NULL;
             }
+            if (ret) {
+                cmd->flags &= ~(AML_CMD_FLAG_WAIT_ACK | AML_CMD_FLAG_WAIT_CFM);
+                cmd_complete(cmd_mgr, cmd);
+
+                if (cmd_mgr->queue_sz > 0)
+                    up(&aml_hw->aml_msg_sem);
+            }
             spin_unlock_bh(&cmd_mgr->lock);
+            found = false;
         }
     }
+
     if (aml_hw->aml_msg_completion_init) {
         aml_hw->aml_msg_completion_init = 0;
 #if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 16, 20)
@@ -199,14 +207,6 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
         }
         last = list_entry(cmd_mgr->cmds.prev, struct aml_cmd, list);
         if (last->flags & (AML_CMD_FLAG_WAIT_ACK | AML_CMD_FLAG_WAIT_PUSH | AML_CMD_FLAG_WAIT_CFM)) {
-#if 0 // queue even NONBLOCK command.
-            if (cmd->flags & AML_CMD_FLAG_NONBLOCK) {
-                AML_INFO(KERN_CRIT"cmd queue busy\n");
-                cmd->result = -EBUSY;
-                spin_unlock_bh(&cmd_mgr->lock);
-                return -EBUSY;
-            }
-#endif
             cmd->flags |= AML_CMD_FLAG_WAIT_PUSH;
             defer_push = true;
         }
@@ -239,16 +239,21 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
         } else {
             spin_unlock_bh(&cmd_mgr->lock);
             /* coverity[missing_lock] - spin_unlock can't sleep */
-            aml_ipc_msg_push(aml_hw, cmd, AML_CMD_A2EMSG_LEN(cmd->a2e_msg));
+            ret = aml_ipc_msg_push(aml_hw, cmd, AML_CMD_A2EMSG_LEN(cmd->a2e_msg));
             spin_lock_bh(&cmd_mgr->lock);
             if (cmd->a2e_msg) {
                 kfree(cmd->a2e_msg);
                 cmd->a2e_msg = NULL;
             }
+            if (ret) {
+                cmd->flags &= ~(AML_CMD_FLAG_WAIT_ACK | AML_CMD_FLAG_WAIT_CFM);
+                cmd_complete(cmd_mgr, cmd);
+                spin_unlock_bh(&cmd_mgr->lock);
+                return ret;
+            }
             spin_unlock_bh(&cmd_mgr->lock);
         }
     }
-
 
     if (!(cmd_flags & AML_CMD_FLAG_NONBLOCK)) {
         #ifdef CONFIG_AML_FHOST
@@ -351,6 +356,43 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
     return 0;
 }
 
+static void cmd_mgr_next_cmd(struct aml_hw *aml_hw, struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
+{
+    struct aml_cmd *cur;
+    int ret;
+    bool found = false;
+
+    do {
+        cmd->flags &= ~AML_CMD_FLAG_WAIT_PUSH;
+        ret = aml_ipc_msg_push(aml_hw, cmd, AML_CMD_A2EMSG_LEN(cmd->a2e_msg));
+        if (cmd->a2e_msg) {
+            kfree(cmd->a2e_msg);
+            cmd->a2e_msg = NULL;
+        }
+        /* push msg fail */
+        if (ret) {
+            CMD_PRINT(cmd);
+            cmd->flags &= ~(AML_CMD_FLAG_WAIT_ACK | AML_CMD_FLAG_WAIT_CFM);
+            cmd_complete(cmd_mgr, cmd);
+            found = false;
+            /* coverity[Event unreachable], just loop one time for find next cmd */
+            list_for_each_entry(cur, &cmd_mgr->cmds, list) {
+                if ((cur->list.next != &cmd_mgr->cmds) && (cur->flags & AML_CMD_FLAG_WAIT_PUSH)) {
+                    cmd = cur;
+                    found = true;
+                    break;
+                }
+                else {
+                    found = false;
+                    break;
+                }
+            }
+        }
+        else
+            found = false;
+    }while (cmd && found);
+}
+
 /**
  *
  */
@@ -388,27 +430,17 @@ static int cmd_mgr_llind(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
         }
     }
 
-    if (next) {
-        if (aml_bus_type != PCIE_MODE) {
-            if (!defer_push)
-                up(&aml_hw->aml_msg_sem);
-        } else {
-            if (!defer_push) {
-                next->flags &= ~AML_CMD_FLAG_WAIT_PUSH;
-                aml_ipc_msg_push(aml_hw, next, AML_CMD_A2EMSG_LEN(next->a2e_msg));
-                if (next->a2e_msg) {
-                    kfree(next->a2e_msg);
-                    next->a2e_msg = NULL;
-                }
-            }
-        }
+    if (next && !defer_push) {
+       if (aml_bus_type != PCIE_MODE) {
+           up(&aml_hw->aml_msg_sem);
+       } else {
+           cmd_mgr_next_cmd(aml_hw, cmd_mgr, next);
+       }
     }
     aml_spin_unlock(&cmd_mgr->lock);
 
     return 0;
 }
-
-
 
 static int cmd_mgr_run_callback(struct aml_hw *aml_hw, struct aml_cmd *cmd,
                                 struct aml_cmd_e2amsg *msg, msg_cb_fct cb)
@@ -467,24 +499,16 @@ static int cmd_mgr_msgind(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd_e2amsg *ms
             }
         }
     }
-    if (aml_bus_type == PCIE_MODE) {
-        if (found && (next != NULL) && (next->flags & AML_CMD_FLAG_WAIT_PUSH)) {
-            CMD_PRINT(next);
-            AML_INFO("next len 0x%x, queue sz %d \n", AML_CMD_A2EMSG_LEN(next->a2e_msg), cmd_mgr->queue_sz);
-            next->flags &= ~AML_CMD_FLAG_WAIT_PUSH;
-            aml_ipc_msg_push(aml_hw, next, AML_CMD_A2EMSG_LEN(next->a2e_msg));
-            if (next->a2e_msg) {
-                kfree(next->a2e_msg);
-                next->a2e_msg = NULL;
-            }
+
+    if (found && (next != NULL) && (next->flags & AML_CMD_FLAG_WAIT_PUSH)) {
+        if (aml_bus_type == PCIE_MODE) {
+            cmd_mgr_next_cmd(aml_hw, cmd_mgr, next);
         }
-    } else {
-        if (found && (next != NULL) && (next->flags & AML_CMD_FLAG_WAIT_PUSH)) {
-            CMD_PRINT(next);
-            AML_INFO("next len 0x%x, queue sz %d \n", AML_CMD_A2EMSG_LEN(next->a2e_msg), cmd_mgr->queue_sz);
+        else {
             up(&aml_hw->aml_msg_sem);
         }
     }
+
     aml_spin_unlock(&cmd_mgr->lock);
 
     if (!found)

@@ -1344,11 +1344,30 @@ int ipc_host_msg_push(struct ipc_host_env_tag *env, void *msg_buf, uint16_t len)
     uint8_t *src;
     int i; uint8_t *dst;
     struct aml_hw *aml_hw = (struct aml_hw *)env->pthis;
+    struct aml_cmd *cmd = (struct aml_cmd *)msg_buf;
+    struct lmac_msg *msg = cmd->a2e_msg;
+    bool is_suspend_resume_msg;
+
+    if (!msg)
+        return -1;
 
     if ((aml_bus_type == PCIE_MODE) && g_pci_shutdown) {
         AML_INFO("pci shutdown");
         return -1;
     }
+
+        //msg allow send when state=wow
+        is_suspend_resume_msg = aml_check_suspend_resume_msg(aml_hw, msg);
+
+        if (((g_pci_msg_suspend) || (!is_suspend_resume_msg)) && ((msg->param_len != 0) && (*(msg->param) != MM_SUB_SHUTDOWN))
+#ifdef CONFIG_AML_RECOVERY
+            && (!aml_recy_flags_chk(AML_RECY_STATE_ONGOING))
+#endif
+        ) {
+            AML_INFO("driver in suspend, cmd not allow to send, id:%d,aml_hw->state:%d g_pci_msg_suspend:%d\n",
+                msg->id, aml_hw->state, g_pci_msg_suspend);
+            return -EBUSY;
+        }
 
     REG_SW_SET_PROFILING(env->pthis, SW_PROF_IPC_MSGPUSH);
 

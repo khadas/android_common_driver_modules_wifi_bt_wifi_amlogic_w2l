@@ -324,5 +324,6 @@ int aml_apf_set_mac_addr(struct net_device *dev, u8 mac_addr3, u8 mac_addr4, u8 
 #endif /* APF */
 int aml_get_wifi_info_req(struct aml_hw *aml_hw, uint8_t vif_idx, struct wifi_info *cfm);
 int _aml_trig_sec_test(struct aml_hw *aml_hw, uint32_t *retval);
+bool aml_check_suspend_resume_msg(struct aml_hw *aml_hw, struct lmac_msg *msg);
 
 #endif /* _AML_MSG_TX_H_ */

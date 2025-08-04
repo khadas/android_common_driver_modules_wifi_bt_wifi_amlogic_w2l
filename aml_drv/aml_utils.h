@@ -138,7 +138,7 @@ int aml_ipc_init(struct aml_hw *aml_hw, u8 *shared_ram, u8 *shared_host_rxbuf, u
 void aml_ipc_deinit(struct aml_hw *aml_hw);
 void aml_ipc_start(struct aml_hw *aml_hw);
 void aml_ipc_stop(struct aml_hw *aml_hw);
-void aml_ipc_msg_push(struct aml_hw *aml_hw, void *msg_buf, uint16_t len);
+int aml_ipc_msg_push(struct aml_hw *aml_hw, void *msg_buf, uint16_t len);
 
 /**
  * IPC buffer management

@@ -1554,23 +1554,27 @@ int aml_tx_task(void *data)
  * @msg_buf: Pointer to message
  * @len: Size, in bytes, of message
  */
-void aml_ipc_msg_push(struct aml_hw *aml_hw, void *msg_buf, uint16_t len)
+int aml_ipc_msg_push(struct aml_hw *aml_hw, void *msg_buf, uint16_t len)
 {
+    int ret;
+
 #ifdef CONFIG_AML_POWER_SAVE_MODE
     if (aml_bus_type == PCIE_MODE)
     {
         aml_prevent_fw_sleep(aml_hw->plat, PS_MSG_PUSH);
         aml_wait_fw_wake(aml_hw->plat);
-        ipc_host_msg_push(aml_hw->ipc_env, msg_buf, len);
+        ret = ipc_host_msg_push(aml_hw->ipc_env, msg_buf, len);
         aml_allow_fw_sleep(aml_hw->plat, PS_MSG_PUSH);
     }
     else
     {
-        ipc_host_msg_push(aml_hw->ipc_env, msg_buf, len);
+        ret = ipc_host_msg_push(aml_hw->ipc_env, msg_buf, len);
     }
 #else
-    ipc_host_msg_push(aml_hw->ipc_env, msg_buf, len);
+    ret = ipc_host_msg_push(aml_hw->ipc_env, msg_buf, len);
 #endif
+
+    return ret;
 }
 
 /**
@@ -2382,6 +2386,9 @@ void aml_ipc_tx_drain(struct aml_hw *aml_hw)
         struct aml_sw_txhdr *sw_txhdr = ((struct aml_txhdr *)skb->data)->sw_hdr;
         struct aml_hwq *hwq = &aml_hw->hwq[sw_txhdr->hw_queue];
         struct aml_txq *txq = sw_txhdr->txq;
+
+        AML_INFO("tx_free_page_num:%d, hostid:%x, vif_idx:%d, staid:%d\n",
+            aml_hw->g_tx_param.tx_page_free_num, sw_txhdr->desc.api.host.hostid, sw_txhdr->desc.api.host.vif_idx, sw_txhdr->desc.api.host.staid);
 
         aml_txq_confirm_any(aml_hw, txq, hwq, sw_txhdr);
 
