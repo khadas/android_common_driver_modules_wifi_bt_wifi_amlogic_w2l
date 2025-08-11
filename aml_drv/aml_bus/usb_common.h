@@ -111,7 +111,7 @@ void auc_irq_urb_set(struct urb *urb);
 
 int aml_usb_insmod(void);
 void aml_usb_rmmod(void);
-void aml_usb_reset(void);
+int aml_usb_reset(void);
 bool usb_bus_available(void);
 
 #define CHIP_FUNCTION_DISABLE_154 BIT(0)

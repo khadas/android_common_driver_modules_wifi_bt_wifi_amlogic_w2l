@@ -511,6 +511,12 @@ static int aml_send_msg(struct aml_hw *aml_hw, const void *msg_params,
         sub_id = *(msg->param);
 
 #ifdef CONFIG_AML_RECOVERY
+    if ((aml_bus_type == USB_MODE) && aml_recy_flags_chk(AML_RECY_USB_UNPLUG)) {
+        AML_INFO("usb_unplug, cmd not allow to send, id:%d\n", msg->id);
+        kfree(msg);
+        return -EBUSY;
+    }
+
     if ((aml_bus_type != PCIE_MODE) && (bus_state_detect.bus_err)) {
         kfree(msg);
         return 0;

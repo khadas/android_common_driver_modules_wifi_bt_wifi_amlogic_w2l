@@ -117,6 +117,9 @@ int aml_name_index(const char *names[], const char *name);
 #define AML_FMT                     AML_FMT_M_FN_LN
 #endif
 
+#define AML_FMT_NONE(_level, _m, fmt)    fmt
+#define AML_FMT_CHIP(_level, _m, fmt)    CONFIG_AML_LOG_PREFIX fmt
+
 #define AML_FN_ENTRY_STR            ">>> %s(%d)\n", __func__, __LINE__
 #define AML_FN_EXIT_STR             "<<< %s(%d)\n", __func__, __LINE__
 #define AML_FN_ENTRY()              AML_INFO(AML_FN_ENTRY_STR)

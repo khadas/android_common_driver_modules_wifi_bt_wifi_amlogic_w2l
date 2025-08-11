@@ -116,7 +116,7 @@ static int auc_probe(struct usb_interface *interface, const struct usb_device_id
     }
 #endif
 
-    if (auc_prob_cnt > 1) {
+    if ((auc_prob_cnt > 1) && g_usb_urb) {
         AML_INFO("update udev new:%px , old: %px, auc prob cnt %d\n", g_udev, g_usb_urb->dev, auc_prob_cnt);
 
         if (bus_state_detect.usb_suspend)
@@ -136,6 +136,12 @@ static int auc_probe(struct usb_interface *interface, const struct usb_device_id
     AML_INFO("pid is %04x, function ctrl:%02x\n",
         g_udev->descriptor.idProduct, g_chip_function_ctrl);
 
+#ifdef CONFIG_USB_HOTPLUG
+    if (bus_state_detect.auc_wifi_enable_func)
+        bus_state_detect.auc_wifi_enable_func();
+    bus_state_detect.usb_unplug = 0;
+#endif
+
     return 0;
 }
 
@@ -149,6 +155,11 @@ static void auc_disconnect(struct usb_interface *interface)
     atomic_set(&g_wifi_pm.bus_suspend_cnt, 0);
     atomic_set(&g_wifi_pm.drv_suspend_cnt, 0);
     AML_INFO("--------aml_usb:disconnect-------\n");
+
+#ifdef CONFIG_USB_HOTPLUG
+    if (bus_state_detect.auc_wifi_disable_func)
+        bus_state_detect.auc_wifi_disable_func();
+#endif
 }
 
 #ifdef CONFIG_PM
@@ -255,7 +266,11 @@ static int auc_resume(struct usb_interface *interface)
 
 extern lp_shutdown_func g_lp_wifi_shutdown_func;
 extern bt_shutdown_func g_bt_shutdown_func;
+#if LINUX_VERSION_CODE <= KERNEL_VERSION(6, 8, 0)
 void auc_shutdown(struct device *dev)
+#else
+void auc_shutdown(struct usb_interface *interface)
+#endif
 {
     //Mask interrupt reporting to the host
     atomic_set(&g_wifi_pm.is_shut_down, 2);
@@ -306,6 +321,8 @@ static struct usb_driver aml_usb_common_driver = {
 #endif
 #if LINUX_VERSION_CODE <= KERNEL_VERSION(6, 8, 0)
     .drvwrap.driver.shutdown = auc_shutdown,
+#else
+    .shutdown = auc_shutdown,
 #endif
 };
 
@@ -403,18 +420,52 @@ void aml_usb_rmmod(void)
 }
 EXPORT_SYMBOL(aml_usb_rmmod);
 
-void aml_usb_reset(void)
+int aml_usb_reset(void)
 {
     uint32_t count = 0;
     uint32_t try_cnt = 0;
 
 try_again:
-    AML_INFO("******* usb reset begin *******\n");
+    AML_INFO("******* usb reset begin ******* :%d\n", g_usb_after_probe);
 
 #ifndef CONFIG_PT_MODE
     aml_wifi_power_on(0);
     auc_prob_cnt = 0;
 
+#ifdef CONFIG_USB_HOTPLUG
+    while ((g_usb_after_probe)) {
+        if (try_cnt >= 2)
+            break;
+        msleep(5);
+        count++;
+        if (count > 100) {
+            count = 0;
+            try_cnt++;
+            aml_wifi_power_on(1);
+            msleep(50);
+            AML_ERR("usb reset fail, try again1(%d)\n", try_cnt);
+            goto try_again;
+        }
+    }
+    aml_wifi_power_on(1);
+
+    count = 0;
+    while ((!g_usb_after_probe) && try_cnt < 2) {
+        msleep(5);
+        count++;
+        if (count > 100) {
+            count = 0;
+            try_cnt++;
+            AML_ERR("usb reset fail, try again2(%d)\n", try_cnt);
+            goto try_again;
+        }
+    }
+
+    if ((g_usb_after_probe == 0) || (try_cnt >= 2)) {
+        AML_ERR("usb reset fail, usb may be unplug\n");
+        return -ETIMEDOUT;
+    }
+#else
     while (g_usb_after_probe) {
         msleep(5);
         count++;
@@ -441,9 +492,13 @@ try_again:
             goto try_again;
         }
     };
+#endif
+
     bus_state_detect.bus_reset_ongoing = 0;
     bus_state_detect.bus_err = 0;
     AML_INFO("******* usb reset end *******\n");
+
+    return 0;
 #endif
 }
 EXPORT_SYMBOL(aml_usb_reset);

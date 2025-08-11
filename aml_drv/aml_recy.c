@@ -58,18 +58,30 @@ static const char *const aml_recy_reason_code2str[RECY_REASON_CODE_MAX] = {
 
 void aml_recy_flags_set(u32 flags)
 {
+    if (!aml_recy) {
+        AML_WARN("Current task: %s, flags(0x%0x)\n", current->comm, flags);
+        return;
+    }
     aml_recy->flags |= flags;
     AML_DBG("set flags(0x%0x), new flags(0x%0x)", flags, aml_recy->flags);
 }
 
 void aml_recy_flags_clr(u32 flags)
 {
+    if (!aml_recy) {
+        AML_WARN("Current task: %s, flags(0x%0x)\n", current->comm, flags);
+        return;
+    }
     aml_recy->flags &= ~(flags);
     AML_DBG("clr flags(0x%0x), new flags(0x%0x)", flags, aml_recy->flags);
 }
 
 bool aml_recy_flags_chk(u32 flags)
 {
+    if (!aml_recy) {
+        AML_WARN("Current task: %s, flags(0x%0x)\n", current->comm, flags);
+        return false;
+    }
     //AML_DBG("chk flags(0x%0x), original flags(0x%0x)", flags, aml_recy->flags);
     return (!!(aml_recy->flags & flags));
 }
@@ -290,12 +302,18 @@ Try_again:
         AML_DBG("reload usb reason: %d", aml_recy->reason);
         bus_state_detect.bus_reset_ongoing = 1;
 
-        if (aml_recy->host_recy) {
-            aml_usb_reset();
-
-        } else {
-            if (aml_recy->reason == RECY_REASON_CODE_SUSPEND_FW_CRASH)
-                aml_usb_reset();
+        if ((aml_recy->host_recy) || (aml_recy->reason == RECY_REASON_CODE_SUSPEND_FW_CRASH)) {
+            ret = aml_usb_reset();
+            if (ret) {
+            #ifdef CONFIG_USB_HOTPLUG
+                AML_DBG("set aml_usb_reset  fail");
+                bus_state_detect.is_recy_ongoing = 0;
+                aml_recy_flags_clr(AML_RECY_STATE_ONGOING | AML_RECY_FW_ONGOING | AML_RECY_IPC_ONGOING | AML_RECY_USB_SUSPEND);
+                if (bus_state_detect.auc_wifi_disable_func)
+                    bus_state_detect.auc_wifi_disable_func();
+                return -EPERM;
+            #endif
+            }
         }
         bus_state_detect.bus_reset_ongoing = 0;
         bus_state_detect.bus_err = 0;
@@ -752,7 +770,8 @@ bool aml_recy_wait_usb_auto_restore(void)
     return false;
 }
 
-
+#define FW_USB_WIFI_START_ADDR (0x82e008)
+#define WIFI_START (0x1)
 extern int notify_bt_event(int event);
 int aml_recy_doit(struct aml_hw *aml_hw, void *reason, int len)
 {
@@ -760,7 +779,8 @@ int aml_recy_doit(struct aml_hw *aml_hw, void *reason, int len)
     u32 flags = AML_RECY_STOP_AP_PROC
                 | AML_RECY_OPEN_VIF_PROC
                 | AML_RECY_STATE_ONGOING
-                | AML_RECY_CLOSE_VIF_PROC;
+                | AML_RECY_CLOSE_VIF_PROC
+                | AML_RECY_USB_UNPLUG;
     unsigned char fbuf[64] = {0};
 
     if (!aml_recy->recy_en)
@@ -777,8 +797,14 @@ int aml_recy_doit(struct aml_hw *aml_hw, void *reason, int len)
     if (aml_bus_type == USB_MODE) {
         if (aml_recy->reason == RECY_REASON_CODE_BUS_ERR) {
             if (aml_recy_wait_usb_auto_restore()) {
-                aml_recy->reason = 0;
-                return 0;
+                unsigned int fw_data;
+                struct aml_plat *aml_plat = aml_hw->plat;
+                fw_data = AML_REG_READ(aml_plat, 0, FW_USB_WIFI_START_ADDR);
+                if ((fw_data & WIFI_START) ==  WIFI_START) {
+                    AML_INFO("fw usb data value %x\n",fw_data);
+                    aml_recy->reason = 0;
+                    return 0;
+                }
             }
         }
     }
@@ -796,11 +822,20 @@ int aml_recy_doit(struct aml_hw *aml_hw, void *reason, int len)
         aml_send_err_info_to_diag(fbuf, strlen(fbuf));
 
     if (aml_recy_flags_chk(flags)) {
+        uint8_t recy_reason = aml_recy->reason;
         AML_DBG("recy delay by flags: 0x%x\n", aml_recy->flags);
         aml_recy->reason = 0;
         if ((aml_bus_type != PCIE_MODE) && (bus_state_detect.bus_err == 1)) {
             bus_state_detect.bus_reset_ongoing = 0;
         }
+
+        if (aml_wifi_wakeup_source && aml_wifi_wakeup_source->active) {
+            __pm_relax(aml_wifi_wakeup_source);
+        } else {
+            AML_INFO("aml_wifi_wakeup_source is not initialized or not active\n");
+        }
+
+        aml_recy_trigger(aml_hw, recy_reason);
         return 0;
     }
 
@@ -851,6 +886,7 @@ int aml_recy_doit(struct aml_hw *aml_hw, void *reason, int len)
     }
     notify_bt_event(0);
 
+    aml_send_me_set_ps_mode(aml_hw, aml_recy->ps_state, false);
 out:
     aml_recy->link_loss.is_requested = 0;
     // recovery ps mode
@@ -859,7 +895,6 @@ out:
     atomic_set(&g_wifi_pm.drv_suspend_cnt, 0);
     atomic_set(&g_wifi_pm.is_shut_down, 0);
     aml_hw->state = WIFI_SUSPEND_STATE_NONE;
-    aml_send_me_set_ps_mode(aml_hw, aml_recy->ps_state, false);
     spin_lock_bh(&aml_recy->aml_hw->cmd_mgr.lock);
     aml_recy->reason = 0;
     spin_unlock_bh(&aml_recy->aml_hw->cmd_mgr.lock);

@@ -1318,57 +1318,42 @@ static int aml_sdio_usb_create_thread(struct aml_hw *aml_hw)
     return 0;
 }
 
+extern void w2_usb_scat_complete(struct amlw_hif_scatter_req * scat_req);
 static void aml_sdio_usb_destroy_thread(struct aml_hw *aml_hw)
 {
     if (aml_hw->aml_irq_task) {
-        init_completion(&aml_hw->aml_irq_completion);
-        aml_hw->aml_irq_completion_init = 1;
         aml_hw->aml_irq_task_quit = 1;
         up(&aml_hw->aml_irq_sem);
         kthread_stop(aml_hw->aml_irq_task);
-        wait_for_completion(&aml_hw->aml_irq_completion);
         aml_hw->aml_irq_task = NULL;
-    } else {
-        aml_hw->aml_irq_task_quit = 1;
     }
 
     if (aml_hw->aml_rx_task) {
-        init_completion(&aml_hw->aml_rx_completion);
-        aml_hw->aml_rx_completion_init = 1;
         aml_hw->aml_rx_task_quit = 1;
         up(&aml_hw->aml_rx_sem);
         kthread_stop(aml_hw->aml_rx_task);
-        wait_for_completion(&aml_hw->aml_rx_completion);
         aml_hw->aml_rx_task = NULL;
     }
 
     if (aml_hw->aml_tx_task) {
-        init_completion(&aml_hw->aml_tx_completion);
-        aml_hw->aml_tx_completion_init = 1;
         aml_hw->aml_tx_task_quit = 1;
         up(&aml_hw->aml_tx_sem);
         kthread_stop(aml_hw->aml_tx_task);
-        wait_for_completion(&aml_hw->aml_tx_completion);
         aml_hw->aml_tx_task = NULL;
+        w2_usb_scat_complete(aml_hw->g_tx_param.scat_req);
     }
 
     if (aml_hw->aml_msg_task) {
-        init_completion(&aml_hw->aml_msg_completion);
-        aml_hw->aml_msg_completion_init = 1;
         aml_hw->aml_msg_task_quit = 1;
         up(&aml_hw->aml_msg_sem);
         kthread_stop(aml_hw->aml_msg_task);
-        wait_for_completion(&aml_hw->aml_msg_completion);
         aml_hw->aml_msg_task = NULL;
     }
 
     if (aml_hw->aml_txcfm_task) {
-        init_completion(&aml_hw->aml_txcfm_completion);
-        aml_hw->aml_txcfm_completion_init = 1;
         aml_hw->aml_txcfm_task_quit = 1;
         up(&aml_hw->aml_txcfm_sem);
         kthread_stop(aml_hw->aml_txcfm_task);
-        wait_for_completion(&aml_hw->aml_txcfm_completion);
         aml_hw->aml_txcfm_task = NULL;
     }
 }
@@ -1476,9 +1461,11 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
     /*bpll not init*/
     if (rg_dpll_a6.b.ro_bbpll_done != 1) {
 #ifdef CONFIG_AML_RECOVERY
-        if ((aml_recy != NULL) && (aml_recy->reason != RECY_REASON_CODE_BUS_ERR)) {
-            AML_INFO("recy reason 0x%02x, a6:0x%08x\n", aml_recy->reason, rg_dpll_a6.data);
-            return -1;
+        if (!aml_recy_flags_chk(AML_RECY_USB_UNPLUG)) {
+            if ((aml_recy != NULL) && (aml_recy->reason != RECY_REASON_CODE_BUS_ERR)) {
+                AML_INFO("recy reason 0x%02x, a6:0x%08x\n", aml_recy->reason, rg_dpll_a6.data);
+                return -1;
+            }
         }
 #endif
         bbpll_init(aml_plat);
@@ -1628,6 +1615,7 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
     if (aml_sdio_usb_create_thread(aml_hw)) {
         if (aml_hw->usb) {
             usb_free_urb(&aml_hw->usb->urb);
+            kfree(aml_hw->usb);
             aml_hw->usb = NULL;
         }
         aml_sdio_usb_destroy_thread(aml_hw);
@@ -2131,6 +2119,25 @@ static u32 aml_pci_ack_irq(struct aml_hw *aml_hw)
     return istatus;
 }
 
+static int wifi_reboot_fn(struct notifier_block *nb, unsigned long action, void *data)
+{
+    AML_WARN("action: %ld =====>\n", action);
+
+    if (aml_bus_type == PCIE_MODE)
+        g_pci_msg_suspend = 1;
+
+#ifdef CONFIG_USB_HOTPLUG
+    bus_state_detect.auc_wifi_enable_func = NULL;
+    bus_state_detect.auc_wifi_disable_func = NULL;
+#endif
+
+    return NOTIFY_OK;
+}
+
+static struct notifier_block wifinotifier = {
+    .notifier_call = wifi_reboot_fn,
+};
+
 struct aml_hw *g_aml_hw = NULL;
 int aml_platform_register_usb_drv(void)
 {
@@ -2161,6 +2168,7 @@ int aml_platform_register_usb_drv(void)
     /*coverity[value_overwrite]*/
     ret = aml_platform_init(aml_plat, &drv_data);
     dev_set_drvdata(&g_udev->dev, drv_data);
+    register_reboot_notifier(&wifinotifier);
     // if usb disconnect, system can't get @drv_data from dev, so we save it
     g_aml_hw = drv_data;
     bus_state_detect.is_drv_load_finished = 1;
@@ -2200,6 +2208,7 @@ void aml_platform_unregister_usb_drv(void)
 err_drvdata:
     kfree(aml_plat);
     dev_set_drvdata(&g_udev->dev, NULL);
+    unregister_reboot_notifier(&wifinotifier);
 }
 
 static int aml_pci_platform_enable(struct aml_hw *aml_hw)
@@ -2568,17 +2577,6 @@ static int aml_pci_get_config_reg(struct aml_plat *aml_plat, const u32 **list)
         return ARRAY_SIZE(aml_pci_config_reg);
     }
 }
-
-static int wifi_reboot_fn(struct notifier_block *nb, unsigned long action, void *data)
-{
-    g_pci_msg_suspend = 1;
-    AML_WARN("action: %ld =====>\n", action);
-    return NOTIFY_OK;
-}
-
-static struct notifier_block wifinotifier = {
-    .notifier_call = wifi_reboot_fn,
-};
 
 /**
  * aml_platform_register_drv() - Register all possible platform drivers

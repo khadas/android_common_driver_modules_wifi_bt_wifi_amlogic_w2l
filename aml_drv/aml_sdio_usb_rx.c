@@ -350,17 +350,22 @@ struct aml_frag {
 
 static inline void aml_frags_copy(const struct aml_frag frags[2], int offset, void *dest, int len)
 {
-    int start = offset - frags[0].len;
+    int end = offset + len;
 
-    if (start >= 0) {
-        memcpy(dest, frags[1].data + start, len);
-    } else if ((start + len) <= 0) {
+    if (end <= frags[0].len) {
         memcpy(dest, frags[0].data + offset, len);
+    } else if (!frags[1].data || end > frags[0].len + frags[1].len) {
+        AML_RLMT_ERR("invalid frags[%px + %d, %px + %d]! offset %d, len %d\n",
+                     frags[0].data, frags[0].len, frags[1].data, frags[1].len, offset, len);
     } else {
-        int frag0 = -start;
+        int frag0 = frags[0].len - offset;
 
-        memcpy(dest, frags[0].data + offset, frag0);
-        memcpy(dest + frag0, frags[1].data, len - frag0);
+        if (frag0 > 0) {
+            memcpy(dest, frags[0].data + offset, frag0);
+            memcpy(dest + frag0, frags[1].data, len - frag0);
+        } else {
+            memcpy(dest, frags[1].data + offset - frags[0].len, len);
+        }
     }
 }
 
@@ -781,12 +786,14 @@ static struct sk_buff *aml_sdio_usb_rx_desc_to_mpdu(struct aml_rx *rx,
         aml_amsdu_to_msdu(&msdus, frags, rx->skb_head_room, NULL, NULL);
         mpdu = __skb_dequeue_tail(&msdus);
         count = skb_queue_len(&msdus);
-    } else {
+    } else if (frmlen <= IEEE80211_MAX_DATA_LEN) {
         mpdu = aml_rx_alloc_skb(rx, frmlen);
         if (mpdu)
             aml_frags_copy(frags, 0, skb_put(mpdu, frmlen), frmlen);
         else
             AML_RLMT_ERR("no skb for mpdu %d: %*ph\n", frmlen, frags[0].len, frags[0].data);
+    } else {
+        AML_RLMT_ERR("exceed IEEE80211_MAX_DATA_LEN (%d)\n", frmlen);
     }
 
     if (!mpdu)
@@ -1044,13 +1051,8 @@ static inline int aml_sdio_usb_rx_task(struct aml_hw *aml_hw)
         aml_sdio_usb_rx_napi_preq_append(rx, &frames);
     }
 
-    if (aml_hw->aml_rx_completion_init) {
-        aml_hw->aml_rx_completion_init = 0;
-#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 16, 20)
-        complete_and_exit(&aml_hw->aml_rx_completion, 0);
-#else
-        complete(&aml_hw->aml_rx_completion);
-#endif
+    while (!kthread_should_stop()) {
+        msleep(10);
     }
 
     return 0;

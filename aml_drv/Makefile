@@ -208,6 +208,9 @@ CONFIG_CUSTOMER_11D_FORBIDDEN ?= y
 # optimize the debug mem if driver donot need it
 CONFIG_LIGHT_WEIGHT_MEM ?=y
 
+# active powersave mode on
+CONFIG_AML_USB_HOTPLUG ?= n
+
 subdir-ccflags-$(CONFIG_PT_MODE) += -DCONFIG_PT_MODE
 subdir-ccflags-$(CONFIG_AML_PLATFORM_ANDROID) += -DCONFIG_AML_PLATFORM_ANDROID
 subdir-ccflags-$(CONFIG_DEBUG_FS) += -DCONFIG_AML_DEBUGFS
@@ -234,6 +237,7 @@ subdir-ccflags-$(CONFIG_AML_WOW_GOOGLE_CAST_EN) += -DAML_WOW_GOOGLE_CAST_EN
 subdir-ccflags-$(CONFIG_AML_WOW_MAGIC_PACKET_EN) += -DAML_WOW_MAGIC_PACKET_EN
 subdir-ccflags-$(LINUX_UPSTREAM) += -DCONFIG_LINUX_UPSTREAM
 subdir-ccflags-$(CONFIG_LIGHT_WEIGHT_MEM) += -DLIGHT_WEIGHT_MEM
+subdir-ccflags-$(CONFIG_AML_USB_HOTPLUG) += -DCONFIG_USB_HOTPLUG
 
 # FW VARS
 subdir-ccflags-y += -DNX_VIRT_DEV_MAX=4

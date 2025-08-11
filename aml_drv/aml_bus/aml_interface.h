@@ -63,6 +63,12 @@ struct aml_bus_state_detect {
   struct work_struct detect_work;
   int (*insmod_drv)(void);
   unsigned char usb_suspend;
+
+#ifdef CONFIG_USB_HOTPLUG
+  unsigned char usb_unplug;
+  void (*auc_wifi_enable_func)(void);
+  void (*auc_wifi_disable_func)(void);
+#endif
 };
 
 extern struct aml_bus_state_detect bus_state_detect;
@@ -75,6 +81,8 @@ struct aml_pm_type {
 };
 
 extern struct aml_pm_type g_wifi_pm;
+extern struct wakeup_source *aml_wifi_wakeup_source;
+extern unsigned int aml_partner_cust;
 
 typedef void (*bt_shutdown_func)(void);
 typedef void (*lp_shutdown_func)(void);

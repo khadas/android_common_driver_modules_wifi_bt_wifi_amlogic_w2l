@@ -2582,15 +2582,10 @@ int aml_tx_cfm_task(void *data)
         spin_unlock_bh(&aml_hw->tx_lock);
         AML_PROF_LO(tx_cfm_task);
     }
-    if (aml_hw->aml_txcfm_completion_init) {
-        aml_hw->aml_txcfm_completion_init = 0;
-#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 16, 20)
-        complete_and_exit(&aml_hw->aml_txcfm_completion, 0);
-#else
-        complete(&aml_hw->aml_txcfm_completion);
-#endif
-    }
 
+    while (!kthread_should_stop()) {
+        msleep(10);
+    }
     return 0;
 }
 

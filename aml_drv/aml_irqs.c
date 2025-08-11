@@ -295,13 +295,9 @@ static inline int aml_usb_irq_task(struct aml_hw *aml_hw)
 
         REG_SW_CLEAR_PROFILING(aml_hw, SW_PROF_AML_IPC_IRQ_HDLR);
     }
-    if (aml_hw->aml_irq_completion_init) {
-        aml_hw->aml_irq_completion_init = 0;
-#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 16, 20)
-        complete_and_exit(&aml_hw->aml_irq_completion, 0);
-#else
-        complete(&aml_hw->aml_irq_completion);
-#endif
+
+    while (!kthread_should_stop()) {
+        msleep(10);
     }
 
     return 0;

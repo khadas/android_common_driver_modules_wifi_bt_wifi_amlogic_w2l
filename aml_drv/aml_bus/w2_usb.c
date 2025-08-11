@@ -139,6 +139,10 @@ int auc_bulk_msg(struct usb_device *usb_dev, unsigned int pipe,
     ret = usb_bulk_msg(usb_dev, pipe, data, len, actual_length, timeout);
 #ifdef CONFIG_AML_RECOVERY
     if (ret && !bus_state_detect.bus_err) {
+    #ifdef CONFIG_USB_HOTPLUG
+        if (bus_state_detect.usb_unplug)
+            aml_usb_set_bus_err(1);
+    #endif
         if ((bus_state_detect.is_drv_load_finished) && (!bus_state_detect.is_recy_ongoing)) {
             aml_usb_set_bus_err(1);
             AML_ERR("bus error(%d), will do reovery later\n", ret);
@@ -1140,9 +1144,11 @@ int w2_usb_read_tx_cfm(unsigned char *pdata, unsigned int len, unsigned int *act
 void auc_w2_ops_init(void)
 {
     struct auc_hif_ops *ops = &g_auc_hif_ops;
-    g_auc_kmalloc_buf = (unsigned char *)aml_mem_prealloc(PREALLOC_BUF_BUS, PREALLOC_BUF_BUS_SIZE);
     if (!g_auc_kmalloc_buf) {
-         AML_ERR(">>>usb kmalloc failed!");
+        g_auc_kmalloc_buf = (unsigned char *)aml_mem_prealloc(PREALLOC_BUF_BUS, PREALLOC_BUF_BUS_SIZE);
+        if (!g_auc_kmalloc_buf) {
+             AML_ERR(">>>usb kmalloc failed!");
+        }
     }
 
     ops->hi_write_word = auc_write_word_by_ep_for_wifi;
@@ -1482,3 +1488,4 @@ EXPORT_SYMBOL(wifi_fw_download);
 EXPORT_SYMBOL(start_wifi);
 EXPORT_SYMBOL(aml_usb_download_suspend_or_rf_fw);
 EXPORT_SYMBOL(aml_usb_download_host_cmd_fw);
+EXPORT_SYMBOL(w2_usb_scat_complete);

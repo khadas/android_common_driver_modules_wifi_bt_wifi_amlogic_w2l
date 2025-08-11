@@ -1093,32 +1093,22 @@ struct aml_hw {
     /* FIXME: use the definition and API of "struct aml_task" */
     struct task_struct *aml_irq_task;
     struct semaphore aml_irq_sem;
-    struct completion aml_irq_completion;
-    char aml_irq_completion_init;
     int aml_irq_task_quit;
 
     struct task_struct *aml_rx_task;
     struct semaphore aml_rx_sem;
-    struct completion aml_rx_completion;
-    char aml_rx_completion_init;
     int aml_rx_task_quit;
 
     struct task_struct *aml_tx_task;
     struct semaphore aml_tx_sem;
-    struct completion aml_tx_completion;
-    char aml_tx_completion_init;
     int aml_tx_task_quit;
 
     struct task_struct *aml_msg_task;
     struct semaphore aml_msg_sem;
-    struct completion aml_msg_completion;
-    char aml_msg_completion_init;
     int aml_msg_task_quit;
 
     struct task_struct *aml_txcfm_task;
     struct semaphore aml_txcfm_sem;
-    struct completion aml_txcfm_completion;
-    char aml_txcfm_completion_init;
     int aml_txcfm_task_quit;
 
     /* FIXME: move the following struct into usb_common.h/c */

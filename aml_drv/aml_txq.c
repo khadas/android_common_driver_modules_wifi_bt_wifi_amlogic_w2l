@@ -677,7 +677,7 @@ static void aml_txq_drop_dump(struct aml_vif *vif, const char *txq_name)
 {
     struct aml_txq *txq = NULL;
     int tid;
-    bool csa_stop = false;
+    bool trigger = true;
     AML_ERR("VIF%d/%s: Dropped packet(s) in %s TXQ(s)\n",
             vif->vif_index, vif->ndev->name, txq_name);
 
@@ -690,13 +690,30 @@ static void aml_txq_drop_dump(struct aml_vif *vif, const char *txq_name)
         if (vif->sta.ap) {
             foreach_sta_txq_safe(vif->sta.ap, txq, tid, vif->aml_hw) {
                 if ((txq) && (txq->status & AML_TXQ_STOP_CSA)) {
-                    csa_stop = true;
+                    trigger = false;
                     break;
                 }
             }
         }
     }
-    if (!csa_stop)
+
+    if (((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER))
+        && (AML_VIF_TYPE(vif) ==  NL80211_IFTYPE_P2P_GO)) {
+        if (!list_empty(&vif->ap.sta_list)) {
+            struct aml_sta *sta, *tmp;
+            list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
+                if (sta->valid) {
+                    foreach_sta_txq_safe(sta, txq, tid, vif->aml_hw) {
+                        if ((txq) && (txq->status & AML_TXQ_STOP_STA_PS)) {
+                            trigger = false;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (trigger)
         aml_recy_trigger(vif->aml_hw, RECY_REASON_CODE_TX_TIMEOUT);
 #endif
 }
