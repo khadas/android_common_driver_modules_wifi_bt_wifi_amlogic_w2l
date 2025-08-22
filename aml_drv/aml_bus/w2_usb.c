@@ -69,12 +69,16 @@ static inline void auc_cmd_rxrd_clear(void)
 
 int auc_cmd_rxrd_set(u32 rxrd)
 {
+    USB_BEGIN_LOCK();
     /* RX read pointer (confirm) is already embedded in command? */
-    if (*(u32 *)&g_cmd_buf->resv[USB_TXCMD_CARRY_RXRD_INDEX])
+    if (*(u32 *)&g_cmd_buf->resv[USB_TXCMD_CARRY_RXRD_INDEX]) {
+        USB_END_LOCK();
         return -1;
+    }
 
     /* later send it to firmware with the next command */
     __auc_cmd_rxrd_set(UPDATE_FLAG, rxrd);
+    USB_END_LOCK();
     return 0;
 }
 EXPORT_SYMBOL(auc_cmd_rxrd_set);
