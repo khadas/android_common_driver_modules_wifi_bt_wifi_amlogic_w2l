@@ -60,7 +60,7 @@ CONFIG_AML_NAN_SUPPORT ?= n
 #
 # FIXME: remove CONFIG_AML_SDIO_USB_FW_REORDER and related code in the future
 #
-CONFIG_AML_SDIO_USB_FW_REORDER ?= y
+CONFIG_AML_SDIO_USB_FW_REORDER ?= n
 
 #Enable APF (Android Packet Filter)
 ifeq ($(CONFIG_AML_ANDROID),16)

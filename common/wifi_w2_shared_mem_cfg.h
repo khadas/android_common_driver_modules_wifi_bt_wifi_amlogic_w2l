@@ -215,7 +215,7 @@ struct assert_info
 #define WIFI_CMD_CODE_LEN (2048)
 #endif
 
-#define HOST_CMD_COUNT 20
+#define HOST_CMD_COUNT 21
 #define HOST_CMD_SIZE_LONG (2048)
 #define HOST_CMD_SIZE (1024)
 #define HOST_CMD_CODE_ADDR (0x0006f800)

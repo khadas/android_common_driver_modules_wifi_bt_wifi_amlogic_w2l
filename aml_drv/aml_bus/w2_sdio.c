@@ -1302,7 +1302,7 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
 
     src = (unsigned char *)fw->data + ((ICCM_ALL_LEN + DCCM_ALL_LEN) / 4) * BYTE_IN_LINE;
     kmalloc_buf += len;
-    len += (HOST_CMD_SIZE_LONG + (HOST_CMD_COUNT - 1) * HOST_CMD_SIZE) + 8;
+    len += (HOST_CMD_SIZE_LONG * 2 + (HOST_CMD_COUNT - 2) * HOST_CMD_SIZE) + 8;
 
     for (i = 0; i < len /4; i++) {
         tmp_buf[8] = 0;
@@ -1392,8 +1392,13 @@ unsigned char aml_sdio_download_host_cmd_fw(unsigned char cmd_index)
 
     if (cmd_index == 0) {
         len = HOST_CMD_SIZE_LONG;
+
+    } else if (cmd_index == 1) {
+        len = HOST_CMD_SIZE_LONG;
+        kmalloc_buf += (HOST_CMD_SIZE_LONG);
+
     } else {
-        kmalloc_buf += (HOST_CMD_SIZE_LONG + (cmd_index - 1) * len);
+        kmalloc_buf += (HOST_CMD_SIZE_LONG * 2 + (cmd_index - 2) * len);
     }
 
     //test kmalloc buf content

@@ -2470,7 +2470,7 @@ int aml_tx_cfm_task(void *data)
                     spin_unlock_bh(&aml_hw->roc_lock);
                 }
 
-                if (cfm.status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME)) {
+                if (cfm.status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME) && (sw_txhdr->aml_vif->vif_index != AML_STA_VIF_IDX)) {
                     sw_txhdr->aml_vif->tx_cfm_wait.skb = skb_copy(skb, GFP_ATOMIC);
                     if (sw_txhdr->aml_vif->tx_cfm_wait.skb) {
                         sw_txhdr->aml_vif->tx_cfm_wait.cookie = (uintptr_t)skb;
@@ -2673,7 +2673,7 @@ int aml_txdatacfm(void *pthis, void *arg)
             spin_unlock_bh(&aml_hw->roc_lock);
         }
 
-        if (cfm->status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME)) {
+        if (cfm->status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME) && (sw_txhdr->aml_vif->vif_index != AML_STA_VIF_IDX)) {
             sw_txhdr->aml_vif->tx_cfm_wait.skb = skb_copy(skb, GFP_ATOMIC);
             if (sw_txhdr->aml_vif->tx_cfm_wait.skb) {
                 sw_txhdr->aml_vif->tx_cfm_wait.cookie = (uintptr_t)skb;

@@ -412,7 +412,8 @@ static void aml_rx_mgmt(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
         aml_tx_cfm_wait_rsp(aml_hw, true, (u8 *)__func__, __LINE__);
     }
 
-    if ((sp_ret & AML_GAS_ACTION_FRAME) || (sp_ret & AML_P2P_ACTION_FRAME)) {
+    if (((sp_ret & AML_GAS_ACTION_FRAME) && (aml_vif->vif_index != AML_STA_VIF_IDX))
+        || (sp_ret & AML_P2P_ACTION_FRAME)) {
         spin_lock_bh(&aml_hw->scan_req_lock);
         if (aml_hw->scan_request) {
             spin_unlock_bh(&aml_hw->scan_req_lock);
@@ -1333,7 +1334,7 @@ int8_t get_scan_rssi(struct rx_vector_1 *rx_vec_1)
         rx_rssi_[1] = rx_vec_1->rssi1 | BIT(7);
     }
 
-    rssi = rx_rssi_[0];
+    rssi = rx_vec_1->rssi_leg;
 
     return rssi;
 }

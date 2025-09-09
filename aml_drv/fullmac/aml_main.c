@@ -5600,7 +5600,7 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
     if (msg_type == MM_SUB_SET_SUSPEND_REQ) {
         return 0;
 
-    } else if (msg_type == MM_SUB_SHOW_TX_MSG) {
+    } else if (msg_type == MM_SUB_SET_PT_CALIBRATION) {
         return 1;
 
     } else if (msg_type == MM_SUB_SCANU_CANCEL_REQ) {
@@ -5655,6 +5655,9 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
         return 18;
 
     } else if (msg_type == MM_SUB_SET_RX_BW_NSS) {
+        return 19;
+
+    } else if (msg_type == MM_SUB_SHOW_TX_MSG) {
         return HOST_CMD_COUNT - 1;
 
     } else {
@@ -7347,6 +7350,11 @@ static int aml_cfg80211_sched_scan_start(struct wiphy *wiphy,
     }
 
     spin_lock_bh(&aml_hw->scan_req_lock);
+    if (aml_hw->sched_request) {
+        spin_unlock_bh(&aml_hw->scan_req_lock);
+        AML_INFO("sched scanning");
+        return -EBUSY;
+    }
     if (aml_hw->scan_request) {
         spin_unlock_bh(&aml_hw->scan_req_lock);
 
@@ -8811,7 +8819,8 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
     //tempsensor interrupt enable
     aml_set_temp_start(aml_hw);
     aml_recy_enable(aml_hw);
-    aml_monitor_wifi_info_init(aml_hw);
+    if ((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER))
+        aml_monitor_wifi_info_init(aml_hw);
 
     // init sdio/usb/pcie interface
     //aml_lp_shutdown_func_register
@@ -8896,7 +8905,9 @@ void aml_cfg80211_deinit(struct aml_hw *aml_hw)
     aml_sync_trace_deinit(aml_hw);
     aml_wq_deinit(aml_hw);
 #endif
-    aml_monitor_wifi_info_deinit(aml_hw);
+    if ((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER))
+        aml_monitor_wifi_info_deinit(aml_hw);
+
     aml_platform_off(aml_hw, NULL);
     if (aml_bus_type != PCIE_MODE) {
 #ifdef CONFIG_AML_RX_SG

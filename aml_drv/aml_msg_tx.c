@@ -3860,6 +3860,11 @@ static int aml_get_sched_scan_req(struct aml_vif *aml_vif,
     struct scanu_start_req *req = &sched_start_req->scanu_req;
     int i;
     uint8_t chan_flags = 0;
+
+    if (!request->match_sets || !request->scan_plans) {
+        AML_INFO("match_sets %p, scan_plans %p", (void *)request->match_sets, (void *)request->scan_plans);
+        return -EINVAL;
+    }
 #if CFG80211_VERSION_CODE > KERNEL_VERSION(4,12,0)
     sched_start_req->reqid = request->reqid;
     aml_hw->pno_scan_reqid = request->reqid;

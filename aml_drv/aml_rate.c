@@ -979,11 +979,19 @@ static void aml_dynamic_snr_work(struct work_struct *work)
     struct aml_hw *aml_hw;
 
     while ((aml_hw = dyn_snr->aml_hw)) {
+        int is_interruptible;
+
         if (!dyn_snr->cfg.enable || dyn_snr->need_trial) {
-            msleep(100);
+            is_interruptible = msleep_interruptible(100);
         } else {
-            msleep(3000);
+            is_interruptible = msleep_interruptible(3000);
         }
+
+        if (is_interruptible) {
+            AML_ERR("msleep_interruptible exit\n");
+            continue;
+        }
+
         if (dyn_snr->cfg.enable && aml_hw->vif_started)
             aml_dynamic_snr_probe(dyn_snr, aml_hw);
     }
