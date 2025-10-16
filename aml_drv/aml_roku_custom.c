@@ -14,93 +14,18 @@
 #include "aml_rate.h"
 #include "aml_regdom.h"
 #include <linux/ctype.h>
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
-#define aml_proc_ops proc_ops
-#else
-#define aml_proc_ops file_operations
-#endif
-
-#define AML_PROC_HDL_TYPE_SEQ 0
-#define AML_PROC_HDL_TYPE_SSEQ 1
-#define AML_PROC_HDL_TYPE_SZSEQ 2
-
-/// Default duration on channel (in ms) when actively scanning
-#define SCAN_ACTIVE_DURATION    30
-
-/// Default duration on channel (in ms) when passively scanning
-#define SCAN_PASSIVE_DURATION   110
-#define RX_AMPDU_ACCEPT 255
-#define RX_AMPDU_SIZE 255
-#define BACKOP_MS 100
-#define MAX_CHAN_SCAN_CNT 3
-#define SCAN_NUM_EACH_CH 255
-#define PROBE_NUM_EACH_SCAN 2
-#define PROBE_SSID_NUM_EACH_SCAN 2
-
-struct aml_proc_hdl {
-    char *name;
-    u8 type;
-    union {
-        int (*show)(struct seq_file *, void *);
-        struct seq_operations *seq_op;
-        struct {
-            int (*show)(struct seq_file *, void *);
-            size_t size;
-            } sz;
-        } u;
-    ssize_t (*write)(struct file *file, const char __user *buffer, size_t count, loff_t *pos, void *data);
-};
+#include "aml_roku_custom.h"
 
 static struct BAND_INFO {
     unsigned char util_idle;
     unsigned char util_busy;
 }g_bandInfo;
 
-
-enum {
-    PNO_SEC_MODE_NONE = 0,
-    PNO_SEC_MODE_OPEN,
-    PNO_SEC_MODE_WEP,
-    PNO_SEC_MODE_WPA,
-    PNO_SEC_MODE_WPA2,
-    PNO_SEC_MODE_MAX
-};
-
-#define AML_PROC_HDL_SSEQ(_name, _show, _write) \
-        { .name = _name, .type = AML_PROC_HDL_TYPE_SSEQ, .u.show = (int (*)(struct seq_file *, void *))_show, .write = _write }
-
 static int proc_get_dummy(struct seq_file *m, void *v)
 {
     return 0;
 }
 
-
-#define PROC_FILE_READ_FUNC(name)                                       \
-    static ssize_t aml_proc_##name##_read(struct file *file,            \
-                                          char __user *user_buf,        \
-                                          size_t count, loff_t *ppos);
-
-#define PROC_FILE_WRITE_FUNC(name)                                      \
-    static ssize_t aml_proc_##name##_write(struct file *file,           \
-                                           const char __user *user_buf, \
-                                           size_t count, loff_t *ppos)
-#define AML_PROC_FILE_R_OPS(name)                           \
-    PROC_FILE_READ_FUNC(name);                              \
-static const struct file_operations aml_proc_##name##_ops = {  \
-    .owner = THIS_MODULE,                                   \
-    .read = aml_proc_##name##_read,                         \
-};
-
-
-
-#define SYSFS_RO_FILE_OPS(name) DEVICE_ATTR(name, S_IRUGO, aml_sysfs_##name##_read, NULL)
-#define SYSFS_WO_FILE_OPS(name) DEVICE_ATTR(name, S_IWUSR|S_IWGRP, NULL, aml_sysfs_##name##_write)
-#define SYSFS_RW_FILE_OPS(name)     \
-    DEVICE_ATTR(name, S_IWUSR|S_IWGRP|S_IRUGO, aml_sysfs_##name##_read, aml_sysfs_##name##_write)
-
-extern struct aml_hw *g_aml_hw;
-extern struct aml_pm_type g_wifi_pm;
 static ssize_t aml_proc_drv_state_read(struct file *file,
                                        char __user *user_buf,
                                        size_t count, loff_t *ppos)
@@ -452,7 +377,7 @@ static ssize_t aml_proc_cfg_read(struct file *file,
     return read;
 }
 
-size_t aml_get_value_from_str(unsigned char *str, size_t len, int base, u8 *out)
+size_t aml_get_value_from_str(unsigned char *str, size_t len, int base, u16 *out)
 {
     unsigned char *endptr = NULL;
     unsigned char *startstr = str;
@@ -483,9 +408,9 @@ static ssize_t aml_proc_cfg_write(struct file *file,
     struct aml_hw *aml_hw = g_aml_hw; //file->private_data;
     char buf[100] = {0};
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
-    u8 retry = 0xff;
-    u8 bfmee = 0xff;
-    u8 bw = 0xff;
+    u16 retry = 0xffff;
+    u16 bfmee = 0xffff;
+    u16 bw = 0xffff;
     char *pos = buf;
     char *endptr = buf + len;
 
@@ -596,14 +521,16 @@ static ssize_t aml_proc_scan_param_read(struct file *file,
                                      char __user *user_buf,
                                      size_t count, loff_t *ppos)
 {
+    struct aml_hw *aml_hw = g_aml_hw;
+    struct aml_vif *aml_vif = aml_hw->vif_table[VIF_STA];
     char buf[250];
     int len = 0;
     ssize_t read;
 
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "scan_ch_ms|%d\n", SCAN_ACTIVE_DURATION * 2);
+                     "scan_ch_ms|%d\n", aml_vif->sta.non_dfs_chan_scan_duration);
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "dfs_scan_ch_ms|%d\n", SCAN_PASSIVE_DURATION);
+                     "dfs_scan_ch_ms|%d\n", aml_vif->sta.dfs_chan_scan_duration);
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
                      "rx_ampdu_accept|%d\n", RX_AMPDU_ACCEPT);
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
@@ -615,7 +542,7 @@ static ssize_t aml_proc_scan_param_read(struct file *file,
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
                      "scan_num_each_ch|%d\n", SCAN_NUM_EACH_CH);
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "probe_num_each_scan|%d\n", PROBE_NUM_EACH_SCAN);
+                     "probe_num_each_scan|%d\n", aml_vif->sta.probe_num);
     len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
                      "probe_ssid_num_each_scan|%d\n", PROBE_SSID_NUM_EACH_SCAN);
 
@@ -623,6 +550,85 @@ static ssize_t aml_proc_scan_param_read(struct file *file,
 
     return read;
 
+}
+
+static ssize_t aml_proc_scan_param_write(struct file *file,
+                                    const char __user *user_buf,
+                                    size_t count, loff_t *ppos)
+{
+    struct aml_hw *aml_hw = g_aml_hw;
+    struct aml_vif *aml_vif = aml_hw->vif_table[VIF_STA];
+    char buf[100] = {0};
+    size_t len = min_t(size_t, count, sizeof(buf) - 1);
+    u16 non_dfs_chan_scan_ms = 0;
+    u16 dfs_chan_scan_ms = 0;
+    u16 probe_num = 0;
+    char *pos = buf;
+    char *endptr = buf + len;
+
+    if (copy_from_user(buf, user_buf, len))
+        return -EFAULT;
+
+    while (len) {
+        if (isspace(*pos)) {
+            pos++;
+            len--;
+            continue;
+        }
+        if (strncmp(pos, "scan_ch_ms", strlen("scan_ch_ms")) == 0) {
+            int offset = strlen("scan_ch_ms");
+            size_t add_len;
+            pos += offset;
+            add_len = aml_get_value_from_str(pos, endptr - pos, 10, &non_dfs_chan_scan_ms);     // 10 is decimalism
+            if (non_dfs_chan_scan_ms > 10 && non_dfs_chan_scan_ms < 200) {
+                aml_vif->sta.non_dfs_chan_scan_duration = non_dfs_chan_scan_ms;
+            }
+            else {
+                AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                return -EINVAL;
+            }
+            pos += add_len;
+            len -= (offset + add_len);
+        }
+        else if (strncmp(pos, "dfs_scan_ch_ms", strlen("dfs_scan_ch_ms")) == 0) {
+            int offset = strlen("dfs_scan_ch_ms");
+            size_t add_len;
+            pos += offset;
+            add_len = aml_get_value_from_str(pos, endptr - pos, 10, &dfs_chan_scan_ms);     // 10 is decimalism
+            if (dfs_chan_scan_ms > 10 && dfs_chan_scan_ms < 200) {
+                aml_vif->sta.dfs_chan_scan_duration = dfs_chan_scan_ms;
+            }
+            else {
+                AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                return -EINVAL;
+            }
+            pos += add_len;
+            len -= (offset + add_len);
+        }
+        else if (strncmp(pos, "probe_num_each_scan", strlen("probe_num_each_scan")) == 0) {
+            int offset = strlen("probe_num_each_scan");
+            size_t add_len;
+            pos += offset;
+            add_len = aml_get_value_from_str(pos, endptr - pos, 10, &probe_num);     // 10 is decimalism
+            if (probe_num > 0 && probe_num < 4) {
+                aml_vif->sta.probe_num = probe_num;
+            }
+            else {
+                AML_ERR("error param %d : %s, expect: (0, 4)\n", __LINE__, pos);
+                return -EINVAL;
+            }
+            pos += add_len;
+            len -= (offset + add_len);
+        }
+        else {
+            AML_ERR("error param : %s\n", pos);
+            return -EINVAL;
+        }
+    }
+
+    aml_send_scan_param_req(aml_hw, aml_vif->sta.non_dfs_chan_scan_duration, aml_vif->sta.dfs_chan_scan_duration, aml_vif->sta.probe_num);
+
+    return count;
 }
 
 static ssize_t aml_proc_disconnect_info_read(struct file *file,
@@ -986,10 +992,12 @@ static const struct aml_proc_ops aml_proc_scan_param_ops = {
         .proc_read = aml_proc_scan_param_read,
         .proc_lseek = seq_lseek,
         .proc_release = aml_drv_proc_release,
+        .proc_write = aml_proc_scan_param_write,
 #else
         .owner = THIS_MODULE,
         .open = aml_drv_proc_open,
         .read = aml_proc_scan_param_read,
+        .write = aml_proc_scan_param_write,
 #endif
 };
 
@@ -1018,7 +1026,7 @@ int32_t aml_create_proc_dir(struct aml_hw *aml_hw)
     //AML_PROC_ADD_FILE(AML_SCANPARAM_NAME, proc_dir, mode);
     AML_PROC_ADD_FILE(wow_reason, proc_dir, read_mode);
     AML_PROC_ADD_FILE(power_table, proc_dir, read_mode);
-    AML_PROC_ADD_FILE(scan_param, proc_dir, read_mode);
+    AML_PROC_ADD_FILE(scan_param, proc_dir, mode);
     return 0;
 
 err:
@@ -1167,7 +1175,8 @@ static ssize_t aml_sysfs_rRssi_read(struct device *dev, struct device_attribute 
     struct aml_sta *sta = vif->sta.ap;
     int len = 0;
 
-    len += sprintf(&buf[len], "Rssi:%d\n", sta->stats.data_rssi.data_avg_rssi);
+    if (sta != NULL)
+        len += sprintf(&buf[len], "Rssi:%d\n", sta->stats.data_rssi.data_avg_rssi);
 
     return len;
 }
@@ -1383,6 +1392,30 @@ static ssize_t aml_sysfs_Data_RxRate_read(struct device *dev, struct device_attr
     return len;
 }
 static SYSFS_RO_FILE_OPS(Data_RxRate);
+
+static ssize_t aml_sysfs_connected_status_read(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    struct net_device *ndev = container_of(dev, struct net_device, dev);
+    struct aml_vif *vif = netdev_priv(ndev);
+    u8 connect_status = 0;
+    int len = 0;
+
+    if (vif && vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION)) {
+        if ((aml_connect_flags_chk(vif, AML_DISCONNECTING)) || (vif->sta.ap == NULL)) {
+            connect_status = 0;
+        } else if (aml_connect_flags_chk(vif, AML_CONNECTING)) {
+            connect_status = 1;
+        } else if (vif->sta.ap != NULL) {
+            connect_status = 2;
+        } else {
+            connect_status = 0;
+        }
+        len += sprintf(&buf[len], "%d\n", connect_status);
+    }
+    return len;
+}
+static SYSFS_RO_FILE_OPS(connected_status);
+
 
 static ssize_t aml_sysfs_i4RSSI0_read(struct device *dev, struct device_attribute *attr, char *buf)
 {
@@ -2050,6 +2083,7 @@ static struct attribute *aml_sysfs_sta_entries[] = {
     &dev_attr_band_query_flag.attr,
     &dev_attr_wake_on_pno.attr,
     &dev_attr_pno_sec_mode.attr,
+    &dev_attr_connected_status.attr,
     NULL,
 };
 

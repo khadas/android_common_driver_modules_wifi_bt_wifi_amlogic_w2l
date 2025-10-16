@@ -11,6 +11,10 @@
 #include "aml_defs.h"
 #include "aml_wq.h"
 
+#define CSA_COUNT               10
+#define ROKU_NONDFS_CSA_COUNT   2
+#define CSA_BLOCK_TX            1
+
 enum
 {
     BEACON_NO_UPDATE,
@@ -51,11 +55,11 @@ void aml_scc_save_init_band(u32 init_band);
 void aml_scc_save_probe_rsp(struct aml_vif *vif, u8 *buf, u32 buf_len);
 void aml_scc_init(void);
 void aml_scc_deinit(void);
-void aml_check_scc(void);
+void aml_check_scc(struct aml_hw *aml_hw);
 void aml_scc_p2p_action_restore(u8 *buf, u32* len_diff);
 int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_sta *sta, struct aml_csa *csa);
-#ifdef CONFIG_ROKU
 int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr);
-#endif
+int aml_change_ht_ie_channel(u8 *buf, u16 len, struct cfg80211_chan_def target_chdef);
+int aml_change_vht_ie_channel(u8 *buf, u16 len, struct cfg80211_chan_def target_chdef);
 
 #endif /* _AML_SCC_H_ */

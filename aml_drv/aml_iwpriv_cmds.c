@@ -357,8 +357,17 @@ static int aml_set_scan_time(struct net_device *dev, int scan_duration)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
 
-    AML_INFO("set scan duration to %d us \n", scan_duration);
-    aml_vif->sta.scan_duration = scan_duration;
+    if ((scan_duration < CHANNEL_SCAN_MIN_DURATION) || (scan_duration > 1000)) {
+        AML_ERR("aml_set_scan_time param err:%d, recommend: 20 ~ 1000\n", scan_duration);
+
+        if ((scan_duration < CHANNEL_SCAN_MIN_DURATION) && (scan_duration != 0)) {
+            AML_ERR("aml_set_scan_time set to 20ms, scan_duration:%d\n", scan_duration);
+            scan_duration = CHANNEL_SCAN_MIN_DURATION;
+        }
+    }
+
+    AML_INFO("set scan duration to %d ms\n", scan_duration);
+    aml_vif->sta.scan_duration = ieee80211_tu_to_usec(scan_duration);
 
     return 0;
 }
@@ -975,9 +984,9 @@ static int aml_set_ldpc(struct net_device *dev, int ldpc)
         aml_hw->mod_params->use_80 = false;
         aml_hw->mod_params->use_2040 = false;
     }
-    aml_set_he_capa(aml_hw, aml_hw->wiphy);
+    aml_set_he_capa(aml_hw, aml_hw->wiphy, 0);
     aml_set_vht_capa(aml_hw, aml_hw->wiphy);
-    aml_set_ht_capa(aml_hw, aml_hw->wiphy);
+    aml_set_ht_capa(aml_hw, aml_hw->wiphy, 0);
 
     return aml_set_ldpc_tx(aml_hw, aml_vif);
 }
@@ -1884,13 +1893,6 @@ static int aml_get_buf_state(struct net_device *dev)
         AML_INFO("la status:       OFF\n");
     }
 
-    if (aml_bus_type == USB_MODE) {
-        if (aml_hw->trace_enable) {
-            AML_INFO("trace status:    ON\n");
-        } else {
-            AML_INFO("trace status:    OFF\n");
-        }
-    }
     fw_state = aml_shared_mem_layout_get(&aml_hw->rx);
     if (fw_state == AML_RX_BUF_EXPAND) {
         AML_INFO("trx status:      rxbuf large, txbuf small\n");
@@ -1982,21 +1984,6 @@ static int aml_set_txcfm_tri_tx(struct net_device *dev, int tri_tx_thr)
 
     aml_hw->g_tx_param.txcfm_trigger_tx_thr = tri_tx_thr;
     AML_INFO("set tri_tx_thr:0x%x success\n", tri_tx_thr);
-    return 0;
-}
-
-static int aml_set_tsq(struct net_device *dev, int tsq)
-{
-    struct aml_vif *aml_vif = netdev_priv(dev);
-    struct aml_hw * aml_hw = aml_vif->aml_hw;
-
-    if (aml_hw->tsq == tsq) {
-        AML_ERR("tcp tsq did not change, ignore\n");
-        return 0;
-    }
-
-    aml_hw->tsq = tsq;
-    AML_INFO("set tcp tsq:0x%x success\n", aml_hw->tsq);
     return 0;
 }
 
@@ -2251,10 +2238,10 @@ static int aml_set_stbc(struct net_device *dev, int stbc_on)
     aml_set_vht_capa(aml_hw, aml_hw->wiphy);
 
     /* Set HE capabilities */
-    aml_set_he_capa(aml_hw,  aml_hw->wiphy);
+    aml_set_he_capa(aml_hw,  aml_hw->wiphy, 0);
 
     /* Set HT capabilities */
-    aml_set_ht_capa(aml_hw,  aml_hw->wiphy);
+    aml_set_ht_capa(aml_hw,  aml_hw->wiphy, 0);
 
     return _aml_set_stbc(aml_hw, aml_vif->vif_index, stbc_on);
 }
@@ -4904,48 +4891,6 @@ int aml_emb_la_enable(struct net_device *dev, int enable)
 #endif
 }
 
-static int aml_set_usb_trace_enable(struct net_device *dev, int enable)
-{
-    struct aml_vif *aml_vif = netdev_priv(dev);
-    struct aml_hw *aml_hw = aml_vif->aml_hw;
-
-    if (aml_bus_type != USB_MODE) {
-        AML_INFO("invalid cmd\n");
-        return -1;
-    }
-
-    if (enable != 0 && enable != 1) {
-        AML_INFO("param error:%d\n",  enable);
-        return -1;
-    }
-
-    if (aml_hw->la_enable) {
-        AML_INFO("usb la is enable, usb trace is forbidden!");
-        return -1;
-    }
-
-    if (enable == aml_hw->trace_enable) {
-        AML_INFO("The set trace status is consistent with the current trace status, do nothing!");
-        return -1;
-    }
-
-    if (aml_hw->rx.fw.state & FW_BUFFER_STATUS) {
-        AML_INFO("During dynamic buf switch, please try again later");
-        return -1;
-    }
-
-    if (aml_hw->trace_malloc_success && enable) {
-        AML_INFO("malloc trace buf has not release, not malloc again!");
-        return -1;
-    }
-
-    _aml_set_usb_trace_enable(aml_hw, enable);
-    aml_hw->trace_enable = enable;
-    aml_shared_mem_layout_update(&aml_hw->rx);
-
-    return 0;
-}
-
 static int aml_set_tx_mode(struct net_device *dev, int mode)
 {
     tx_mode = mode;
@@ -5110,8 +5055,9 @@ static void aml_close_netlink_socket(struct net_device *dev)
 static int aml_iwpriv_set_mcc_ratio(struct net_device *dev, int ratio)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
+    struct aml_hw *aml_hw = aml_vif->aml_hw;
 
-    aml_set_mcc_ratio(aml_vif, ratio);
+    aml_set_mcc_ratio(aml_hw, ratio);
 
     return 0;
 }
@@ -5570,6 +5516,28 @@ int aml_set_regdom_en(struct net_device *dev, int reg_en)
     return 0;
 }
 
+int aml_set_chan_bandwidth(struct aml_hw *aml_hw, int enable_2g4_20m)
+{
+    int ret;
+
+    AML_INFO("aml_set_chan_bandwidth bandwidth:%d", enable_2g4_20m);
+    if ((enable_2g4_20m != 0) && (enable_2g4_20m != 1)) {
+        AML_ERR("aml_set_chan_bandwidth param err %d", enable_2g4_20m);
+        return -EINVAL;
+    }
+
+    aml_set_he_capa(aml_hw, aml_hw->wiphy, enable_2g4_20m);
+    aml_set_ht_capa(aml_hw, aml_hw->wiphy, enable_2g4_20m);
+
+    ret = aml_set_2g4_bandwidth(aml_hw, enable_2g4_20m);
+    if (ret) {
+        AML_ERR("aml_set_chan_bandwidth fail:%d", ret);
+        return ret;
+    }
+
+    return 0;
+}
+
 #if defined(CONFIG_WEXT_PRIV)
 static int aml_iwpriv_send_para1(struct net_device *dev,
     struct iw_request_info *info, union iwreq_data *wrqu, char *extra)
@@ -5689,9 +5657,6 @@ static int aml_iwpriv_send_para1(struct net_device *dev,
         case AML_IWP_SET_LIMIT_POWER:
             aml_set_limit_power_status(dev, set1);
             break;
-        case AML_IWP_SET_TSQ:
-            aml_set_tsq(dev, set1);
-            break;
         case AML_IWP_SET_MAX_DROP_NUM:
             aml_set_max_drop_num(dev, set1);
             break;
@@ -5720,9 +5685,6 @@ static int aml_iwpriv_send_para1(struct net_device *dev,
             break;
         case AML_IWP_FIX_TX_PWR:
             aml_fix_tx_power(dev, set1);
-            break;
-        case AML_IWP_USB_TRACE_ENABLE:
-            aml_set_usb_trace_enable(dev, set1);
             break;
         case AML_IWP_GET_FW_LOG:
             aml_set_fwlog_cmd(dev, set1);
@@ -5775,6 +5737,20 @@ static int aml_iwpriv_send_para1(struct net_device *dev,
             break;
         case AML_IWP_SET_COEX_MODE:
             aml_set_coex_mode_cmd(dev, set1);
+            break;
+        case AML_IWP_SET_2G4_BANDWIDTH:
+            if (aml_partner_cust == TCL_TV_VER) {
+                struct aml_vif *aml_vif = netdev_priv(dev);
+                struct aml_hw *aml_hw = aml_vif->aml_hw;
+                aml_set_chan_bandwidth(aml_hw, set1);
+            }
+            break;
+        case AML_IWP_SET_BEACON_TIMEOUT:
+            if (aml_partner_cust == TCL_TV_VER) {
+                struct aml_vif *aml_vif = netdev_priv(dev);
+                struct aml_hw *aml_hw = aml_vif->aml_hw;
+                aml_set_linkloss_threshold(aml_hw, set1);
+            }
             break;
         default:
             AML_ERR(" param err\n");
@@ -6660,9 +6636,6 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
         AML_IWP_SET_LIMIT_POWER,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_limit_power"},
     {
-        AML_IWP_SET_TSQ,
-        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_tsq"},
-    {
         AML_IWP_SET_MAX_DROP_NUM,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_drop_num"},
     {
@@ -6695,9 +6668,6 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
         AML_IWP_GET_FW_LOG,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "get_fw_log"},
     {
-        AML_IWP_USB_TRACE_ENABLE,
-        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "usb_trace_en"},
-    {
         AML_IWP_LA_ENABLE,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "la_enable"},
     {
@@ -6725,6 +6695,12 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
     {
         AML_IWP_SET_COEX_MODE,
             IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "coex_mode"},
+    {
+        AML_IWP_SET_2G4_BANDWIDTH,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_2g4_20m"},
+    {
+        AML_IWP_SET_BEACON_TIMEOUT,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_bcn_to"},
     {
         SIOCIWFIRSTPRIV + 2,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 2, 0, ""},

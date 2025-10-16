@@ -23,6 +23,8 @@
 #define TRACE_TIMEOUT_FORCE_READ_BIT_FLAG   BIT(2)
 
 #define AML_SYNC_TRACE_MON_INTERVAL        (60 * HZ)
+#define AML_SUSPEND_NO_ACK_TIME            (1 * HZ)
+
 #define AML_SYNC_FW_TRACE_TIME_INTERVAL    (15 * HZ)
 
 extern unsigned char g_pci_shutdown;
@@ -35,6 +37,7 @@ int aml_send_version_req(struct aml_hw *aml_hw, struct mm_version_cfm *cfm);
 int aml_send_add_if(struct aml_hw *aml_hw, const unsigned char *mac,
                      enum nl80211_iftype iftype, bool p2p, struct mm_add_if_cfm *cfm);
 int aml_send_remove_if(struct aml_hw *aml_hw, u8 vif_index);
+int aml_send_open_close_if(struct aml_hw *aml_hw, int open_close);
 int aml_send_set_channel(struct aml_hw *aml_hw, int phy_idx,
                           struct mm_set_channel_cfm *cfm);
 int aml_send_key_add(struct aml_hw *aml_hw, u8 vif_idx, u8 sta_idx, bool pairwise,
@@ -263,6 +266,11 @@ int aml_send_dhcp_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif, uint8_t wo
 int aml_send_extcapab_req(struct aml_hw *aml_hw);
 
 int aml_sync_trace_init(struct aml_hw *aml_hw);
+#ifdef SDIO_MODE_ON
+#ifdef CONFIG_AML_SDIO_IRQ_VIA_GPIO
+void aml_suspend_no_ack_init(struct aml_hw *aml_hw);
+#endif
+#endif
 int aml_sync_trace_deinit(struct aml_hw *aml_hw);
 int aml_detection_trace_init(struct aml_hw *aml_hw);
 int aml_detection_trace_deinit(struct aml_hw *aml_hw);
@@ -274,7 +282,6 @@ void cfg80211_to_aml_chan(const struct cfg80211_chan_def *chandef, struct mac_ch
 int aml_send_set_buf_state_req(struct aml_hw *aml_hw, int buf_state);
 int _aml_set_la_capture(struct aml_vif *aml_vif, u32 bus1, u32 bus2);
 int _aml_fix_txpwr(struct aml_vif *aml_vif, int pwr);
-int _aml_set_usb_trace_enable(struct aml_hw *aml_hw, int value);
 int _aml_set_cca_timer(struct aml_vif *aml_vif, int timer1, int timer2, int cycle);
 int _aml_set_aggregation(struct aml_vif *aml_vif, int dir, int agg_num);
 int _aml_set_la_enable(struct aml_hw *aml_hw, int value);
@@ -290,7 +297,7 @@ int aml_mdns_get_reset_miss_counter(struct aml_hw *aml_hw);
 int aml_mdns_add_passthrough_list(struct aml_hw *aml_hw, uint8_t *qname, int length);
 int aml_mdns_remove_passthrough_list(struct aml_hw *aml_hw, uint8_t *qname, int length);
 int aml_mdns_set_passthrough_behavior(struct aml_hw *aml_hw, int behavior);
-int aml_set_mcc_ratio(struct aml_vif *aml_vif, int ratio);
+int aml_set_mcc_ratio(struct aml_hw *aml_hw, int ratio);
 int aml_set_suspend_tx_flush(struct aml_hw *aml_hw, int tx_flush_enable);
 int aml_send_action(struct aml_vif *aml_vif, int type);
 int aml_send_me_set_enable_suspend_fw_trace(struct aml_hw *aml_hw, int trace_enable);
@@ -325,5 +332,8 @@ int aml_apf_set_mac_addr(struct net_device *dev, u8 mac_addr3, u8 mac_addr4, u8 
 int aml_get_wifi_info_req(struct aml_hw *aml_hw, uint8_t vif_idx, struct wifi_info *cfm);
 int _aml_trig_sec_test(struct aml_hw *aml_hw, uint32_t *retval);
 bool aml_check_suspend_resume_msg(struct aml_hw *aml_hw, struct lmac_msg *msg);
+int aml_set_linkloss_threshold(struct aml_hw *aml_hw, int threshold);
+int aml_set_2g4_bandwidth(struct aml_hw * aml_hw, u8 enable_2g4_20m);
+int aml_send_scan_param_req(struct aml_hw *aml_hw, u16 non_dfs_chan_scan_ms, u16 dfs_chan_scan_ms, u16 probe_num);
 
 #endif /* _AML_MSG_TX_H_ */

@@ -47,44 +47,18 @@
 #define TXU_CNTRL_TDLS         BIT(11)
 #define TXU_CNTRL_REUSE_SN     BIT(15)
 
-#define DHCP_SP_V4      0x0043
-#define DHCP_CP_V4      0x0044
-#define DHCP_SP_V6      0x0223
-#define DHCP_CP_V6      0x0222
+
 #define ETH_ADDR_LEN  6
 #define ETH_TYPE_LEN  2
 #define ETH_HDR_LEN   (ETH_ADDR_LEN * 2 + ETH_TYPE_LEN)
 
-#define MAC_SHORT_MAC_HDR_LEN   24
-#define ACTION_CODE_VENDOR      0x09
 
-#define ACTION_GAS_INIT_REQ        10
-#define ACTION_GAS_INIT_RSP        11
-#define ACTION_GAS_COMEBACK_REQ    12
-#define ACTION_GAS_COMEBACK_RSP    13
-
-#define ACTION_DPP_CONNECT_STATUS_RESULT    12
-
-#define ACTION_TYPE             0x0d
-#define AUTH_TYPE               0x0b
-#define PROBE_RSP_TYPE          0X05
-#define ASSOC_RSP_TYPE          0X01
-#define PUBLIC_ACTION           0x04
-#define VENDOR_SPEC             0x7f
-#define OUI_TYPE_P2P            0x09
-#define OUI_TYPE_DPP            0x1a
-
-#define CATEGORY_OFFSET         MAC_SHORT_MAC_HDR_LEN
-#define ACTION_CODE_OFFSET      (CATEGORY_OFFSET + 1)
-#define OUI_OFFSET              (CATEGORY_OFFSET + 2)
-#define OUI_TYPE_OFFSET         (CATEGORY_OFFSET + 5)
-#define OUI_SUBTYPE_OFFSET      (CATEGORY_OFFSET + 6)
-#define DPP_PUBLIC_ACTION_SUBTYPE_OFFSET      (CATEGORY_OFFSET + 7)
-
-#define AUTH_ALGO_OFFSET        MAC_SHORT_MAC_HDR_LEN
 
 #define TXCFM_RESET_CNT   42
 #define TXCFM_TRIGGER_TX_THR  20
+#define ASSOC_RESP_TIMEOUT  200
+
+
 
 extern const int aml_tid2hwq[IEEE80211_NUM_TIDS];
 extern const unsigned char BROADCAST_ADDRESS[MAC_ADDR_LEN];
@@ -208,25 +182,26 @@ struct tx_cfm_wait_rsp
     struct wireless_dev *wdev;
 };
 
-typedef enum {
-    SP_STATUS_TX_START = 0,
-    SP_STATUS_RX,
-    SP_STATUS_TX_SUC,
-    SP_STATUS_TX_FAIL,
-}AML_SP_STATUS_E;
+struct ieee80211_header {
+    __le16 frame_ctl;
+    __le16 duration_id;
+    u8 da[MAC_ADDR_LEN];
+    u8 sa[MAC_ADDR_LEN];
+    u8 bssid[MAC_ADDR_LEN];
+    __le16 seq_ctl;
+    u8 payload[0];
+} __packed;
 
-enum {
-    AML_SP_FRAME = BIT(0),
-    AML_P2P_ACTION_FRAME = BIT(1),
-    AML_DPP_ACTION_FRAME = BIT(2),
-    AML_CSA_ACTION_FRAME = BIT(3),
-    AML_GAS_ACTION_FRAME = BIT(4),
-    AML_GAS_INIT_REQ_FRAME = BIT(5),
-    AML_GAS_INIT_RSP_FRAME = BIT(6),
-    AML_REPORT_NO_ACKED = BIT(7),
-    AML_MUST_TX_SUC = BIT(8),
-    AML_DPP_CONNECT_STATUS_RESULT_FRAME = BIT(9),
-};
+struct mgmt_deauth {
+    struct ieee80211_header mac_header;
+    u8 reason_code[2];
+} __packed;
+
+struct mgmt_disassoc {
+    struct ieee80211_header mac_header;
+    u8 reason_code[2];
+} __packed;
+
 
 /**
  * AML_TX_HEADROOM - Headroom to use to store struct aml_txhdr
@@ -322,48 +297,11 @@ void aml_txq_credit_update(struct aml_hw *aml_hw, int sta_idx, u8 tid,
                             s8 update);
 void aml_tx_push(struct aml_hw *aml_hw, struct aml_txhdr *txhdr, int flags);
 int aml_update_tx_cfm(void *pthis);
-
 int aml_sdio_tx_task(void *data);
-
-enum aml_pkt_type {
-    AML_PKT_80211 = 0,      /* reserved for 802.11 (management) frame */
-
-    /* Ethernet protocol = ETH_P_PAE */
-    AML_PKT_EAPOL,
-
-    /* Ethernet protocol = ETH_P_ARP */
-    AML_PKT_ARP,
-    AML_PKT_ARP_REQ,
-    AML_PKT_ARP_REPLY,
-
-    /* Ethernet protocol = ETH_P_IP or ETH_P_IPV6 */
-    AML_PKT_IP,
-    AML_PKT_IPV6,
-    AML_PKT_ICMP,
-    AML_PKT_TCP,
-    AML_PKT_UDP,
-    AML_PKT_DHCP,
-    AML_PKT_DHCP_V6,
-    AML_PKT_RTSP,
-
-    AML_PKT_LAST,
-};
-
-#define AML_PKT_SP_TX   (BIT(AML_PKT_EAPOL) | \
-                         BIT(AML_PKT_ARP) | \
-                         BIT(AML_PKT_DHCP) | BIT(AML_PKT_DHCP_V6) | \
-                         BIT(AML_PKT_RTSP))
-
-#define AML_PKT_SP_RX   (AML_PKT_SP_TX | BIT(AML_PKT_ICMP))
-
-u32 aml_filter_sp_data_frame(const u8 *frame, int len, const struct aml_vif *aml_vif,
-                             AML_SP_STATUS_E sp_status);
-
-
 int aml_prep_dma_tx(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txhdr, void *frame_start);
 void sdio_checksum_process(struct aml_hw *aml_hw, struct sk_buff *skb, u8 *hw_calc, u8 *is_frag);
-
 void aml_tx_cfm_wait_rsp(struct aml_hw *aml_hw, bool ack, const char *func, u32 line);
-uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E sp_status, u32 frame_len, u32* len_diff, u64 cookie);
+int aml_send_deauth(struct aml_vif *vif, const u8 *peer, u16 reason);
+int aml_send_disassoc(struct aml_vif *vif, const u8 *peer, u16 reason);
 
 #endif /* _AML_TX_H_ */

@@ -141,6 +141,7 @@ enum {
     AML_LA_MACTRACE_UPLOAD,
     AML_MEM_DUMP_UPLOAD,
     AML_CLOSE_NETLINK_SOCKET,
+    AML_UART_LOG_START,
 };
 
 struct log_nl_msg_info {

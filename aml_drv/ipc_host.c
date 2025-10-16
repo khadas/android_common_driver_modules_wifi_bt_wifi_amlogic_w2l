@@ -1208,14 +1208,6 @@ void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
         case DYNAMIC_BUF_LA_SWITCH_FINISH:
             AML_INFO("la page had been released completely!\n");
             break;
-        case DYNAMIC_BUF_TRACE_EXPEND_FINISH:
-            AML_INFO("USB TRACE READY!\n");
-            aml_hw->trace_malloc_success = 1;
-            break;
-        case DYNAMIC_BUF_TRACE_REDUCE_FINISH:
-            AML_INFO("USB TRACE REDUCE!\n");
-            aml_hw->trace_malloc_success = 0;
-            break;
         case DBG_REPORT_IRQ:
             AML_INFO("FW CRASH IRQ!\n");
             aml_hw->fw_rst_stop_tx = 1;
@@ -1356,18 +1348,18 @@ int ipc_host_msg_push(struct ipc_host_env_tag *env, void *msg_buf, uint16_t len)
         return -1;
     }
 
-        //msg allow send when state=wow
-        is_suspend_resume_msg = aml_check_suspend_resume_msg(aml_hw, msg);
+    //msg allow send when state=wow
+    is_suspend_resume_msg = aml_check_suspend_resume_msg(aml_hw, msg);
 
-        if (((g_pci_msg_suspend) || (!is_suspend_resume_msg)) && ((msg->param_len != 0) && (*(msg->param) != MM_SUB_SHUTDOWN))
+    if (((g_pci_msg_suspend) || (!is_suspend_resume_msg)) && ((msg->param_len != 0) && (*(msg->param) != MM_SUB_SHUTDOWN))
 #ifdef CONFIG_AML_RECOVERY
-            && (!aml_recy_flags_chk(AML_RECY_STATE_ONGOING))
+        && (!aml_recy_flags_chk(AML_RECY_STATE_ONGOING))
 #endif
-        ) {
-            AML_INFO("driver in suspend, cmd not allow to send, id:%d,aml_hw->state:%d g_pci_msg_suspend:%d\n",
-                msg->id, aml_hw->state, g_pci_msg_suspend);
-            return -EBUSY;
-        }
+    ) {
+        AML_INFO("driver in suspend, cmd not allow to send, id:%d,aml_hw->state:%d g_pci_msg_suspend:%d\n",
+            msg->id, aml_hw->state, g_pci_msg_suspend);
+        return -EBUSY;
+    }
 
     REG_SW_SET_PROFILING(env->pthis, SW_PROF_IPC_MSGPUSH);
 

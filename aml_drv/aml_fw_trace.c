@@ -1254,6 +1254,10 @@ static void aml_recv_netlink(struct sk_buff *skb)
             }
             AML_INFO("user space process (pid: %d) stop recv fw log !!!!\n", g_trace_nl_info.user_pid);
             break;
+        case AML_UART_LOG_START:
+            aml_send_fwlog_cmd(aml_hw, 0);
+            AML_INFO("user space process (pid: %d) use uart print log !!!!\n", g_trace_nl_info.user_pid);
+            break;
         default:
             AML_INFO("unknown msg (0x%x) from user space process (pid: %d), ignore !!!!\n",
                 nl_log_info->msg_type, g_trace_nl_info.user_pid);

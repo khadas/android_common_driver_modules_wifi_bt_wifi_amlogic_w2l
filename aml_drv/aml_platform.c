@@ -1340,7 +1340,8 @@ static void aml_sdio_usb_destroy_thread(struct aml_hw *aml_hw)
         up(&aml_hw->aml_tx_sem);
         kthread_stop(aml_hw->aml_tx_task);
         aml_hw->aml_tx_task = NULL;
-        w2_usb_scat_complete(aml_hw->g_tx_param.scat_req);
+        if (aml_bus_type == USB_MODE)
+            w2_usb_scat_complete(aml_hw->g_tx_param.scat_req);
     }
 
     if (aml_hw->aml_msg_task) {
@@ -1633,11 +1634,6 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
 #endif
     aml_scan_results_list_init(aml_hw);
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 1, 0))
-    aml_hw->tsq = 10;
-#else
-    aml_hw->tsq = 0;
-#endif
 #ifdef SDIO_MODE_ON
     if (aml_bus_type == SDIO_MODE) {
         aml_hw->g_tx_param.tx_page_once = SDIO_PAGE_MAX;
@@ -1892,11 +1888,6 @@ static int aml_pci_platform_on(struct aml_hw *aml_hw, void *config)
         return -1;
     }
 #endif
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 1, 0))
-    aml_hw->tsq = 10;
-#else
-    aml_hw->tsq = 0;
-#endif
 
     aml_plat->enabled = true;
     aml_tcp_delay_ack_init(aml_hw);
@@ -1907,6 +1898,7 @@ static int aml_pci_platform_on(struct aml_hw *aml_hw, void *config)
 int aml_platform_on(struct aml_hw *aml_hw, void *config)
 {
     int ret;
+
     if (aml_bus_type != PCIE_MODE) {
         ret = aml_sdio_usb_platform_on(aml_hw, config);
     } else {

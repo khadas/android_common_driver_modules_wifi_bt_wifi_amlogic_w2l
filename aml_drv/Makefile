@@ -1,4 +1,4 @@
-AML_VERS_NUM=6.10.0.0
+AML_VERS_NUM=v1.2.0_2025-10.16-w2l driver:3c1fb1cfe fw:9e9a309b
 # KERNELDIR ?= /usr/lib/modules/$(shell uname -r)/build
 PWD=$(shell pwd)
 ifeq ($(ARCH),)
@@ -170,6 +170,9 @@ CONFIG_AML_RX_MINISIZE ?= y
 # Support RX BIGSIZE function
 CONFIG_AML_RX_BIGSIZE ?= n
 
+# Support ND_RANDOM_MAC_ADDR
+CONFIG_ND_RANDOM_MAC_ADDR ?= n
+
 #support NAPI
 CONFIG_AML_NAPI ?= y
 
@@ -209,7 +212,12 @@ CONFIG_CUSTOMER_11D_FORBIDDEN ?= y
 CONFIG_LIGHT_WEIGHT_MEM ?=y
 
 # active powersave mode on
-CONFIG_AML_USB_HOTPLUG ?= n
+CONFIG_AML_ACTIVE_PS ?=y
+
+# usb hotplug on
+ifeq ($(ROKU_PROJECT), y)
+CONFIG_AML_USB_HOTPLUG ?= y
+endif
 
 subdir-ccflags-$(CONFIG_PT_MODE) += -DCONFIG_PT_MODE
 subdir-ccflags-$(CONFIG_AML_PLATFORM_ANDROID) += -DCONFIG_AML_PLATFORM_ANDROID
@@ -237,7 +245,9 @@ subdir-ccflags-$(CONFIG_AML_WOW_GOOGLE_CAST_EN) += -DAML_WOW_GOOGLE_CAST_EN
 subdir-ccflags-$(CONFIG_AML_WOW_MAGIC_PACKET_EN) += -DAML_WOW_MAGIC_PACKET_EN
 subdir-ccflags-$(LINUX_UPSTREAM) += -DCONFIG_LINUX_UPSTREAM
 subdir-ccflags-$(CONFIG_LIGHT_WEIGHT_MEM) += -DLIGHT_WEIGHT_MEM
+subdir-ccflags-$(CONFIG_AML_ACTIVE_PS) += -DCONFIG_ACTIVE_PS
 subdir-ccflags-$(CONFIG_AML_USB_HOTPLUG) += -DCONFIG_USB_HOTPLUG
+subdir-ccflags-$(CONFIG_ND_RANDOM_MAC_ADDR) += -DCONFIG_ND_RANDOM_MAC_ADDR
 
 # FW VARS
 subdir-ccflags-y += -DNX_VIRT_DEV_MAX=4

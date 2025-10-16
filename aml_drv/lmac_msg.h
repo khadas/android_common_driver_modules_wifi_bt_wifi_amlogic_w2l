@@ -434,6 +434,8 @@ enum priv_e2a_tag {
     PRIV_APF_GET_STATUS,
     PRIV_APF_DELETE_PGM,
     PRIV_GET_WIFI_INFO_CFM,
+    PRIV_MCC_CHECK_NOTIFY,
+    PRIV_DPD_INFORM_DRIVER_IND,
     PRIV_SUB_E2A_MAX,
 };
 
@@ -501,7 +503,6 @@ enum mm_sub_a2e_tag {
     MDNS_RESET_ALL,
     MDNS_ADD_PROTOCOL_STATUS,
     MM_SUB_CSI_RUN_TIME_SET,
-    MM_SUB_SET_USB_TRACE_STATE,
     MM_SUB_FORM_FW_DYNA_CHECK,
     MM_SUB_TX_FLUSH,
     MM_SUB_GET_RXFAIL_CNT,
@@ -528,6 +529,11 @@ enum mm_sub_a2e_tag {
     MM_SUB_SET_RX_BW_NSS,
     MM_SUB_REGDOM_EN,
     MM_SUB_PHY_CFG_MASKFILTER_REQ,
+    MM_SUB_OPEN_CLOSE,
+    MM_SUB_SET_LINKLOSS_THRESHOLD,
+    MM_SUB_SET_2G4_BANDWIDTH,
+    MM_SUB_SET_EXTRA_SSID_PARAM,
+    MM_SUB_SET_SCAN_PARAM_REQ,
     /// the MAX
     MM_SUB_A2E_MAX,
     /// New members cannot be added below
@@ -1506,6 +1512,8 @@ enum scan_msg_tag
 
 /// Maximum number of SSIDs in a scan request
 #define SCAN_SSID_MAX   2
+
+#define EXTRA_SCAN_SSID_MAX   3
 
 /// Maximum number of channels in a scan request
 #define SCAN_CHANNEL_MAX (MAC_DOMAINCHANNEL_24G_MAX + MAC_DOMAINCHANNEL_5G_MAX)
@@ -3684,6 +3692,13 @@ struct mm_set_cfg_req
     u8_l retry_cnt;
 };
 
+struct mm_set_scan_param_req
+{
+    u16_l non_dfs_chan_scan_ms;
+    u16_l dfs_chan_scan_ms;
+    u16_l probe_num;
+};
+
 struct set_custom_req
 {
     u8_l custom_ver;
@@ -3712,7 +3727,6 @@ struct regdom_en_req
 {
     uint32_t reg_en;
 };
-
 
 #ifdef CONFIG_AML_APF
 struct apf_capabilities
@@ -3779,6 +3793,11 @@ struct early_suspend_mode_req
     u8_l resvd[3];
 };
 #endif
+
+struct chan_conn_prot_ind
+{
+    uint8_t vif_idx;
+};
 
 static inline int is_mdnsoffload_msg(uint32_t id)
 {

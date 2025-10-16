@@ -104,7 +104,8 @@ w2l-y := ../aml_msg_tx.o        \
         ../aml_mdns_offload.o  \
         ../aml_roku_custom.o   \
         ../aml_cfgvendor.o     \
-        ../aml_fw_trace.o
+        ../aml_fw_trace.o      \
+        aml_pkt_filter.o
 
 obj-m += w2l_comm.o
 w2l_comm-objs := \

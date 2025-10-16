@@ -163,7 +163,6 @@ const char *const aml_mm_other_id2str[MM_SUB_A2E_MAX] = {
     [MM_SUB_SET_LA_CAPTURE]          = "MM_SUB_SET_LA_CAPTURE",
     [MM_SUB_SET_LA_STATE]            = "MM_SUB_SET_LA_STATE",
     [MM_SUB_FIX_TXPWR]               = "MM_SUB_FIX_TXPWR",
-    [MM_SUB_SET_USB_TRACE_STATE]     = "MM_SUB_SET_USB_TRACE_STATE",
     [MDNS_SET_STATE]                 = "MDNS_SET_STATE",
     [MDNS_SET_BEHAVIOR]              = "MDNS_SET_BEHAVIOR",
     [MDNS_ADD_PROTOCOL]              = "MDNS_ADD_PROTOCOL",
@@ -184,6 +183,8 @@ const char *const aml_mm_other_id2str[MM_SUB_A2E_MAX] = {
     [MM_SUB_TRIG_SEC_TEST]           = "MM_SUB_TRIG_SEC_TEST",
     [MM_SUB_SET_RX_BW_NSS]           = "MM_SUB_SET_RX_BW_NSS",
     [MM_SUB_REGDOM_EN]               = "MM_SUB_REGDOM_EN",
+    [MM_SUB_SET_LINKLOSS_THRESHOLD]  = "MM_SUB_SET_LINKLOSS_THRESHOLD",
+    [MM_SUB_SET_2G4_BANDWIDTH]       = "MM_SUB_SET_2G4_BANDWIDTH",
 };
 
 static const char *const aml_dbgid2str[MSG_I(DBG_MAX)] = {

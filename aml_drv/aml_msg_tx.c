@@ -34,6 +34,8 @@
 #include "aml_mdns_offload.h"
 #include "aml_main.h"
 #include "aml_regdom.h"
+#include "lmac_msg.h"
+#include "aml_irqs.h"
 
 const struct mac_addr mac_addr_bcst = {{0xFFFF, 0xFFFF, 0xFFFF}};
 extern struct aml_pm_type g_wifi_pm;
@@ -765,6 +767,21 @@ int aml_send_add_if(struct aml_hw *aml_hw, const unsigned char *mac,
     return aml_send_msg(aml_hw, add_if_req_param, 1, MM_ADD_IF_CFM, cfm);
 }
 
+int aml_send_open_close_if(struct aml_hw *aml_hw, int open_close)
+{
+    int ret = 0;
+    unsigned int *vif_open_close = NULL;
+
+    vif_open_close = aml_priv_msg_zalloc(MM_SUB_OPEN_CLOSE, sizeof(unsigned int));
+    if (!vif_open_close)
+        return -ENOMEM;
+    *vif_open_close = open_close;
+    ret = aml_priv_send_msg(aml_hw, vif_open_close, 0, MM_MSG_BYPASS_ID, NULL);
+    AML_INFO("send MM_SUB_OPEN_CLOSE ret %d vif_open_close %d\n",ret, *vif_open_close);
+    /* coverity[leaked_storage] - remove_if_req will be freed later */
+    return ret;
+}
+
 int aml_send_remove_if(struct aml_hw *aml_hw, u8 vif_index)
 {
     struct mm_remove_if_req *remove_if_req;
@@ -893,8 +910,6 @@ int aml_send_bcn_change(struct aml_hw *aml_hw, u8 vif_idx, u32 bcn_addr,
                          u16 bcn_len, u16 tim_oft, u16 tim_len, u16 *csa_oft)
 {
     struct mm_bcn_change_req *req;
-
-    AML_DBG(AML_FN_ENTRY_STR);
 
     /* Build the MM_BCN_CHANGE_REQ message */
     req = aml_msg_zalloc(MM_BCN_CHANGE_REQ, TASK_MM, DRV_TASK_ID,
@@ -2685,6 +2700,48 @@ int aml_send_apm_probe_req(struct aml_hw *aml_hw, struct aml_vif *vif,
     return aml_send_msg(aml_hw, req, 1, APM_PROBE_CLIENT_CFM, cfm);
 }
 
+int aml_send_extra_ssid_param(struct aml_hw *aml_hw, struct cfg80211_scan_request *param)
+{
+    struct extra_ssid_param *ssid_param;
+    int i;
+    int ssid_index;
+    int ssid_len;
+
+    ssid_param = aml_priv_msg_zalloc(MM_SUB_SET_EXTRA_SSID_PARAM, sizeof(struct extra_ssid_param));
+    if (!ssid_param)
+        return -ENOMEM;
+
+    if (param->n_ssids < SCAN_SSID_MAX) {
+        ssid_param->ssid_cnt = 0;
+    } else {
+        ssid_param->ssid_cnt = (u8)min_t(int, EXTRA_SCAN_SSID_MAX, (param->n_ssids - SCAN_SSID_MAX));
+    }
+
+
+    for (i = 0; i < ssid_param->ssid_cnt; i++) {
+        int j;
+
+        ssid_index = i + SCAN_SSID_MAX;
+        ssid_len = param->ssids[ssid_index].ssid_len;
+        if (ssid_len < 0 || ssid_len > sizeof(ssid_param->ssid[i].array)) {
+            AML_ERR("invalid SSID length: %d", ssid_len);
+            ssid_len = min_t(int, ssid_len, sizeof(ssid_param->ssid[i].array));
+        }
+
+        for (j = 0; j < ssid_len; j++)
+            ssid_param->ssid[i].array[j] = param->ssids[ssid_index].ssid[j];
+
+        ssid_param->ssid[i].length = ssid_len;
+
+        if (ssid_param->ssid[i].length) {
+            AML_INFO("i:%d len:%d ssid:%s", i,ssid_param->ssid[i].length,ssid_param->ssid[i].array);
+        }
+    }
+
+    /* coverity[leaked_storage] - req will be freed later */
+    return aml_priv_send_msg(aml_hw, ssid_param, 0, 0, NULL);
+}
+
 int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
                         struct cfg80211_scan_request *param)
 {
@@ -2693,7 +2750,7 @@ int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     uint8_t chan_flags = 0;
     unsigned char dsss_power;
     unsigned char ofdm_power;
-    AML_INFO("vif:%d", aml_vif->vif_index);
+    AML_INFO("vif:%d ssid num %d\n", aml_vif->vif_index, param->n_ssids);
 
     /* Build the SCANU_START_REQ message */
     req = aml_msg_zalloc(SCANU_START_REQ, TASK_SCANU, DRV_TASK_ID,
@@ -2704,6 +2761,16 @@ int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     /* Set parameters */
     req->vif_idx = aml_vif->vif_index;
     req->chan_cnt = (u8)min_t(int, SCAN_CHANNEL_MAX, param->n_channels);
+
+    if (param->n_ssids > SCAN_SSID_MAX) {
+        int ret = 0;
+        /*send extra ssid*/
+        ret = aml_send_extra_ssid_param(aml_hw, param);
+        if (ret) {
+            AML_INFO("send extra ssid param fail");
+        }
+    }
+
     req->ssid_cnt = (u8)min_t(int, SCAN_SSID_MAX, param->n_ssids);
     req->bssid = mac_addr_bcst;
     req->no_cck = param->no_cck;
@@ -2724,7 +2791,7 @@ int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
             req->ssid[i].array[j] = param->ssids[i].ssid[j];
         req->ssid[i].length = param->ssids[i].ssid_len;
         if (req->ssid[i].length) {
-            AML_INFO("len:%d ssid:%s", req->ssid[i].length,req->ssid[i].array);
+            AML_INFO("i:%d len:%d ssid:%s", i, req->ssid[i].length, req->ssid[i].array);
         }
     }
 
@@ -3870,8 +3937,11 @@ static int aml_get_sched_scan_req(struct aml_vif *aml_vif,
     aml_hw->pno_scan_reqid = request->reqid;
 #endif
     sched_start_req->delay = request->delay;
-    if (request->match_sets != NULL)
-        sched_start_req->min_rssi_thold = request->match_sets->rssi_thold;
+
+    if (request->min_rssi_thold >= -128)
+        sched_start_req->min_rssi_thold = request->min_rssi_thold;
+    else
+        sched_start_req->min_rssi_thold = -128;
 
 #if LINUX_VERSION_CODE > KERNEL_VERSION(4,11,0)
     sched_start_req-> relative_rssi_set= request->relative_rssi_set;
@@ -3940,13 +4010,18 @@ static int aml_get_sched_scan_req(struct aml_vif *aml_vif,
 
      for (i = 0; i < sched_start_req->match_count; i++) {
 #if LINUX_VERSION_CODE > KERNEL_VERSION(3,15,0)
-        sched_start_req->match_sets[i].rssiThreshold = request->match_sets[i].rssi_thold;
+        if (request->min_rssi_thold >= -128)
+            sched_start_req->match_sets[i].rssiThreshold = request->match_sets[i].rssi_thold;
+        else
+            sched_start_req->match_sets[i].rssiThreshold = -128;
+        AML_INFO("match_sets[%d] uplayer req %d, drv set %d\n", i, request->match_sets[i].rssi_thold, sched_start_req->match_sets[i].rssiThreshold);
 #endif
 
 #if (LINUX_VERSION_CODE > KERNEL_VERSION(5,2,0) && LINUX_VERSION_CODE < KERNEL_VERSION(6,9,0))
         sched_start_req->match_sets[i].per_band_rssi_thold[0] = request->match_sets[i].per_band_rssi_thold[0];
         sched_start_req->match_sets[i].per_band_rssi_thold[1] = request->match_sets[i].per_band_rssi_thold[1];
 #endif
+
 #if CFG80211_VERSION_CODE > KERNEL_VERSION(4,12,0)
         memcpy(&sched_start_req->match_sets[i].bssid.array[0], request->match_sets[i].bssid, ETH_ALEN);
 #endif
@@ -3955,6 +4030,7 @@ static int aml_get_sched_scan_req(struct aml_vif *aml_vif,
         memcpy(&sched_start_req->match_sets[i].ssId.array[0],
                request->match_sets[i].ssid.ssid,
                request->match_sets[i].ssid.ssid_len);
+
         AML_INFO("len:%d ssid:%s", request->match_sets[i].ssid.ssid_len, request->match_sets[i].ssid.ssid);
     }
 
@@ -4949,6 +5025,39 @@ int aml_sync_trace_init(struct aml_hw *aml_hw)
     return 0;
 }
 
+
+#ifdef SDIO_MODE_ON
+#ifdef CONFIG_AML_SDIO_IRQ_VIA_GPIO
+int aml_send_set_suspend_irq_inform(struct aml_hw *aml_hw)
+{
+    if (aml_bus_type == SDIO_MODE)
+    {
+        AML_INFO("suspend_test_no_ack: \n");
+        aml_irq_sdio_thread(aml_hw->irq, aml_hw);
+    }
+    return 0;
+}
+
+void aml_suspend_no_acktimer_cb(struct timer_list *t)
+{
+    if (aml_bus_type == SDIO_MODE)
+    {
+        struct aml_hw *aml_hw = from_timer(aml_hw, t, suspend_noack_timer);
+        aml_wq_do(aml_send_set_suspend_irq_inform, aml_hw);
+    }
+}
+
+void aml_suspend_no_ack_init(struct aml_hw *aml_hw)
+{
+    if (aml_bus_type == SDIO_MODE)
+    {
+        timer_setup(&aml_hw->suspend_noack_timer, aml_suspend_no_acktimer_cb, 0);
+    }
+}
+#endif
+#endif
+
+
 int aml_sync_trace_deinit(struct aml_hw *aml_hw)
 {
     del_timer_sync(&aml_hw->sync_trace_timer);
@@ -5056,23 +5165,8 @@ int _aml_set_la_enable(struct aml_hw *aml_hw, int value)
     return aml_priv_send_msg(aml_hw, la_status, 0, 0, NULL);
 }
 
-int _aml_set_usb_trace_enable(struct aml_hw *aml_hw, int value)
+int aml_set_mcc_ratio(struct aml_hw *aml_hw, int ratio)
 {
-    int *trace_status = NULL;
-
-    trace_status = aml_priv_msg_zalloc(MM_SUB_SET_USB_TRACE_STATE, sizeof(int));
-    if (!trace_status)
-        return -ENOMEM;
-
-    *trace_status = value;
-
-    /* coverity[leaked_storage] - trace_status will be freed later */
-    return aml_priv_send_msg(aml_hw, trace_status, 0, 0, NULL);
-}
-
-int aml_set_mcc_ratio(struct aml_vif *aml_vif, int ratio)
-{
-    struct aml_hw *aml_hw = aml_vif->aml_hw;
     struct mcc_ratio_req *mcc_ratio_param;
 
     mcc_ratio_param = aml_priv_msg_zalloc(MM_SUB_SET_MCC_RATIO, sizeof(struct mcc_ratio_req));
@@ -5349,6 +5443,20 @@ int aml_send_cfg_req(struct aml_hw *aml_hw, bool_l vht_bfee, bool_l vht_mubfee, 
     return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
 }
 
+int aml_send_scan_param_req(struct aml_hw *aml_hw, u16 non_dfs_chan_scan_ms, u16 dfs_chan_scan_ms, u16 probe_num)
+{
+    struct mm_set_scan_param_req *req = aml_priv_msg_zalloc(MM_SUB_SET_SCAN_PARAM_REQ, sizeof(struct mm_set_scan_param_req));
+
+    if (!req)
+        return -ENOMEM;
+
+    req->non_dfs_chan_scan_ms = non_dfs_chan_scan_ms;
+    req->dfs_chan_scan_ms = dfs_chan_scan_ms;
+    req->probe_num = probe_num;
+    /* coverity[leaked_storage] - req will be freed later */
+    return aml_priv_send_msg(aml_hw, req, 0, MM_MSG_BYPASS_ID, NULL);
+}
+
 int aml_set_custom_ver_req(struct aml_hw *aml_hw, u8 version)
 {
     struct set_custom_req *req = NULL;
@@ -5417,6 +5525,45 @@ int aml_send_action(struct aml_vif *aml_vif, int type)
     return aml_priv_send_msg(aml_hw, send_action_param, 0, 0, NULL);
 }
 
+int aml_set_linkloss_threshold(struct aml_hw *aml_hw, int threshold)
+{
+    struct linkloss_threshold_req *linkloss_threshold;
+
+    if ((threshold < 3000 * 1024) && (threshold != 0)) {  // 3000 * TU ms, 0 is default
+        AML_ERR("error param threshold:%d", threshold);
+        return EINVAL;
+    }
+
+    linkloss_threshold = aml_priv_msg_zalloc(MM_SUB_SET_LINKLOSS_THRESHOLD, sizeof(struct linkloss_threshold_req));
+    if (!linkloss_threshold)
+        return -ENOMEM;
+
+    AML_INFO("set threshold:%d", threshold);
+    linkloss_threshold->threshold = threshold;
+
+    /* coverity[leaked_storage] - mcc_ratio_param will be freed later */
+    return aml_priv_send_msg(aml_hw, linkloss_threshold, 0, MM_MSG_BYPASS_ID, NULL);
+}
+
+int aml_set_2g4_bandwidth(struct aml_hw * aml_hw, u8 enable_2g4_20m)
+{
+    struct mm_2g4_bandwidth *req;
+
+    if ((enable_2g4_20m != 0) && (enable_2g4_20m != 1)) {
+        AML_ERR("error param enable_2g4_20m:%d", enable_2g4_20m);
+        return EINVAL;
+    }
+
+    req = aml_priv_msg_zalloc(MM_SUB_SET_2G4_BANDWIDTH, sizeof(struct mm_2g4_bandwidth));
+    if (!req)
+        return -ENOMEM;
+
+    req->enable_2g4_20m = enable_2g4_20m;
+
+    /* coverity[leaked_storage] - mcc_ratio_param will be freed later */
+    return aml_priv_send_msg(aml_hw, req, 0, MM_MSG_BYPASS_ID, NULL);
+}
+
 #ifdef CONFIG_AML_APF
 /**
  * aml_apf_get_capabilities - Retrieve Android Packet Filter (APF) capabilities from hardware
@@ -5462,8 +5609,18 @@ int aml_apf_add_filter(struct aml_hw *aml_hw, u8_l * program, uint32_t program_l
     uint32_t align_size = 0;
     // Download program to firmware
     if (aml_bus_type == USB_MODE) {
-            aml_plat->hif_ops->hi_write_sram((unsigned char *)program,
-                (unsigned char *)(aml_hw->apf_params.apf_cap.apf_mem_addr), program_len, USB_EP4);
+        align_size = program_len / 512 * 512;
+        if (align_size != 0)
+        {
+           aml_plat->hif_ops->hi_write_sram((unsigned char *)program,
+               (unsigned char *)aml_hw->apf_params.apf_cap.apf_mem_addr, align_size, USB_EP4);
+        }
+
+        if (program_len % 512 != 0)
+        {
+           aml_plat->hif_ops->hi_write_sram((unsigned char *)program + align_size,
+               (unsigned char *)(aml_hw->apf_params.apf_cap.apf_mem_addr + aml_hw->apf_params.apf_cap.max_len), program_len % 512, USB_EP4);
+        }
     }
 #ifdef SDIO_MODE_ON
     else if (aml_bus_type == SDIO_MODE) {
@@ -5494,14 +5651,11 @@ int aml_apf_add_filter(struct aml_hw *aml_hw, u8_l * program, uint32_t program_l
         return -ENOMEM;
 
     apf_add_filter_req->program_len = program_len;
-    apf_add_filter_req->need_fw_copy = false;
-    if (aml_bus_type == SDIO_MODE) {
-        apf_add_filter_req->need_fw_copy = (program_len % 512 == 0) ? false :true;
-        if (apf_add_filter_req->need_fw_copy)
-        {
-            apf_add_filter_req->fw_copy_len = program_len % 512;
-            apf_add_filter_req->fw_copy_addr = aml_hw->apf_params.apf_cap.apf_mem_addr + align_size;
-        }
+    apf_add_filter_req->need_fw_copy = (program_len % 512 == 0) ? false :true;
+    if (apf_add_filter_req->need_fw_copy)
+    {
+        apf_add_filter_req->fw_copy_len = program_len % 512;
+        apf_add_filter_req->fw_copy_addr = aml_hw->apf_params.apf_cap.apf_mem_addr + align_size;
     }
     return aml_priv_send_msg(aml_hw, apf_add_filter_req, 0, 0, NULL);
 }

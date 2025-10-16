@@ -250,6 +250,11 @@ static void aml_recv_csi_netlink(struct sk_buff *skb)
             g_csi_nl_info.enable = 0;
             AML_INFO("user space process (pid: %d) stop recv csi data !!!!\n", g_csi_nl_info.user_pid);
             break;
+        case AML_CSI_LINK_INFO:
+            aml_send_csi_data_to_user((char *)&g_csi_link_info, sizeof(g_csi_link_info), AML_CSI_LINK_INFO);
+            AML_INFO("CSI_LINK_INFO bw: %d nss: %d mode: %d state: %d",
+               g_csi_link_info.bw, g_csi_link_info.nss, g_csi_link_info.protocol_mode, g_csi_link_info.link_state);
+            break;
         default:
             AML_ERR("unknown msg (0x%x) from user space process (pid: %d), ignore !!!!\n",
                 nl_log_info->msg_type, g_csi_nl_info.user_pid);

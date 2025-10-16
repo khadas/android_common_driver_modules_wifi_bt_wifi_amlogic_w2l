@@ -84,8 +84,6 @@ enum sdio_usb_e2a_irq_type {
     DYNAMIC_BUF_HOST_TX_START,
     DYNAMIC_BUF_NOTIFY_FW_TX_STOP,
     DYNAMIC_BUF_LA_SWITCH_FINISH,
-    DYNAMIC_BUF_TRACE_EXPEND_FINISH,
-    DYNAMIC_BUF_TRACE_REDUCE_FINISH,
     DBG_REPORT_IRQ,
     DBG_DUMP_MEM_IRQ,
     SDIO_DETECT_IRQ,
@@ -108,16 +106,6 @@ struct sdio_buffer_control
 };
 extern struct sdio_buffer_control sdio_buffer_ctrl;
 
-/*struct sdio_buffer_control extend*/
-struct usb_trace_control
-{
-    unsigned int trace_enable;
-    unsigned int trace_en_lock;
-    unsigned int trace_re_lock;
-    unsigned int trace_malloc;
-};
-extern struct usb_trace_control usb_trace_ctrl;
-
 //buffer_status
 #define BUFFER_TX_USED             BIT(0)
 #define BUFFER_RX_USED             BIT(1)
@@ -133,8 +121,6 @@ extern struct usb_trace_control usb_trace_ctrl;
 #define BUFFER_RX_FORBID_ENLARGE   BIT(11)
 #define BUFFER_LA_USED             BIT(12)
 #define BUFFER_LA_FREE             BIT(13)
-#define BUFFER_TRACE_USED          BIT(14)
-#define BUFFER_TRACE_FREE          BIT(15)
 #define DYNAMIC_BUF_IS_ON_TX  ((sdio_buffer_ctrl.buffer_status) & (BUFFER_TX_USED))
 #define DYNAMIC_BUF_IS_ON_RX  ((sdio_buffer_ctrl.buffer_status) & (BUFFER_RX_USED))
 
@@ -210,8 +196,8 @@ struct assert_info
 #define WIFI_SUSPEND_CODE_ADDR (0x060070000)
 #define WIFI_SUSPEND_CODE_LEN (21668)
 #else
-#define WIFI_SUSPEND_CODE_ADDR (0x000065000)
-#define WIFI_SUSPEND_CODE_LEN (43008)
+#define WIFI_SUSPEND_CODE_ADDR (0x000066800)
+#define WIFI_SUSPEND_CODE_LEN (36864)
 #define WIFI_CMD_CODE_LEN (2048)
 #endif
 

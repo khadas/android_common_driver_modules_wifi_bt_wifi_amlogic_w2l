@@ -19,21 +19,11 @@
 #include "aml_scc.h"
 #include "aml_wq.h"
 #include "aml_sap.h"
+#include "aml_msg_rx.h"
+#include "aml_tx.h"
 
-#define CSA_COUNT               10
-#define CSA_BLOCK_TX            1
 
 /* Headers */
-struct ieee80211_header {
-    __le16 frame_ctl;
-    __le16 duration_id;
-    u8 da[MAC_ADDR_LEN];
-    u8 sa[MAC_ADDR_LEN];
-    u8 bssid[MAC_ADDR_LEN];
-    __le16 seq_ctl;
-    u8 payload[0];
-} __packed;
-
 struct aml_extended_csa{
     u8 category;
     u8 action_code;
@@ -177,63 +167,49 @@ int aml_scc_change_beacon(struct aml_hw *aml_hw,struct aml_vif *vif)
     return -1;
 }
 
-/**
- * This function change beacon frame's HT IE primary chan info
- *
- */
-static int aml_scc_change_beacon_ht_ie(struct wiphy *wiphy, struct net_device *dev,
-                                       struct cfg80211_chan_def target_chdef)
+int aml_change_ht_ie_channel(u8 *buf, u16 len, struct cfg80211_chan_def target_chdef)
 {
-    struct aml_hw *aml_hw = wiphy_priv(wiphy);
-    struct aml_vif *vif = netdev_priv(dev);
-    struct aml_bcn *bcn = &vif->ap.bcn;
-    struct aml_ipc_buf buf = {0};
-    int error;
-    unsigned int addr;
-    u8* ds_ie, *vht_ie, *ht_ie;
-    u16 len;
-    u8 *var_pos;
-    u32 target_freq = target_chdef.chan->center_freq;
-    int var_offset = offsetof(struct ieee80211_mgmt, u.beacon.variable);
-    u8 chan_no = aml_ieee80211_freq_to_chan(target_freq, target_chdef.chan->band);
-
-    // Build the beacon
-    if (scc_bcn_buf == NULL) {
-        scc_bcn_buf = kmalloc(AML_SCC_FRMBUF_MAXLEN, GFP_KERNEL);
-        if (!scc_bcn_buf)
-            return -ENOMEM;
-    }
-    memcpy(scc_bcn_buf, bcn_save, bcn->len);
-    /*change saved buffer ht INFO CHAN*/
-    len = bcn->len - var_offset;
-    var_pos = scc_bcn_buf + var_offset;
-    /*find DS ie*/
-    ds_ie = (u8*)cfg80211_find_ie(WLAN_EID_DS_PARAMS, var_pos, len);
-    if (ds_ie && (ds_ie[1] == 1)) {
-        ds_ie[2] = chan_no;
-    }
+    u8 *ht_ie;
+    u8 chan_no = aml_ieee80211_freq_to_chan(target_chdef.chan->center_freq, target_chdef.chan->band);
     /*find HT ie*/
-    ht_ie = (u8*)cfg80211_find_ie(WLAN_EID_HT_OPERATION, var_pos, len);
+    ht_ie = (u8 *)cfg80211_find_ie(WLAN_EID_HT_OPERATION, buf, len);
+
     if (ht_ie && ht_ie[1] >= sizeof(struct ieee80211_ht_operation)) {
         struct ieee80211_ht_operation *htop = (void *)(ht_ie + 2);
         htop->primary_chan = chan_no;
-        /*clear second channel offset,channel width*/
+        /*clear second channel offset, channel width*/
         htop->ht_param &= 0xF8;
+
         if (target_chdef.width >= NL80211_CHAN_WIDTH_40) {
             htop->ht_param |= IEEE80211_HT_PARAM_CHAN_WIDTH_ANY;
+
             if (target_chdef.chan->center_freq > target_chdef.center_freq1) {
                 htop->ht_param |= IEEE80211_HT_PARAM_CHA_SEC_BELOW;
-            } else if (target_chdef.chan->center_freq < target_chdef.center_freq1) {
+            }
+            else if (target_chdef.chan->center_freq < target_chdef.center_freq1) {
                 htop->ht_param |= IEEE80211_HT_PARAM_CHA_SEC_ABOVE;
-            } else {
-                AML_INFO("err: primary=%u,center=%u,width=%u", target_chdef.chan->center_freq,target_chdef.center_freq1,target_chdef.width);
+            }
+            else {
+                AML_INFO("err: primary=%u, center=%u, width=%u",
+                         target_chdef.chan->center_freq, target_chdef.center_freq1, target_chdef.width);
             }
         }
+
+        return true;
     }
+
+    return false;
+}
+
+int aml_change_vht_ie_channel(u8 *buf, u16 len, struct cfg80211_chan_def target_chdef)
+{
+    u8 *vht_ie;
     /*find vht ie*/
-    vht_ie = (u8*)cfg80211_find_ie(WLAN_EID_VHT_OPERATION, var_pos, len);
+    vht_ie = (u8 *)cfg80211_find_ie(WLAN_EID_VHT_OPERATION, buf, len);
+
     if (vht_ie && (vht_ie[1] >= sizeof(struct ieee80211_vht_operation))) {
         struct ieee80211_vht_operation *vhtop = (void *)(vht_ie + 2);
+
         switch (target_chdef.width) {
             case NL80211_CHAN_WIDTH_20:
             case NL80211_CHAN_WIDTH_40:
@@ -245,30 +221,84 @@ static int aml_scc_change_beacon_ht_ie(struct wiphy *wiphy, struct net_device *d
                 vhtop->center_freq_seg1_idx = 0;
                 vhtop->center_freq_seg2_idx = 0;
 #endif
-            break;
+                break;
+
             case NL80211_CHAN_WIDTH_80:
             case NL80211_CHAN_WIDTH_160:
             case NL80211_CHAN_WIDTH_80P80:
                 vhtop->chan_width = 1;
+
                 if (target_chdef.center_freq1)
 #if CFG80211_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
                     vhtop->center_freq_seg0_idx = aml_ieee80211_freq_to_chan(target_chdef.center_freq1, target_chdef.chan->band);
+
 #else
                     vhtop->center_freq_seg1_idx = aml_ieee80211_freq_to_chan(target_chdef.center_freq1, target_chdef.chan->band);
 #endif
+
                 if (target_chdef.center_freq2)
 #if CFG80211_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
                     vhtop->center_freq_seg1_idx = aml_ieee80211_freq_to_chan(target_chdef.center_freq2, target_chdef.chan->band);
+
 #else
                     vhtop->center_freq_seg2_idx = aml_ieee80211_freq_to_chan(target_chdef.center_freq2, target_chdef.chan->band);
 #endif
-            break;
+                break;
+
             default:
-            break;
+                break;
+        }
+
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * This function change beacon frame's IE chan info
+ */
+static int aml_scc_change_beacon_info(struct wiphy *wiphy, struct net_device *dev,
+                                      struct cfg80211_chan_def target_chdef)
+{
+    struct aml_hw *aml_hw = wiphy_priv(wiphy);
+    struct aml_vif *vif = netdev_priv(dev);
+    struct aml_bcn *bcn = &vif->ap.bcn;
+    struct aml_ipc_buf buf = {0};
+    int error;
+    unsigned int addr;
+    u8 *ds_ie;
+    u16 len;
+    u8 *var_pos;
+    u32 target_freq = target_chdef.chan->center_freq;
+    int var_offset = offsetof(struct ieee80211_mgmt, u.beacon.variable);
+    u8 chan_no = aml_ieee80211_freq_to_chan(target_freq, target_chdef.chan->band);
+
+    // Build the beacon
+    if (scc_bcn_buf == NULL) {
+        scc_bcn_buf = kmalloc(AML_SCC_FRMBUF_MAXLEN, GFP_KERNEL);
+
+        if (!scc_bcn_buf) {
+            return -ENOMEM;
         }
     }
+
+    memcpy(scc_bcn_buf, bcn_save, bcn->len);
+    /*change saved buffer ht INFO CHAN*/
+    len = bcn->len - var_offset;
+    var_pos = scc_bcn_buf + var_offset;
+    /*find DS ie*/
+    ds_ie = (u8 *)cfg80211_find_ie(WLAN_EID_DS_PARAMS, var_pos, len);
+
+    if (ds_ie && (ds_ie[1] == 1)) {
+        ds_ie[2] = chan_no;
+    }
+
+    aml_change_ht_ie_channel(var_pos, len, target_chdef);
+    aml_change_vht_ie_channel(var_pos, len, target_chdef);
     /* coverity[overrun-buffer-val] */
     aml_save_bcn_buf(scc_bcn_buf, bcn->len);
+
     // Sync buffer for FW
     if (aml_bus_type == PCIE_MODE) {
         if ((error = aml_ipc_buf_a2e_init(aml_hw, &buf, scc_bcn_buf, bcn->len))) {
@@ -287,10 +317,12 @@ static int aml_scc_change_beacon_ht_ie(struct wiphy *wiphy, struct net_device *d
 
     // Forward the information to the LMAC
     error = aml_send_bcn_change(aml_hw, vif->vif_index, buf.dma_addr,
-                                 bcn->len, bcn->head_len, bcn->tim_len, NULL);
+                                bcn->len, bcn->head_len, bcn->tim_len, NULL);
+
     if (aml_bus_type == PCIE_MODE) {
-        if (buf.addr)
+        if (buf.addr) {
             dma_unmap_single(aml_hw->dev, buf.dma_addr, buf.size, DMA_TO_DEVICE);
+        }
     }
 
     return error;
@@ -344,7 +376,7 @@ void aml_scc_csa_finish(struct work_struct *ws)
     AML_INFO("status:%d", csa->status);
 
     if (!(csa->status)) {
-         if (aml_scc_change_beacon_ht_ie(vif->aml_hw->wiphy,vif->ndev,csa->chandef)) {
+         if (aml_scc_change_beacon_info(vif->aml_hw->wiphy, vif->ndev, csa->chandef)) {
             AML_INFO("bcn change ht ie fail\n");
         }
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 7, 0)
@@ -465,7 +497,7 @@ int aml_csa_send_action(struct aml_hw *aml_hw, struct aml_sta *sta, struct aml_c
  * When fw finish csa procedure, aml_scc_csa_finish will be called
  * Return false when csa procedure init fail
  */
-static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, struct cfg80211_chan_def chan_def)
+static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_csa *csa_def)
 {
     struct aml_ipc_buf buf = {0};
     struct aml_bcn *bcn;
@@ -477,8 +509,9 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
     u32 idx = 0;
     u8 *pos = NULL;
     u8 operating_class = 0;
+    struct cfg80211_chan_def chan_def = csa_def->chandef;
+    struct aml_vif *vif = csa_def->vif;
 
-    AML_DBG(AML_FN_ENTRY_STR);
     if (vif->ap.csa) {
         AML_INFO("another csa procedure is already exit");
         return -ENOMEM;
@@ -503,11 +536,8 @@ static int aml_scc_channel_switch(struct aml_hw *aml_hw, struct aml_vif *vif, st
     vif->ap.csa = csa;
     csa->vif = vif;
     csa->chandef = chan_def;
-    csa->block_tx = CSA_BLOCK_TX;
-    csa->count = CSA_COUNT;
-#ifdef CONFIG_ROKU
-    csa->status = CSA_STARTED;
-#endif
+    csa->block_tx = csa_def->block_tx;
+    csa->count = csa_def->count;
 
     memcpy(scc_csa_bcn,bcn_save,bcn->len);
     bcn_buf = scc_csa_bcn;
@@ -699,7 +729,13 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
 
                 if (!(list_empty(&vif->ap.sta_list)) && scc_use_csa) {
                     struct aml_sta *sta, *tmp;
-                    aml_scc_channel_switch(aml_hw, vif, target_chdef);
+                    struct aml_csa csa = {0};
+
+                    csa.vif = vif;
+                    csa.chandef = target_chdef;
+                    csa.block_tx = CSA_BLOCK_TX;
+                    csa.count = CSA_COUNT;
+                    aml_scc_channel_switch(aml_hw, &csa);
                     aml_csa_send_action(aml_hw, NULL, vif->ap.csa);
                     list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
                         if (sta->valid) {
@@ -708,7 +744,7 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
                     }
                 }
                 else {
-                    if (!aml_scc_change_beacon_ht_ie(vif->aml_hw->wiphy,vif->ndev,target_chdef)) {
+                    if (!aml_scc_change_beacon_info(vif->aml_hw->wiphy, vif->ndev, target_chdef)) {
                         if (aml_send_scc_conflict_notify(vif, target_vif_idx, &scc_cfm) == 0) {//notify fw
                             if (scc_cfm.status == CO_OK) {
                                 aml_chanctx_unlink(vif);
@@ -738,10 +774,10 @@ int aml_scc_check_chan_conflict(struct aml_hw *aml_hw)
     return 0;
 }
 
-#ifdef CONFIG_ROKU
 int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr)
 {
     struct aml_vif *vif;
+    struct aml_vif *disconnect_vif = ptr;
 
     list_for_each_entry(vif, &aml_hw->vifs, list) {
         switch (AML_VIF_TYPE(vif)) {
@@ -751,9 +787,15 @@ int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr)
                 struct cfg80211_chan_def cur_chdef;
                 struct cfg80211_chan_def target_chdef;
                 struct aml_sta *sta, *tmp;
+                struct aml_csa csa = {0};
 
                 cur_chdef = vif->aml_hw->chanctx_table[vif->ch_index].chan_def;
                 target_chdef = vif->go_home_channel;
+                csa.vif = vif;
+                csa.chandef = target_chdef;
+                csa.block_tx = CSA_BLOCK_TX;
+                csa.count = ROKU_NONDFS_CSA_COUNT;
+
                 if ((cur_chdef.chan->flags & IEEE80211_CHAN_RADAR) && cfg80211_chandef_valid(&target_chdef)) {
                     AML_INFO("chan %d, bw:%s --> chan %d, bw:%s ",
                         aml_ieee80211_freq_to_chan(cur_chdef.chan->center_freq, cur_chdef.chan->band),
@@ -763,10 +805,10 @@ int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr)
                 }
                 else {
                     AML_INFO("switch to home chan fail!");
-                    return 0;
+                    break;
                 }
 
-                aml_scc_channel_switch(aml_hw, vif, target_chdef);
+                aml_scc_channel_switch(aml_hw, &csa);
                 aml_csa_send_action(aml_hw, NULL, vif->ap.csa);
                 list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
                     if (sta->valid) {
@@ -779,10 +821,9 @@ int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr)
                 break;
         }
     }
+    aml_rx_sm_disconnect_handler(aml_hw, &disconnect_vif->disconnect_ind);
     return 0;
 }
-
-#endif
 
 void aml_scc_init(void)
 {
@@ -803,11 +844,9 @@ void aml_scc_deinit(void)
     AML_SCC_CLEAR_BEACON_UPDATE();
 }
 
-void aml_check_scc(void)
+void aml_check_scc(struct aml_hw *aml_hw)
 {
-#ifdef CONFIG_AML_RECOVERY
-    aml_wq_do(aml_scc_check_chan_conflict, aml_recy->aml_hw);
-#endif
+    aml_wq_do(aml_scc_check_chan_conflict, aml_hw);
 }
 
 void aml_scc_p2p_action_restore(u8 *buf, u32* len_diff)

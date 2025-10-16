@@ -52,9 +52,26 @@ static int aml_sdio_usb_irq_task(struct aml_hw *aml_hw)
 #ifdef SDIO_MODE_ON
 #ifdef CONFIG_AML_SDIO_IRQ_VIA_GPIO
 
-static irqreturn_t aml_irq_sdio_thread(int irq, void *dev_id)
+void aml_suspend_sdio_irq_enable(struct aml_hw *aml_hw)
+{
+    enable_irq(aml_hw->irq);
+    AML_INFO("enable_irq: %d\n", aml_hw->irq);
+}
+
+void aml_suspend_sdio_irq_disable(struct aml_hw *aml_hw)
+{
+    if (aml_hw->irq) {
+        disable_irq(aml_hw->irq);
+        AML_INFO("disable_irq: %d\n", aml_hw->irq);
+    }
+}
+
+
+irqreturn_t aml_irq_sdio_thread(int irq, void *dev_id)
 {
     struct aml_hw *aml_hw = (struct aml_hw *)dev_id;
+    AML_INFO("irq=%d ,bus_suspend_cnt = %d, shut_down= %d, irq_done = %d\n",
+            aml_hw->irq, atomic_read(&g_wifi_pm.bus_suspend_cnt), atomic_read(&g_wifi_pm.is_shut_down), aml_hw->irq_done);
 
     if (atomic_read(&g_wifi_pm.bus_suspend_cnt) || atomic_read(&g_wifi_pm.is_shut_down))
         return IRQ_HANDLED;

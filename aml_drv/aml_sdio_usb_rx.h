@@ -16,10 +16,6 @@
  *  logic analyzer buffer: (by default, la_enable = 0)
  *      for PCIe, this feature is not available.
  *      for SDIO/USB, CONFIG_AML_LA/LA=n
- *  trace buffer: (by default, trace_enable/usb_trace_enable = 0)
- *      for PCIe, host memory is used.
- *      for SDIO, 32K device SRAM is used (SDIO_TRACE_START_ADDR ~ SDIO_TRACE_END_ADDR)
- *      for USB, 27K shared memory is used (USB_TRACE_START_ADDR ~ USB_TRACE_END_ADDR)
  *  for USB, its TX buffer is also controlled by
  *      CONFIG_AML_USB_LARGE_PAGE/USB_TX_USE_LARGE_PAGE=y
  *

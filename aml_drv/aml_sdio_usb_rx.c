@@ -382,7 +382,7 @@ static void aml_amsdu_to_msdu(struct sk_buff_head *msdus,
 
     while (offset < amsdu_len) {
         struct sk_buff *frame;
-        struct ethhdr eth;
+        struct ethhdr eth = {0};
         int len;
         u8 padding;
 
@@ -572,9 +572,15 @@ static int aml_sdio_usb_rx_napi_poll(struct napi_struct *napi, int budget)
         aml_vif->net_stats.rx_packets++;
         aml_vif->net_stats.rx_bytes += skb->len;
 
-        AML_PROF_CNT(gro_rx, skb->len);
-        napi_gro_receive(napi, skb);
-        AML_PROF_CNT(gro_rx, 0);
+        if (aml_hw->gro_enable) {
+            AML_PROF_CNT(gro_rx, skb->len);
+            napi_gro_receive(napi, skb);
+            AML_PROF_CNT(gro_rx, 0);
+        } else {
+            AML_PROF_CNT(netif_rx, skb->len);
+            netif_receive_skb(skb);
+            AML_PROF_CNT(netif_rx, 0);
+        }
         ++done;
     }
     AML_PROF_CNT(pending, skb_queue_len(&rx->napi_pending));
@@ -1664,17 +1670,14 @@ void aml_shared_mem_layout_update(struct aml_rx *rx)
 
         narrow.rx_end = USB_RXBUF_END_ADDR_SMALL;
         expand.rx_end = USB_RXBUF_END_ADDR_LARGE;
-        /* adjust layout by la_enable/usb_trace_enable */
+        /* adjust layout by la_enable */
 #ifdef CONFIG_AML_USB_LARGE_PAGE
         if (aml_hw->la_enable) {
             narrow.tx_page -= USB_LA_PAGE_NUM;
             expand.rx_end = USB_RXBUF_END_ADDR_LA_LARGE;
-        } else if (aml_hw->trace_enable) {
-            narrow.tx_page -= USB_TRACE_PAGE_NUM;
-            expand.rx_end = USB_RXBUF_END_ADDR_TRACE_LARGE;
         }
 #else
-        if (aml_hw->la_enable || aml_hw->trace_enable) {
+        if (aml_hw->la_enable) {
             AML_ERR("FIXME: memory layout if not defined CONFIG_AML_USB_LARGE_PAGE is unknown!\n");
             BUG_ON(1);
         }

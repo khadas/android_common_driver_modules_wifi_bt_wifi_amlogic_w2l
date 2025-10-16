@@ -65,8 +65,6 @@ int aml_freq_to_idx(struct aml_hw *aml_hw, int freq)
         }
     }
 
-    BUG_ON(1);
-
 exit:
     // Channel has been found, return the index
     return idx;
@@ -482,8 +480,8 @@ static inline int aml_rx_remain_on_channel_exp_ind(struct aml_hw *aml_hw,
     u8 vif_index = ((struct mm_remain_on_channel_exp_ind *)msg->param)->vif_index;
 
     aml_vif = aml_hw->vif_table[vif_index];
-
-    aml_txq_offchan_deinit(aml_vif);
+    if (aml_vif)
+        aml_txq_offchan_deinit(aml_vif);
 
     spin_lock_bh(&aml_hw->roc_lock);
     if (!aml_hw->roc) {
@@ -580,8 +578,10 @@ static inline int aml_rx_channel_survey_ind(struct aml_hw *aml_hw,
 
     //AML_DBG(AML_FN_ENTRY_STR);
 
-    if (idx >= ARRAY_SIZE(aml_hw->survey))
+    if (idx >= ARRAY_SIZE(aml_hw->survey)) {
+        AML_INFO("chan idx not in range, idx %d, freq %d", idx, ind->freq);
         return 0;
+    }
 
     aml_survey = &aml_hw->survey[idx];
 
@@ -838,7 +838,7 @@ void aml_sta_notify_csa_ch_switch(struct aml_hw *aml_hw, struct ipc_e2a_msg *msg
         }
 
         if (AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION) {
-            aml_check_scc();
+            aml_check_scc(aml_hw);
         }
 
         if ((AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION) ||
@@ -1451,6 +1451,8 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
         struct ieee80211_channel *chan;
         struct cfg80211_chan_def chandef = {0};
 
+        //wait dpd
+        aml_connect_flags_set(aml_vif, AML_WAITING_DPD);
         sta->valid = true;
         sta->sta_idx = ind->ap_idx;
         sta->ch_idx = ind->ch_idx;
@@ -1542,7 +1544,7 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
 #ifdef CONFIG_AML_RECOVERY
         /*recovery connect has no inetaddr_event,so check scc here */
         if (aml_recy_flags_chk(AML_RECY_CHECK_SCC)) {
-            aml_check_scc();
+            aml_check_scc(aml_hw);
             aml_recy_flags_clr(AML_RECY_CHECK_SCC);
         }
 #endif
@@ -1594,6 +1596,7 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
                     AML_INFO("ssid:%s, bss_freq:%d",
                         ssid_sprintf(aml_vif->sta.assoc_ssid, aml_vif->sta.assoc_ssid_len),
                             bss->channel->center_freq);
+                    spin_lock_init(&aml_vif->sta.connect_flags_lock);
                     spin_lock_irqsave(&aml_vif->sta.connect_flags_lock, lock_flags);
                     // if vif has ip, flag should not be set. eg: recover and roam
                     if ((aml_connect_flags_chk(aml_vif, AML_CONNECTING))
@@ -1640,39 +1643,29 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
     return 0;
 }
 
-static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
-                                            struct aml_cmd *cmd,
-                                            struct ipc_e2a_msg *msg)
+int aml_rx_sm_disconnect_handler(struct aml_hw *aml_hw, struct sm_disconnect_ind *ind)
 {
-    struct sm_disconnect_ind *ind = (struct sm_disconnect_ind *)msg->param;
     struct aml_vif *aml_vif = aml_hw->vif_table[ind->vif_idx];
     struct net_device *dev;
 
-    if (aml_vif == NULL)
-        return 0;
-    aml_connect_flags_clr(aml_vif, AML_DISCONNECTING);
     memset(&g_csi_link_info, 0, sizeof(struct csi_link_info_ind));
     if (g_csi_nl_info.enable)
         aml_send_csi_data_to_user((char *)&g_csi_link_info, sizeof(g_csi_link_info), AML_CSI_LINK_CHANGE);
 
-    AML_INFO("vif_idx:%d, reason_code: %d, reassoc: %d", aml_vif->vif_index, ind->reason_code, ind->reassoc);
-    if (!ind->reason_code) {
-        if (ind->reassoc)
-            aml_hw->customer_priv.disconnect_info.disconnect_reason = DISCONNECT_CONNECTFAIL;
-        else
+    if (!ind->reassoc) {
+        if (ind->reason_code & HOST_REQUEST_DISCONNECT) {
             aml_hw->customer_priv.disconnect_info.disconnect_reason = DISCONNECT_SYSTEM;
-        aml_hw->customer_priv.disconnect_info.trigger = DISCONNECT_TRIGGER_ACTIVE;
-
-    } else {
-        if (ind->reason_code == MAC_RS_LINK_LOSS_DISCONNECT)
-            aml_hw->customer_priv.disconnect_info.disconnect_reason = DISCONNECT_APLEAVE;
-        else
-            aml_hw->customer_priv.disconnect_info.disconnect_reason = DISCONNECT_RCVDEAUTH;
-
-        aml_hw->customer_priv.disconnect_info.trigger = DISCONNECT_TRIGGER_PASSIVE;
-        aml_hw->customer_priv.disconnect_info.wifi_spec_code = ind->reason_code;
+            aml_hw->customer_priv.disconnect_info.trigger = DISCONNECT_TRIGGER_ACTIVE;
+        } else {
+            if (ind->reason_code == MAC_RS_LINK_LOSS_DISCONNECT)
+                aml_hw->customer_priv.disconnect_info.disconnect_reason = DISCONNECT_APLEAVE;
+            else
+                aml_hw->customer_priv.disconnect_info.disconnect_reason = DISCONNECT_RCVDEAUTH;
+            aml_hw->customer_priv.disconnect_info.trigger = DISCONNECT_TRIGGER_PASSIVE;
+            aml_hw->customer_priv.disconnect_info.wifi_spec_code = ind->reason_code;
+        }
+        aml_hw->customer_priv.disconnect_info.time = ktime_to_ms(ktime_get_boottime());
     }
-    aml_hw->customer_priv.disconnect_info.time = ktime_to_ms(ktime_get_boottime());
 #ifdef CONFIG_AML_RECOVERY
     if ((pt_mode == 0) && aml_recy && aml_recy->link_loss.is_enabled
         && (ind->reason_code == AML_RECY_REASON_CODE_LINK_LOSS)
@@ -1728,12 +1721,35 @@ static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
     }
 #endif
     aml_connect_flags_clr(aml_vif, AML_GETTING_IP);
+    aml_connect_flags_clr(aml_vif, AML_WAITING_DPD);
+    return 0;
+}
+
+static inline int aml_rx_sm_disconnect_ind(struct aml_hw *aml_hw,
+                                            struct aml_cmd *cmd,
+                                            struct ipc_e2a_msg *msg)
+{
+    struct sm_disconnect_ind *ind = (struct sm_disconnect_ind *)msg->param;
+    struct aml_vif *aml_vif = aml_hw->vif_table[ind->vif_idx];
+
+    if (aml_vif == NULL)
+        return 0;
+
+    aml_connect_flags_clr(aml_vif, AML_DISCONNECTING);
+
+    AML_INFO("vif_idx:%d, reason_code: %d, reassoc: %d", aml_vif->vif_index, ind->reason_code, ind->reassoc);
+
 #ifdef CONFIG_ROKU
     if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) {
+        aml_vif->disconnect_ind.reason_code = ind->reason_code;
+        aml_vif->disconnect_ind.vif_idx = ind->vif_idx;
+        aml_vif->disconnect_ind.reassoc = ind->reassoc;
         aml_wq_do_ptr(aml_wq_switch_to_home_chan, aml_vif->aml_hw, aml_vif);
+        return 0;
     }
 #endif
-    return 0;
+
+    return aml_rx_sm_disconnect_handler(aml_vif->aml_hw, ind);
 }
 
 static inline int aml_rx_sm_external_auth_required_ind(struct aml_hw *aml_hw,
@@ -2456,6 +2472,35 @@ static inline int aml_rx_coexist_stop_restore_txq_ind(struct aml_hw *aml_hw,
     return 0;
 }
 
+static inline int aml_mcc_check_notify_handler(struct aml_hw *aml_hw,
+                                              struct aml_cmd *cmd,
+                                              struct ipc_e2a_msg *msg)
+{
+    struct chan_conn_prot_ind *chan_msg = (struct chan_conn_prot_ind *)msg->param;
+    AML_WARN("vif_idx:%d", chan_msg->vif_idx);
+#ifdef SCC_STA_SOFTAP
+    aml_check_scc(aml_hw);
+#endif
+    return 0;
+}
+
+static inline int aml_dpd_inform_driver_handler(struct aml_hw *aml_hw,
+                                              struct aml_cmd *cmd,
+                                              struct ipc_e2a_msg *msg)
+{
+    struct aml_vif *aml_vif;
+
+    list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
+        if ((aml_vif->up) && (aml_vif->ndev != NULL) &&
+            ((AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) || (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_P2P_CLIENT))) {
+            AML_INFO("clear wait dpd: ");
+            aml_connect_flags_clr(aml_vif, AML_WAITING_DPD);
+        }
+    }
+    AML_FN_EXIT();
+    return 0;
+}
+
 #ifdef CONFIG_AML_SOFTMAC
 
 static msg_cb_fct mm_hdlrs[MSG_I(MM_MAX)] = {
@@ -2564,6 +2609,8 @@ static msg_cb_fct priv_hdlrs[MSG_I(PRIV_SUB_E2A_MAX)] = {
     [MSG_I(PRIV_COEX_GET_STATUS)]     = aml_coex_get_status_ind,
     [MSG_I(PRIV_SCANU_RESULT_IND)]    = aml_sdio_rx_scanu_result_for_join_ind,
     [MSG_I(PRIV_FW2DRV_CSI_STATUS)]    = aml_csi_ready_ind,
+    [MSG_I(PRIV_MCC_CHECK_NOTIFY)]    = aml_mcc_check_notify_handler,
+    [MSG_I(PRIV_DPD_INFORM_DRIVER_IND)]    = aml_dpd_inform_driver_handler,
 };
 
 #ifdef CONFIG_AML_NAN_SUPPORT

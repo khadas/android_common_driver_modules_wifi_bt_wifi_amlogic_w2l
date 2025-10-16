@@ -10,6 +10,7 @@
 
 #include "aml_defs.h"
 #include "aml_scc.h"
+#include "aml_pkt_filter.h"
 
 #define P2P_ACTION_HDR_LEN          8
 #define PROBE_RSP_HDR_LEN           12

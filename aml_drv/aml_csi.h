@@ -17,6 +17,7 @@ enum {
     AML_CSI_FUNC_STOP,
     AML_CSI_DATA_UPLOAD,
     AML_CSI_LINK_CHANGE,
+    AML_CSI_LINK_INFO,
 };
 
 struct aml_csi_nl_info {

@@ -32,8 +32,9 @@
 #include "sg_common.h"
 #include "wifi_top_addr.h"
 #include "aml_tdls.h"
-#include "aml_rps.h"
 #include "aml_p2p.h"
+#include "aml_pkt_filter.h"
+#include "aml_roku_custom.h"
 
 struct vendor_radiotap_hdr {
     u8 oui[3];
@@ -336,13 +337,16 @@ static void aml_rx_assoc_req(struct aml_hw *aml_hw, struct sk_buff *skb)
     int var_offset;
     const u8 *extcap_ie;
     const struct ieee_types_extcap *extcap;
+    u8 *ies;
 
     if (ieee80211_is_assoc_req(mgmt->frame_control)) {
+        ies = mgmt->u.assoc_req.variable;
         var_offset = offsetof(struct ieee80211_mgmt, u.assoc_req.variable);
         ht_cap_ie = cfg80211_find_ie(WLAN_EID_HT_CAPABILITY, mgmt->u.assoc_req.variable, skb->len - var_offset);
         extcap_ie = cfg80211_find_ie(WLAN_EID_EXT_CAPABILITY, mgmt->u.assoc_req.variable, skb->len - var_offset);
     }
     else {
+        ies = mgmt->u.reassoc_req.variable;
         var_offset = offsetof(struct ieee80211_mgmt, u.reassoc_req.variable);
         ht_cap_ie = cfg80211_find_ie(WLAN_EID_HT_CAPABILITY, mgmt->u.reassoc_req.variable, skb->len - var_offset);
         extcap_ie = cfg80211_find_ie(WLAN_EID_EXT_CAPABILITY, mgmt->u.assoc_req.variable, skb->len - var_offset);
@@ -365,6 +369,16 @@ static void aml_rx_assoc_req(struct aml_hw *aml_hw, struct sk_buff *skb)
     }
     else {
         AML_INFO("csa not support, addr:%pM", aml_hw->rx_assoc_info.addr);
+    }
+
+    if ((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER)) {
+        if (cfg80211_find_vendor_ie(ROKU_ASOC_VENDOR_IE, ROKU_ASOC_VENDOR_TYPE, ies, skb->data + skb->len - ies)) {
+            AML_WARN("roku remote assoc req, addr:%pM", mgmt->sa);
+            aml_hw->rx_assoc_info.legacy_device = true;
+        }
+        else {
+            aml_hw->rx_assoc_info.legacy_device = false;
+        }
     }
 }
 
@@ -489,16 +503,26 @@ static void aml_rx_mgmt(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
                 aml_vif->p2p_negotiation_state = P2P_NEG_RECV_NEG_CFM;
             }
 #ifdef DRV_P2P_SCC_MODE
+            /* coverity[tainted_data]*/
             aml_rx_parse_p2p_chan_list(skb->data, skb->len);
 #endif
         }
-        else if (((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER))
-            && (ieee80211_is_auth(mgmt->frame_control))) {
-            struct aml_sta *sta = aml_get_sta(aml_hw, mgmt->sa);
-            if (sta) {
-                AML_INFO("sta try connect, but sta_idx:%d exist, addr:%pM", sta->sta_idx, sta->mac_addr);
-                aml_del_sta(aml_vif, sta->mac_addr, sta->center_freq);
-                return;
+        else if ((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER)) {
+            if (ieee80211_is_auth(mgmt->frame_control)) {
+                struct aml_sta *sta = aml_get_sta(aml_hw, mgmt->sa);
+                if (sta && !sta->is_disconnecting) {
+                    AML_INFO("sta try connect, but sta_idx:%d exist, addr:%pM", sta->sta_idx, sta->mac_addr);
+                    aml_del_sta(aml_vif, sta->mac_addr, sta->center_freq);
+                    sta->is_disconnecting = 1;
+                    return;
+                }
+            }
+            else if (ieee80211_is_deauth(mgmt->frame_control)) {
+                struct aml_sta *sta = aml_get_sta(aml_hw, mgmt->sa);
+                if (sta && !sta->is_disconnecting) {
+                    AML_INFO("rx deauth, set disconnecting state sta_idx:%d, addr:%pM", sta->sta_idx, sta->mac_addr);
+                    sta->is_disconnecting = 1;
+                }
             }
         }
         cfg80211_rx_mgmt(&aml_vif->wdev, hw_rxhdr->phy_info.phy_prim20_freq,
@@ -529,6 +553,7 @@ void aml_rx_mgmt_any(struct aml_hw *aml_hw, struct sk_buff *skb, struct hw_rxhdr
         list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
             if (! aml_vif->up)
                 continue;
+            /* coverity[tainted_data]*/
             aml_rx_mgmt(aml_hw, aml_vif, skb, hw_rxhdr);
         }
     } else {
@@ -1642,6 +1667,7 @@ check_len_update:
                 goto end;
             }
             skb_put(skb, frm_len);
+            /* coverity[tainted_data]*/
             aml_rx_mgmt_any(aml_hw, skb, hw_rxhdr);
         } else {
             aml_vif = aml_rx_get_vif(aml_hw, hw_rxhdr->flags_vif_idx);

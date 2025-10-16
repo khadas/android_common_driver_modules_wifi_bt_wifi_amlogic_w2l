@@ -161,6 +161,10 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
     if (cmd_mgr->queue_sz + 1 > 2)
         tout = msecs_to_jiffies(AML_80211_CMD_TIMEOUT_MS * 2);
 
+    /* the apm startup time is too long when sta link cali */
+    if (cmd->id == APM_START_REQ)
+        tout = msecs_to_jiffies(AML_80211_CMD_TIMEOUT_MS * 3);
+
     spin_lock_bh(&cmd_mgr->lock);
 
     if (cmd_mgr->state == AML_CMD_MGR_STATE_CRASHED) {
@@ -370,7 +374,7 @@ static void cmd_mgr_next_cmd(struct aml_hw *aml_hw, struct aml_cmd_mgr *cmd_mgr,
             cmd->flags &= ~(AML_CMD_FLAG_WAIT_ACK | AML_CMD_FLAG_WAIT_CFM);
             cmd_complete(cmd_mgr, cmd);
             found = false;
-            /* coverity[Event unreachable], just loop one time for find next cmd */
+            /* coverity[unreachable], just loop one time for find next cmd */
             list_for_each_entry(cur, &cmd_mgr->cmds, list) {
                 if ((cur->list.next != &cmd_mgr->cmds) && (cur->flags & AML_CMD_FLAG_WAIT_PUSH)) {
                     cmd = cur;

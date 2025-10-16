@@ -38,44 +38,9 @@
 #include "aml_platform.h"
 #endif
 #include "aml_scc.h"
+#include "aml_pkt_filter.h"
 
 const unsigned char BROADCAST_ADDRESS[MAC_ADDR_LEN] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
-
-static const char *sp_frame_status_trace[] = {
-    [SP_STATUS_TX_START] = "[SP FRAME TX]",
-    [SP_STATUS_RX] = "[SP FRAME RX]",
-    [SP_STATUS_TX_SUC] = "[SP FRAME TX SUC]",
-    [SP_STATUS_TX_FAIL] = "[SP FRAME TX FAIL]",
-};
-
-static const char *dpp_pub_action_trace_name(int type)
-{
-   /*Table 31-DPP Public Action Frame Type [easy connect v2.0]*/
-   static const char *dpp_pub_action_trace[] = {
-       "Authentication Request",
-       "Authentication Response",
-       "Authentication Confirm",
-       "Reserved",
-       "Reserved",
-       "Peer Discovery Request",
-       "Peer Discovery Response",
-       "PKEX Version 1 Exchange Request",
-       "PKEX Exchange Response",
-       "PKEX Commit-Reveal Request",
-       "PKEX Commit-Reveal Response",
-       "Configuration Result",
-       "Connection Status Result",
-       "Presence Announcement",
-       "Reconfiguration Announcement",
-       "Reconfiguration Authentication Request",
-       "Reconfiguration Authentication Response",
-       "Reconfiguration Authentication Confirm",
-       "PKEX Exchange Request"
-   };
-
-   return type < ARRAY_SIZE(dpp_pub_action_trace) ? dpp_pub_action_trace[type] : "dpp_pub NULL";
-}
-
 
 /******************************************************************************
  * Power Save functions
@@ -466,7 +431,9 @@ u16 aml_select_txq(struct aml_vif *aml_vif, struct sk_buff *skb)
     {
         if (tdls_mgmgt_frame) {
             skb_set_queue_mapping(skb, NX_STA_NDEV_IDX(skb->priority, sta->sta_idx));
-        } else {
+        } else if ((skb->priority == 0) || (skb->priority > 7)) {
+            /*sandia speaker skb protocol is 0x4567 and skb priority is 6 ,
+             *so not use cfg80211_classify8021d */
             /* use the data classifier to determine what 802.1d tag the
              * data frame has */
             skb->priority = cfg80211_classify8021d(skb, NULL) & IEEE80211_QOS_CTL_TAG1D_MASK;
@@ -1284,360 +1251,6 @@ static void aml_amsdu_update_len(struct aml_hw *aml_hw, struct aml_txq *txq,
 }
 #endif /* CONFIG_AML_AMSDUS_TX */
 
-u32 aml_filter_sp_data_frame(const u8 *frame, int len, const struct aml_vif *aml_vif,
-                             AML_SP_STATUS_E sp_status)
-{
-    static const struct aml_vif vif_dummy = { .vif_index = 0x1f /* magic vif index */ };
-
-    const struct ethhdr *ethhdr = NULL;
-    const void *nethdr;
-    u8 net_prot = 0;
-    u32 pkt_types = 0;
-
-    if (!aml_vif)
-        aml_vif = &vif_dummy;
-
-    if (!frame)
-        return pkt_types;
-
-    ethhdr = (const struct ethhdr *)frame;
-
-    //filter eapol
-    if (ethhdr->h_proto == htons(ETH_P_PAE)) {
-        AML_WARN("%s[%d] EAPOL\n", sp_frame_status_trace[sp_status], aml_vif->vif_index);
-        return BIT(AML_PKT_EAPOL);
-    }
-
-    //filter arp
-    if (ethhdr->h_proto == htons(ETH_P_ARP)) {
-        const struct arphdr *arphdr = (const void *)(ethhdr + 1);
-        const struct {  /* Ethernet ARP payload */
-            unsigned char sha[ETH_ALEN]; /* sender hardware address  */
-            unsigned char sip[4];        /* sender IP address        */
-            unsigned char tha[ETH_ALEN]; /* target hardware address  */
-            unsigned char tip[4];        /* target IP address        */
-        } *ar = (const void *)(arphdr + 1);
-
-        const u16 op = ntohs(arphdr->ar_op);
-        const char *op_name = "???";
-
-        pkt_types |= BIT(AML_PKT_ARP);
-        switch (op) {
-        case ARPOP_REQUEST:
-            pkt_types |= BIT(AML_PKT_ARP_REQ);
-            op_name = "req";
-            break;
-        case ARPOP_REPLY:
-            pkt_types |= BIT(AML_PKT_ARP_REPLY);
-            op_name = "rsp";
-            break;
-        default:
-            op_name = "???";
-            break;
-        }
-
-        if (aml_vif == &vif_dummy || sp_status != SP_STATUS_RX ||
-            aml_vif->vif_index != AML_STA_VIF_IDX ||
-            memcmp(ar->tip, &aml_vif->ipv4_addr, IPV4_ADDR_LEN) == 0) {
-            AML_WARN("%s[%d] ARP %s(0x%x) sender:[%pM %pI4] receiver:[%pM %pI4]\n",
-                    sp_frame_status_trace[sp_status], aml_vif->vif_index, op_name, op,
-                    ar->sha, ar->sip, ar->tha, ar->tip);
-        }
-        return pkt_types;
-    }
-
-    //filter dhcp
-    if (ethhdr->h_proto == htons(ETH_P_IPV6)) {
-        const struct ipv6hdr *ipv6hdr = (const struct ipv6hdr *)(ethhdr + 1);
-
-        pkt_types |= BIT(AML_PKT_IPV6);
-        net_prot = ipv6hdr->nexthdr;
-        nethdr = (const void *)(ipv6hdr + 1);
-    } else if (ethhdr->h_proto == htons(ETH_P_IP)) {
-        const struct iphdr *iphdr = (const struct iphdr *)(ethhdr + 1);
-
-        pkt_types |= BIT(AML_PKT_IP);
-        net_prot = iphdr->protocol;
-        nethdr = (const void *)iphdr + (iphdr->ihl << 2);
-    } else {
-        return pkt_types;
-    }
-
-    switch (net_prot) {
-    case IPPROTO_ICMP:
-        pkt_types |= BIT(AML_PKT_ICMP);
-        break;
-    case IPPROTO_TCP:
-        pkt_types |= BIT(AML_PKT_TCP);
-        if (aml_filter_rtsp_frame(aml_vif, len, frame, sp_status))
-            pkt_types |= BIT(AML_PKT_RTSP);
-        break;
-    case IPPROTO_UDP: {
-        u16 sport = ntohs(((const struct udphdr *)nethdr)->source);
-
-        pkt_types |= BIT(AML_PKT_UDP);
-        if ((pkt_types & BIT(AML_PKT_IP)) && (sport == DHCP_SP_V4 || sport == DHCP_CP_V4))
-            pkt_types |= BIT(AML_PKT_DHCP);
-        if ((pkt_types & BIT(AML_PKT_IPV6)) && (sport == DHCP_SP_V6 || sport == DHCP_CP_V6))
-            pkt_types |= BIT(AML_PKT_DHCP_V6);
-        if (pkt_types & (BIT(AML_PKT_DHCP) | BIT(AML_PKT_DHCP_V6)))
-            AML_WARN("%s[%d] DHCP%s\n", sp_frame_status_trace[sp_status], aml_vif->vif_index,
-                     (pkt_types & BIT(AML_PKT_DHCP_V6)) ? "v6" : "");
-        break;
-    }
-    default:
-        break;
-    }
-    return pkt_types;
-}
-
-uint32_t aml_filter_sp_mgmt_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E sp_status, u32 frame_len, u32* len_diff, u64 cookie)
-{
-    u32 offset = 0;
-    u32 subtype = ((*buf) & IEEE80211_FCTL_STYPE) >> 4;
-    u8 str[140];
-    u8 *p = str;
-    u8 category;
-    u8 action_code;
-    u8 oui_type;
-    u8 oui_subtype;
-    uint32_t ret = 0;
-    switch (subtype) {
-        case ACTION_TYPE: {
-            offset += sprintf(p + offset, sp_frame_status_trace[sp_status]);
-            offset += sprintf(p + offset, "vif:%d ", vif->vif_index);
-            category = *(buf + CATEGORY_OFFSET);
-            if (category == PUBLIC_ACTION) {
-                action_code = *(buf + ACTION_CODE_OFFSET);
-                oui_type = *(buf + OUI_TYPE_OFFSET);
-                oui_subtype = *(buf + OUI_SUBTYPE_OFFSET);
-
-                if ((action_code == ACTION_CODE_VENDOR)
-                    && (*(buf + OUI_OFFSET) == 0x50)
-                    && (*(buf + OUI_OFFSET + 1) == 0x6f)
-                    && (*(buf + OUI_OFFSET + 2) == 0x9a))
-                {
-                    if (oui_type == OUI_TYPE_P2P) {
-                        offset += snprintf(p + offset, sizeof(str) - offset, "PUB ACT->%32s ", p2p_pub_action_trace_name(oui_subtype));
-
-                        if (cookie) {
-                            offset += snprintf(p + offset, sizeof(str) - offset, " 0x%llx ", cookie);
-                        }
-
-                        ret |= AML_P2P_ACTION_FRAME;
-
-                        //P2P_ACTION_GO_NEG_RSP & P2P_ACTION_GO_NEG_CFM & P2P_ACTION_INVIT_RSP:need sw retry
-                        if ((oui_subtype == P2P_ACTION_GO_NEG_RSP)
-                            || (oui_subtype == P2P_ACTION_GO_NEG_CFM)
-                            || (oui_subtype == P2P_ACTION_INVIT_RSP)
-                            || (oui_subtype == P2P_ACTION_INVIT_REQ)
-                            || (oui_subtype == P2P_ACTION_GO_NEG_REQ)) {
-                            ret |= AML_SP_FRAME;
-                            if ((oui_subtype == P2P_ACTION_GO_NEG_CFM) || (oui_subtype == P2P_ACTION_INVIT_RSP)) {
-                                ret |= AML_MUST_TX_SUC;
-                            }
-                        }
-                        if (oui_subtype == P2P_ACTION_GO_NEG_REQ) {
-                            vif->p2p_negotiation_state = P2P_NEG_SEND_NEG_REQ;
-                        }
-                        else if (oui_subtype == P2P_ACTION_GO_NEG_RSP) {
-                            vif->p2p_negotiation_state = P2P_NEG_SEND_NEG_RSP;
-                        }
-                        else if (oui_subtype == P2P_ACTION_GO_NEG_CFM) {
-                            vif->p2p_negotiation_state = P2P_NEG_SEND_NEG_CFM;
-                        }
-
-                        if ((oui_subtype != P2P_ACTION_GO_NEG_CFM) && (oui_subtype != P2P_ACTION_INVIT_RSP)) {
-                            ret |= AML_REPORT_NO_ACKED;
-                        }
-
-#ifdef DRV_P2P_SCC_MODE
-                        if ((sp_status == SP_STATUS_TX_START) && (len_diff != NULL)) {
-                            if ((oui_subtype == P2P_ACTION_GO_NEG_REQ) || (oui_subtype == P2P_ACTION_INVIT_REQ))
-                                AML_SCC_SET_P2P_PEER_5G_SUPPORT(false); //rest 5g support flag
-
-                            if ((oui_subtype == P2P_ACTION_GO_NEG_REQ) || (oui_subtype == P2P_ACTION_GO_NEG_RSP) || (oui_subtype == P2P_ACTION_INVIT_REQ)) {
-                                struct aml_vif *sta_vif ;
-                                sta_vif = vif->aml_hw->vif_table[0];
-                                if (sta_vif && sta_vif->sta.ap && (sta_vif->sta.ap->valid)) {
-                                    struct cfg80211_chan_def target_chdef;
-                                    target_chdef = vif->aml_hw->chanctx_table[sta_vif->ch_index].chan_def;
-                                    if ((target_chdef.chan->flags & IEEE80211_CHAN_RADAR)) {
-                                        AML_WARN("dfs chan, skip change ie");
-                                    }
-                                    else {
-                                        if (frame_len > MAX_P2P_SAVE_LEN) {
-                                            AML_WARN("[P2P SCC] p2p frame len error:%d", frame_len);
-                                        }
-                                        else if (g_scc_p2p_len_before) {
-                                            AML_WARN("[P2P SCC] p2p pre frame not cfm:%d", g_scc_p2p_len_before);
-                                        }
-                                        else {
-                                            AML_RLMT_WARN("[P2P SCC] p2p channel to:%d", aml_ieee80211_freq_to_chan(target_chdef.chan->center_freq, target_chdef.chan->band));
-                                            AML_SCC_SAVE_P2P_ACTION_FRAME(buf, frame_len);
-                                            AML_SCC_SAVE_P2P_ACTION_LEN(frame_len);
-                                            aml_change_p2p_chanlist(vif, buf, frame_len, len_diff, target_chdef);
-                                            aml_change_p2p_operchan(vif, buf, frame_len, target_chdef);
-                                            AML_SCC_SAVE_P2P_ACTION_LEN_DIFF(*len_diff);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (((sp_status == SP_STATUS_TX_SUC) || (sp_status == SP_STATUS_TX_FAIL)) && (len_diff != NULL)) {
-                            if ((oui_subtype == P2P_ACTION_GO_NEG_REQ) || (oui_subtype == P2P_ACTION_GO_NEG_RSP) || (oui_subtype == P2P_ACTION_INVIT_REQ) || (oui_subtype == P2P_ACTION_INVIT_RSP)) {
-                                aml_scc_p2p_action_restore(buf, len_diff);
-                            }
-                        }
-#endif
-#if 0    //code for change p2p go intent
-                        if ((oui_subtype == P2P_ACTION_GO_NEG_REQ) || (oui_subtype == P2P_ACTION_GO_NEG_RSP)) {
-                            aml_change_p2p_intent(vif, buf, frame_len, frame_len_offset);
-                        }
-#endif
-                    }
-                    else if (oui_type == OUI_TYPE_DPP) {
-                        u8 dpp_action_subtype = *(buf + DPP_PUBLIC_ACTION_SUBTYPE_OFFSET);
-                        offset += sprintf(p + offset, "DPP ACTION->%64s ", dpp_pub_action_trace_name(dpp_action_subtype));
-                        ret |= AML_SP_FRAME | AML_DPP_ACTION_FRAME;
-                        if (dpp_action_subtype == ACTION_DPP_CONNECT_STATUS_RESULT)
-                            ret |= AML_DPP_CONNECT_STATUS_RESULT_FRAME;
-                    }
-                    else {
-                        offset += sprintf(p + offset, "oui type:%d ", oui_type);
-                    }
-                }
-                else if ((action_code == ACTION_GAS_INIT_REQ)
-                        || (action_code == ACTION_GAS_INIT_RSP)) {
-                        u8 tag_len = *(buf + CATEGORY_OFFSET + 4);
-                        offset += sprintf(p + offset, "GAS ACTION,action code:%d ", action_code);
-
-                        ret |= AML_SP_FRAME | AML_GAS_ACTION_FRAME;
-
-                        if (action_code == ACTION_GAS_INIT_REQ)
-                            ret |= AML_GAS_INIT_REQ_FRAME;
-                        else if (action_code == ACTION_GAS_INIT_RSP)
-                            ret |= AML_GAS_INIT_RSP_FRAME;
-
-                        if ((tag_len >= 8)
-                            && (*(buf + CATEGORY_OFFSET + 6) == 0xdd)
-                            && (*(buf + CATEGORY_OFFSET + 7) == 0x05)
-                            && (*(buf + CATEGORY_OFFSET + 8) == 0x50)
-                            && (*(buf + CATEGORY_OFFSET + 9) == 0x6f)
-                            && (*(buf + CATEGORY_OFFSET + 10) == 0x9a)
-                            && (*(buf + CATEGORY_OFFSET + 11) == 0x1a)
-                            && (*(buf + CATEGORY_OFFSET + 12) == 0x01)) {
-                                offset += sprintf(p + offset, "[DPP Configuration]");
-                                ret |= AML_DPP_ACTION_FRAME;
-                            }
-                }
-                else if (action_code == WLAN_PUB_ACTION_EXT_CHANSW_ANN) {
-                    struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)buf;
-                    ret |= AML_CSA_ACTION_FRAME;
-                    offset += snprintf(p + offset,sizeof(str) - offset, "csa action, da:%pM", mgmt->da);
-                }
-                else {
-                    offset += snprintf(p + offset,sizeof(str) - offset, "action code:%d ", action_code);
-                }
-                p[offset] = '\0';
-                AML_WARN("%s\n", p);
-            }
-            else if ((category == VENDOR_SPEC)
-                    && (*(buf + CATEGORY_OFFSET + 1) == 0x50)
-                    && (*(buf + CATEGORY_OFFSET + 2) == 0x6f)
-                    && (*(buf + CATEGORY_OFFSET + 3) == 0x9a)) {
-                oui_subtype = *(buf + CATEGORY_OFFSET + 5);
-                offset += sprintf(p + offset, "P2P ACTION->%32s ", p2p_action_trace_name(oui_subtype));
-                p[offset] = '\0';
-                AML_WARN("%s\n", p);
-            }
-            return ret;
-        }
-        case AUTH_TYPE: {
-            u16 auth_algo = *(buf + AUTH_ALGO_OFFSET);
-            ret |= AML_SP_FRAME;
-            offset += sprintf(p + offset, sp_frame_status_trace[sp_status]);
-            offset += sprintf(p + offset, "vif:%d, auth algo:%d ", vif->vif_index, auth_algo);
-            p[offset] = '\0';
-            AML_WARN("%s\n", p);
-            if ((AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION) && (vif->sta.flags & AML_STA_EXT_AUTH)) {
-                u8 *data = buf + AUTH_ALGO_OFFSET;
-                vif->sta.auth_status = (*(data + 4) | *(data + 5) << 8);
-                AML_WARN("auth status %d\n", vif->sta.auth_status);
-            }
-            return ret;
-        }
-        case ASSOC_RSP_TYPE: {
-            ret |= AML_SP_FRAME;
-            offset += sprintf(p + offset, sp_frame_status_trace[sp_status]);
-            offset += sprintf(p + offset, "vif:%d, ASSOC_RSP", vif->vif_index);
-            p[offset] = '\0';
-            AML_WARN("%s\n", p);
-            return ret;
-        }
-        case PROBE_RSP_TYPE: {
-            if (sp_status == SP_STATUS_TX_START) {
-                aml_scc_save_probe_rsp(vif, (u8*)buf, frame_len);
-            }
-
-            if ((vif->vif_index == AML_P2P_DEVICE_VIF_IDX) && (sp_status == SP_STATUS_TX_START)) {
-                if (aml_get_p2p_ie_offset(buf, frame_len, MAC_SHORT_MAC_HDR_LEN + PROBE_RSP_HDR_LEN)) {
-                    vif->aml_hw->wfd_present = true;
-                }
-            }
-            return ret;
-        }
-        default:
-            break;
-        }
-
-    return ret;
-}
-
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 6, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0)
-#include <linux/kallsyms.h>
-#include <net/sock.h>
-void aml_pkt_orphan_partial(struct sk_buff *skb, int tsq)
-{
-    u32 fraction;
-    static void *p_tcp_wfree = NULL;
-
-    if (tsq <= 0) {
-        return;
-    }
-    if (!skb->destructor || skb->destructor == sock_wfree) {
-        return;
-    }
-    if (unlikely(!p_tcp_wfree)) {
-        char sym[KSYM_SYMBOL_LEN];
-        sprint_symbol(sym, (unsigned long)skb->destructor);
-        sym[9] = 0;
-        if (!strcmp(sym, "tcp_wfree")) {
-            p_tcp_wfree = skb->destructor;
-        }
-        else {
-            return;
-        }
-    }
-
-    if (unlikely(skb->destructor != p_tcp_wfree || !skb->sk)) {
-      return;
-    }
-    /* abstract a certain portion of skb truesize from the socket
-           * sk_wmem_alloc to allow more skb can be allocated for this
-           * socket for better cusion meeting WiFi device requirement
-           */
-    fraction = skb->truesize * (tsq - 1) / tsq;
-    skb->truesize -= fraction;
-
-    atomic_sub(fraction, &skb->sk->sk_wmem_alloc);
-    skb_orphan(skb);
-}
-#endif
-
-
-
 void sdio_checksum_process(struct aml_hw *aml_hw, struct sk_buff *skb, u8 *hw_calc, u8 *is_frag)
 {
     struct iphdr *iphdrp = NULL;
@@ -1716,6 +1329,18 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
         aml_wait_fw_wake(aml_plat);
     }
 #endif
+
+    /* FIXME: Forrest */
+    if (skb_has_frag_list(skb) && !skb_is_nonlinear(skb)) {
+        kfree_skb_list(skb_shinfo(skb)->frag_list);
+        skb_shinfo(skb)->frag_list = NULL;
+        AML_WARN("kernel issue??? %d [%64ph]\n", skb->len, skb->data);
+    }
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 6, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0)
+    skb_orphan_partial(skb);
+#endif
+
     // If buffer is shared (or may be used by another interface) need to make a
     // copy as TX information is stored inside buffer's headroom
     if (skb_shared(skb) || (skb_headroom(skb) < tx_max_headroom) ||
@@ -1732,9 +1357,6 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
         sdio_checksum_process(aml_hw, skb, &hw_calc, &is_frag);
 #endif
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 6, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0)
-    aml_pkt_orphan_partial(skb, aml_hw->tsq);
-#endif
     /* Get the STA id and TID information */
     sta = aml_get_tx_info(aml_vif, skb, &tid);
     if (!sta)
@@ -2251,24 +1873,125 @@ void aml_pkt_mgmt_txstatus(struct aml_vif *vif, struct ieee80211_mgmt *mgmt, boo
 {
     char prefix[20] = {0};
     char tx_status[6] = {0};
+    char da_fmt[32] = {0};
 
     snprintf(prefix, sizeof(prefix), "[SP FRAME TXS][%d]", vif->vif_index);
     snprintf(tx_status, sizeof(tx_status), "%s", tx_suc ? "SUC" : "FAIL");
+    snprintf(da_fmt, sizeof(da_fmt), "DA: %pM", ieee80211_get_DA((struct ieee80211_hdr *)mgmt));
 
     if (ieee80211_is_auth(mgmt->frame_control))
-        AML_WARN("%s AUTH %s\n", prefix, tx_status);
+        AML_WARN("%s AUTH %s, %s\n", prefix, tx_status, da_fmt);
     else if (ieee80211_is_assoc_req(mgmt->frame_control))
-        AML_WARN("%s ASSOC REQ %s\n", prefix, tx_status);
+        AML_WARN("%s ASSOC REQ %s, %s\n", prefix, tx_status, da_fmt);
     else if (ieee80211_is_reassoc_req(mgmt->frame_control))
-        AML_WARN("%s REASSOC REQ %s\n", prefix, tx_status);
+        AML_WARN("%s REASSOC REQ %s, %s\n", prefix, tx_status, da_fmt);
     else if (ieee80211_is_assoc_resp(mgmt->frame_control))
-        AML_WARN("%s ASSOC RESP %s\n", prefix, tx_status);
+        AML_WARN("%s ASSOC RESP %s, %s\n", prefix, tx_status, da_fmt);
     else if (ieee80211_is_reassoc_resp(mgmt->frame_control))
-        AML_WARN("%s REASSOC RESP %s\n", prefix, tx_status);
+        AML_WARN("%s REASSOC RESP %s, %s\n", prefix, tx_status, da_fmt);
     else if (ieee80211_is_deauth(mgmt->frame_control))
-        AML_WARN("%s DEAUTH %s\n", prefix, tx_status);
+        AML_WARN("%s DEAUTH %s, %s\n", prefix, tx_status, da_fmt);
     else if (ieee80211_is_disassoc(mgmt->frame_control))
-        AML_WARN("%s DISASSOC %s\n", prefix, tx_status);
+        AML_WARN("%s DISASSOC %s, %s\n", prefix, tx_status, da_fmt);
+}
+
+bool aml_txcfm_mgmt(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txhdr, struct sk_buff *skb, struct tx_cfm_tag *cfm)
+{
+    struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)(skb->data + AML_TX_HEADROOM);
+    bool cfm_tx_status = true;
+    uint32_t sp_ret = 0;
+    struct aml_txq *txq = sw_txhdr->txq;
+
+    trace_mgmt_cfm(sw_txhdr->aml_vif->vif_index,
+        (sw_txhdr->aml_sta) ? sw_txhdr->aml_sta->sta_idx : 0xFF, cfm->status.acknowledged);
+
+    if (aml_bus_type == USB_MODE)
+        mgmt = (struct ieee80211_mgmt *)(skb->data + AML_USB_TX_HEADROOM);
+#ifdef SDIO_MODE_ON
+    else if (aml_bus_type == SDIO_MODE)
+        mgmt = (struct ieee80211_mgmt *)(skb->data + AML_SDIO_TX_HEADROOM - AMSDU_LLC_LEN);
+#endif
+
+    if ((ieee80211_is_deauth(mgmt->frame_control)) && (sw_txhdr->aml_vif->is_disconnect == 1)) {
+        sw_txhdr->aml_vif->is_disconnect = 0;
+    }
+
+    aml_pkt_mgmt_txstatus(sw_txhdr->aml_vif, mgmt, cfm->status.acknowledged);
+
+    if (!cfm->status.acknowledged &&
+        ieee80211_is_assoc_resp(mgmt->frame_control) &&
+        time_after(sw_txhdr->jiffies + msecs_to_jiffies(ASSOC_RESP_TIMEOUT), jiffies)) {
+        aml_tx_retry(aml_hw, skb, sw_txhdr, cfm->status);
+        return true;
+    }
+
+    if (((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER)) &&
+        ieee80211_is_probe_resp(mgmt->frame_control) &&
+        (AML_VIF_TYPE(sw_txhdr->aml_vif) == NL80211_IFTYPE_P2P_GO)) {
+         if (time_after(jiffies, sw_txhdr->jiffies + msecs_to_jiffies(30)) ||
+            !cfm->status.acknowledged) {
+             AML_WARN("probe resp txc, is_suc:%d, delay_ms:%d\n",
+                     cfm->status.acknowledged,
+                     jiffies_to_msecs(jiffies - sw_txhdr->jiffies));
+         }
+    }
+
+    if (ieee80211_is_action(mgmt->frame_control)) {
+        u32 len_diff = sw_txhdr->frame_len;
+
+        sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt,
+                        cfm->status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (uintptr_t)skb);
+        sw_txhdr->frame_len = len_diff;
+        if (sp_ret & AML_CSA_ACTION_FRAME) {
+            struct aml_csa *csa = sw_txhdr->aml_vif->ap.csa;
+            struct aml_sta *sta = sw_txhdr->aml_sta;
+
+            AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
+                cfm->status.acknowledged, sta ? sta->sta_idx : 0xFF);
+
+            if (!cfm->status.acknowledged && csa) {
+                AML_INFO("retry csa action, count:%d\n", csa->count);
+                mgmt->u.action.u.ext_chan_switch.data.count = csa->count;
+                aml_tx_retry(aml_hw, skb, sw_txhdr, cfm->status);
+                return true;
+            }
+        }
+    }
+
+    if (!cfm->status.acknowledged
+        && ((sp_ret & AML_GAS_ACTION_FRAME) || (sp_ret & AML_MUST_TX_SUC)
+        || (sp_ret & AML_DPP_CONNECT_STATUS_RESULT_FRAME))
+        && (txq->idx != TXQ_INACTIVE)) {
+        spin_lock_bh(&aml_hw->roc_lock);
+        if (aml_hw->roc && (jiffies_to_msecs(jiffies - aml_hw->roc->start_time) <= aml_hw->roc->duration)) {
+            spin_unlock_bh(&aml_hw->roc_lock);
+            AML_INFO("retry frame during roc:0x%x", sp_ret);
+            aml_tx_retry(aml_hw, skb, sw_txhdr, cfm->status);
+            return true;
+        }
+        spin_unlock_bh(&aml_hw->roc_lock);
+    }
+
+    if (cfm->status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME) && (sw_txhdr->aml_vif->vif_index != AML_STA_VIF_IDX)) {
+        sw_txhdr->aml_vif->tx_cfm_wait.skb = skb_copy(skb, GFP_ATOMIC);
+        if (sw_txhdr->aml_vif->tx_cfm_wait.skb) {
+            sw_txhdr->aml_vif->tx_cfm_wait.cookie = (uintptr_t)skb;
+            sw_txhdr->aml_vif->tx_cfm_wait.len = sw_txhdr->frame_len;
+            sw_txhdr->aml_vif->tx_cfm_wait.wdev = &sw_txhdr->aml_vif->wdev;
+            cfm_tx_status = false;
+            AML_INFO("gas init frame tx cfm delay, wait for rsp:%llx", sw_txhdr->aml_vif->tx_cfm_wait.cookie);
+        }
+    }
+
+    if (cfm_tx_status) {
+        /* Confirm transmission to CFG80211 */
+        cfg80211_mgmt_tx_status(&sw_txhdr->aml_vif->wdev,
+                            (unsigned long)skb, skb_mac_header(skb),
+                            sw_txhdr->frame_len,
+                            (sp_ret & AML_REPORT_NO_ACKED) ? 0 : cfm->status.acknowledged,
+                            GFP_ATOMIC);
+    }
+    return false;
 }
 
 int aml_tx_cfm_task(void *data)
@@ -2284,7 +2007,6 @@ int aml_tx_cfm_task(void *data)
     unsigned int drv_txcfm_idx = aml_hw->ipc_env->txcfm_idx;
     u8 i = 0;
     unsigned char  page_num = 0;
-    uint32_t sp_ret = 0;
 #ifdef SDIO_MODE_ON
     struct txdesc_host *txdesc_host = NULL;
     struct aml_sdio_txhdr *sdio_txhdr;
@@ -2416,80 +2138,8 @@ int aml_tx_cfm_task(void *data)
 
             /* Update txq and HW queue credits */
             if (sw_txhdr->desc.api.host.flags & TXU_CNTRL_MGMT) {
-                struct ieee80211_mgmt *mgmt = NULL;
-                bool cfm_tx_status = true;
-
-                trace_mgmt_cfm(sw_txhdr->aml_vif->vif_index,
-                    (sw_txhdr->aml_sta) ? sw_txhdr->aml_sta->sta_idx : 0xFF, cfm.status.acknowledged);
-                if (aml_bus_type == USB_MODE)
-                    mgmt = (struct ieee80211_mgmt *)(skb->data + AML_USB_TX_HEADROOM);
-#ifdef SDIO_MODE_ON
-                else if (aml_bus_type == SDIO_MODE)
-                    mgmt = (struct ieee80211_mgmt *)(skb->data + AML_SDIO_TX_HEADROOM - AMSDU_LLC_LEN);
-#endif
-                if (mgmt == NULL)
+                if (aml_txcfm_mgmt(aml_hw, sw_txhdr, skb, &cfm))
                     continue;
-                if ((ieee80211_is_deauth(mgmt->frame_control)) && (sw_txhdr->aml_vif->is_disconnect == 1)) {
-                    sw_txhdr->aml_vif->is_disconnect = 0;
-                }
-
-                aml_pkt_mgmt_txstatus(sw_txhdr->aml_vif, mgmt, cfm.status.acknowledged);
-
-                if (ieee80211_is_action(mgmt->frame_control)) {
-                    u32 len_diff = sw_txhdr->frame_len;
-
-                    sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm.status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (uintptr_t)skb);
-                    sw_txhdr->frame_len = len_diff;
-                    if (sp_ret & AML_CSA_ACTION_FRAME) {
-                        struct aml_csa *csa = sw_txhdr->aml_vif->ap.csa;
-                        struct aml_sta *sta = sw_txhdr->aml_sta;
-
-                        AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
-                            cfm.status.acknowledged, sta ? sta->sta_idx : 0xFF);
-
-                        if (!cfm.status.acknowledged && csa) {
-                            AML_INFO("retry csa action, count:%d\n", csa->count);
-                            mgmt->u.action.u.ext_chan_switch.data.count = csa->count;
-                            aml_tx_retry(aml_hw, skb, sw_txhdr, cfm.status);
-                            continue;
-                        }
-                    }
-                }
-
-                if (!cfm.status.acknowledged
-                    && ((sp_ret & AML_GAS_ACTION_FRAME) || (sp_ret & AML_MUST_TX_SUC)
-                    || (sp_ret & AML_DPP_CONNECT_STATUS_RESULT_FRAME))
-                    && (txq->idx != TXQ_INACTIVE)) {
-                    spin_lock_bh(&aml_hw->roc_lock);
-                    if (aml_hw->roc && (jiffies_to_msecs(jiffies - aml_hw->roc->start_time) <= aml_hw->roc->duration)) {
-                        spin_unlock_bh(&aml_hw->roc_lock);
-                        AML_INFO("retry frame during roc:0x%x", sp_ret);
-                        aml_tx_retry(aml_hw, skb, sw_txhdr, cfm.status);
-                        continue;
-                    }
-                    spin_unlock_bh(&aml_hw->roc_lock);
-                }
-
-                if (cfm.status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME) && (sw_txhdr->aml_vif->vif_index != AML_STA_VIF_IDX)) {
-                    sw_txhdr->aml_vif->tx_cfm_wait.skb = skb_copy(skb, GFP_ATOMIC);
-                    if (sw_txhdr->aml_vif->tx_cfm_wait.skb) {
-                        sw_txhdr->aml_vif->tx_cfm_wait.cookie = (uintptr_t)skb;
-                        sw_txhdr->aml_vif->tx_cfm_wait.len = sw_txhdr->frame_len;
-                        sw_txhdr->aml_vif->tx_cfm_wait.wdev = &sw_txhdr->aml_vif->wdev;
-                        cfm_tx_status = false;
-                        AML_INFO("gas init frame tx cfm delay, wait for rsp:%llx", sw_txhdr->aml_vif->tx_cfm_wait.cookie);
-                    }
-                }
-
-                if (cfm_tx_status) {
-                    /* Confirm transmission to CFG80211 */
-                    cfg80211_mgmt_tx_status(&sw_txhdr->aml_vif->wdev,
-                                        (unsigned long)skb, skb_mac_header(skb),
-                                        sw_txhdr->frame_len,
-                                        (sp_ret & AML_REPORT_NO_ACKED) ? 0 : cfm.status.acknowledged,
-                                        GFP_ATOMIC);
-                }
-                sp_ret = 0;
             } else if ((txq->idx != TXQ_INACTIVE) && cfm.status.sw_retry_required) {
                 sw_txhdr->desc.api.host.flags |= TXU_CNTRL_RETRY;
                 /* firmware postponed this buffer */
@@ -2609,7 +2259,7 @@ int aml_txdatacfm(void *pthis, void *arg)
     struct aml_sw_txhdr *sw_txhdr;
     struct aml_hwq *hwq;
     struct aml_txq *txq;
-    uint32_t sp_ret = 0;
+
     skb = aml_ipc_get_skb_from_cfm(aml_hw, ipc_cfm);
     if (!skb)
         return -1;
@@ -2625,73 +2275,8 @@ int aml_txdatacfm(void *pthis, void *arg)
 
     /* Update txq and HW queue credits */
     if (sw_txhdr->desc.api.host.flags & TXU_CNTRL_MGMT) {
-        struct ieee80211_mgmt *mgmt;
-        bool cfm_tx_status = true;
-
-        trace_mgmt_cfm(sw_txhdr->aml_vif->vif_index,
-                       (sw_txhdr->aml_sta) ? sw_txhdr->aml_sta->sta_idx : 0xFF,
-                       cfm->status.acknowledged);
-        mgmt = (struct ieee80211_mgmt *)(skb->data + AML_TX_HEADROOM);
-        if ((ieee80211_is_deauth(mgmt->frame_control)) && (sw_txhdr->aml_vif->is_disconnect == 1)) {
-            sw_txhdr->aml_vif->is_disconnect = 0;
-        }
-
-        aml_pkt_mgmt_txstatus(sw_txhdr->aml_vif, mgmt, cfm->status.acknowledged);
-
-        if (ieee80211_is_action(mgmt->frame_control)) {
-            u32 len_diff = sw_txhdr->frame_len;
-
-            sp_ret = aml_filter_sp_mgmt_frame(sw_txhdr->aml_vif, (u8*)mgmt, cfm->status.acknowledged ? SP_STATUS_TX_SUC:SP_STATUS_TX_FAIL, 0, &len_diff, (uintptr_t)skb);
-            sw_txhdr->frame_len = len_diff;
-            if (sp_ret & AML_CSA_ACTION_FRAME) {
-                struct aml_csa *csa = sw_txhdr->aml_vif->ap.csa;
-                struct aml_sta *sta = sw_txhdr->aml_sta;
-
-                AML_INFO("csa action send cfm, status:%d, sta_idx:%d",
-                    cfm->status.acknowledged, sta ? sta->sta_idx : 0xFF);
-
-                if (!cfm->status.acknowledged && csa) {
-                    AML_INFO("retry csa action, count:%d\n", csa->count);
-                    mgmt->u.action.u.ext_chan_switch.data.count = csa->count;
-                    aml_tx_retry(aml_hw, skb, sw_txhdr, cfm->status);
-                    return 0;
-                }
-            }
-        }
-
-        if (!cfm->status.acknowledged
-            && ((sp_ret & AML_GAS_ACTION_FRAME) || (sp_ret & AML_MUST_TX_SUC)
-            || (sp_ret & AML_DPP_CONNECT_STATUS_RESULT_FRAME))
-            && (txq->idx != TXQ_INACTIVE)) {
-            spin_lock_bh(&aml_hw->roc_lock);
-            if (aml_hw->roc && (jiffies_to_msecs(jiffies - aml_hw->roc->start_time) <= aml_hw->roc->duration)) {
-                spin_unlock_bh(&aml_hw->roc_lock);
-                AML_INFO("retry frame during roc:0x%x", sp_ret);
-                aml_tx_retry(aml_hw, skb, sw_txhdr, cfm->status);
-                return 0;
-            }
-            spin_unlock_bh(&aml_hw->roc_lock);
-        }
-
-        if (cfm->status.acknowledged && (sp_ret & AML_GAS_INIT_REQ_FRAME) && (sw_txhdr->aml_vif->vif_index != AML_STA_VIF_IDX)) {
-            sw_txhdr->aml_vif->tx_cfm_wait.skb = skb_copy(skb, GFP_ATOMIC);
-            if (sw_txhdr->aml_vif->tx_cfm_wait.skb) {
-                sw_txhdr->aml_vif->tx_cfm_wait.cookie = (uintptr_t)skb;
-                sw_txhdr->aml_vif->tx_cfm_wait.len = sw_txhdr->frame_len;
-                sw_txhdr->aml_vif->tx_cfm_wait.wdev = &sw_txhdr->aml_vif->wdev;
-                cfm_tx_status = false;
-                AML_INFO("gas init frame tx cfm delay, wait for rsp:%llx", sw_txhdr->aml_vif->tx_cfm_wait.cookie);
-            }
-        }
-
-        if (cfm_tx_status) {
-            /* Confirm transmission to CFG80211 */
-            cfg80211_mgmt_tx_status(&sw_txhdr->aml_vif->wdev,
-                                    (unsigned long)skb, skb_mac_header(skb),
-                                    sw_txhdr->frame_len,
-                                    (sp_ret & AML_REPORT_NO_ACKED) ? 0 : cfm->status.acknowledged,
-                                    GFP_ATOMIC);
-        }
+        if (aml_txcfm_mgmt(aml_hw, sw_txhdr, skb, cfm))
+            return 0;
     } else if ((txq->idx != TXQ_INACTIVE) && cfm->status.sw_retry_required) {
         sw_txhdr->desc.api.host.flags |= TXU_CNTRL_RETRY;
         /* firmware postponed this buffer */
@@ -2856,5 +2441,89 @@ void aml_tx_cfm_wait_rsp(struct aml_hw *aml_hw, bool ack, const char *func, u32 
     }
 
     spin_unlock_bh(&aml_hw->tx_wait_cfm_lock);
+}
+
+int aml_send_deauth(struct aml_vif *vif, const u8 *peer, u16 reason)
+{
+    struct sk_buff *skb;
+    struct mgmt_deauth *data = NULL;
+    u64 cookie;
+    struct cfg80211_mgmt_tx_params params = {0};
+    int ret;
+
+    if (!vif) {
+        AML_ERR("vif is null\n");
+        return -1;
+    }
+
+    if (!peer) {
+        AML_ERR("mac is null\n");
+        return -1;
+    }
+
+    skb = netdev_alloc_skb(vif->ndev, sizeof(struct mgmt_deauth));
+
+    if (!skb) {
+        WARN(1, "skb alloc fail");
+        return -ENOMEM;
+    }
+
+    data = (struct mgmt_deauth *)skb_put(skb, sizeof(struct mgmt_deauth));
+    data->mac_header.frame_ctl = IEEE80211_STYPE_DEAUTH;
+    data->mac_header.duration_id = 0;
+    data->mac_header.seq_ctl = 0;
+    memcpy(data->mac_header.da, peer, MAC_ADDR_LEN);
+    memcpy(data->mac_header.sa, vif->ndev->dev_addr, MAC_ADDR_LEN);
+    memcpy(data->mac_header.bssid, vif->ndev->dev_addr, MAC_ADDR_LEN);
+    data->reason_code[0] = (reason & 0x00ff) >> 0;
+    data->reason_code[1] = (reason & 0xff00) >> 8;
+    params.len = skb->len;
+    params.buf = skb->data;
+    AML_WARN("send deauth to %pM, reason:%d\n", peer, reason);
+    ret = aml_start_mgmt_xmit(vif, NULL, &params, false, &cookie);
+    dev_kfree_skb(skb);
+    return ret;
+}
+
+int aml_send_disassoc(struct aml_vif *vif, const u8 *peer, u16 reason)
+{
+    struct sk_buff *skb;
+    struct mgmt_disassoc *data = NULL;
+    u64 cookie;
+    struct cfg80211_mgmt_tx_params params = {0};
+    int ret;
+
+    if (!vif) {
+        AML_ERR("vif is null\n");
+        return -1;
+    }
+
+    if (!peer) {
+        AML_ERR("mac is null\n");
+        return -1;
+    }
+
+    skb = netdev_alloc_skb(vif->ndev, sizeof(struct mgmt_disassoc));
+
+    if (!skb) {
+        WARN(1, "skb alloc fail");
+        return -ENOMEM;
+    }
+
+    data = (struct mgmt_disassoc *)skb_put(skb, sizeof(struct mgmt_disassoc));
+    data->mac_header.frame_ctl = IEEE80211_STYPE_DISASSOC;
+    data->mac_header.duration_id = 0;
+    data->mac_header.seq_ctl = 0;
+    memcpy(data->mac_header.da, peer, MAC_ADDR_LEN);
+    memcpy(data->mac_header.sa, vif->ndev->dev_addr, MAC_ADDR_LEN);
+    memcpy(data->mac_header.bssid, vif->ndev->dev_addr, MAC_ADDR_LEN);
+    data->reason_code[0] = (reason & 0x00ff) >> 0;
+    data->reason_code[1] = (reason & 0xff00) >> 8;
+    params.len = skb->len;
+    params.buf = skb->data;
+    AML_WARN("send disassoc rsp to %pM, reason:%d\n", peer, reason);
+    ret = aml_start_mgmt_xmit(vif, NULL, &params, false, &cookie);
+    dev_kfree_skb(skb);
+    return ret;
 }
 

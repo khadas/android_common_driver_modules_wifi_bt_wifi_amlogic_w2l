@@ -62,6 +62,7 @@
         AML_LOG_MODULE(P2P,         INFO) \
         AML_LOG_MODULE(TCP,         ERR) \
         AML_LOG_MODULE(RATE,        ERR) \
+        AML_LOG_MODULE(PKT,         INFO) \
 
 enum aml_log_module {
 #define AML_LOG_MODULE(_m, _level)  AML_LOG_MODULE_##_m,

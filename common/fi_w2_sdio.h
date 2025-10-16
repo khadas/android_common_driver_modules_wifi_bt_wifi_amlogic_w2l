@@ -53,7 +53,6 @@
 
 #define USB_DYNA_PAGE_NUM 56
 #define USB_LA_PAGE_NUM  15
-#define USB_TRACE_PAGE_NUM 6
 #else
 #define USB_PAGE_MAX    40
 
@@ -64,7 +63,6 @@
 #define USB_DYNA_PAGE_NUM 147
 #define USB_PAGE_LEN    1880
 #define USB_LA_PAGE_NUM  35
-#define USB_TRACE_PAGE_NUM 15
 #endif
 
 #define SDIO_LA_PAGE_NUM  42

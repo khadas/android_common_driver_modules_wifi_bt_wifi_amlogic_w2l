@@ -53,4 +53,23 @@ struct wifi_info
     uint32_t hw_rx_fail_cnt;
     struct info_rc_stats_cfm wifi_info_rc_cfm;
 };
+
+/// Structure containing the parameters of the @ref MM_SUB_SET_LINKLOSS_THRESHOLD message.
+struct linkloss_threshold_req {
+    uint32_t threshold;
+};
+
+/// Structure containing the parameters of the @ref MM_SUB_SET_2G4_BANDWIDTH message.
+struct mm_2g4_bandwidth {
+    uint8_t enable_2g4_20m;
+};
+
+struct extra_ssid_param
+{
+    /// Number of SSIDs to scan for
+    uint8_t ssid_cnt;
+    /// List of SSIDs to be scanned
+    struct mac_ssid ssid[EXTRA_SCAN_SSID_MAX];
+};
+
 #endif

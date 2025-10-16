@@ -103,6 +103,7 @@ ddk_module(
 			"aml_drv/fullmac/aml_tdls.c",
 			"aml_drv/fullmac/aml_mesh.c",
 			"aml_drv/fullmac/aml_main.c",
+			"aml_drv/fullmac/aml_pkt_filter.c",
 			"aml_drv/aml_msg_tx.c",
 			"aml_drv/aml_msg_rx.c",
 			"aml_drv/aml_utils.c",

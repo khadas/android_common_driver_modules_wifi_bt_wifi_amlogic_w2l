@@ -43,6 +43,7 @@
 #include "aml_compat.h"
 #include "aml_task.h"
 #include "aml_tcp_ack.h"
+#include "aml_pkt_filter.h"
 
 #define WPI_HDR_LEN    18
 #define WPI_PN_LEN     16
@@ -80,6 +81,7 @@
 #define WIFI_CALI_VERSION   (16)
 
 #define WIFI_CALI_FILENAME  "w2l/aml_wifi_rf"
+#define WIFI_TCL_FILENAME  "w2l/aml_custom_config.txt"
 
 #define WIFI_COUNTRY_PWR_LIMIT_VERSION  (2)
 //#define WIFI_COUNTRY_PWR_LIMIT "w2l/aml_country_pwr_limit.txt"
@@ -106,9 +108,14 @@
 #define AML_DISCONNECTING   BIT(1)
 #define AML_GETTING_IP   BIT(2)
 #define AML_DISCONNECT   BIT(3)
+#define AML_WAITING_DPD  BIT(4)
+
+
+#define CHANNEL_SCAN_MIN_DURATION 20
 
 #define HOST_REQUEST_DISCONNECT (BIT(15))
 #define MAC_RS_DEAUTH_SENDER_LEFT_IBSS_ESS      3
+#define MACEQ(a, b) (memcmp(a, b, ETH_ALEN) == 0)
 
 enum wifi_module_sn {
       MODULE_ITON = 0X1,
@@ -352,9 +359,8 @@ struct aml_vif {
     u8 p2p_negotiation_state;
     struct tx_cfm_wait_rsp tx_cfm_wait;
     struct iw_statistics wstats;
-#ifdef CONFIG_ROKU
     struct cfg80211_chan_def go_home_channel;
-#endif
+    struct sm_disconnect_ind disconnect_ind;
     union
     {
         struct
@@ -372,6 +378,9 @@ struct aml_vif {
             int assoc_ssid_len;
             u8 connect_flags;
             u16 auth_status;
+            u16 non_dfs_chan_scan_duration;
+            u16 dfs_chan_scan_duration;
+            u16 probe_num;
             spinlock_t connect_flags_lock;
         } sta;
         struct
@@ -541,6 +550,7 @@ struct aml_sta {
     u8 csa_support;
     struct aml_reo_session *reos[IEEE80211_NUM_UPS];
     struct sk_buff *frags[IEEE80211_NUM_UPS + 1];    /* "+ 1" for non-QoS */
+    u8 is_disconnecting;
 };
 
 /**
@@ -778,6 +788,7 @@ struct assoc_info {
     u8 addr[ETH_ALEN];
     u16 htcap;
     u8 csa_support;
+    u8 legacy_device;
 };
 
 typedef union TS_STAT0_FIELD
@@ -847,6 +858,7 @@ struct priv_custom {
     struct ieee80211_vht_cap vht_capa;
     struct Cali_Param cali_param;
     u8 drv_ver[200];
+    bool hw_reset_ongoing;
 };
 
 enum rxbuf_ptr_update_state {
@@ -978,6 +990,7 @@ struct aml_hw {
     struct cfg80211_sched_scan_request *sched_request;
     struct aml_radar radar;
     int show_switch_info;
+    int scan_duration;
 
     // TX path
     spinlock_t tx_lock;
@@ -1119,9 +1132,7 @@ struct aml_hw {
     } *usb;
 
     u8 la_enable;
-    u8 trace_enable;
     u8 trace_bit_flag;
-    u8 trace_malloc_success;
     struct timer_list detection_trace_timer;
     // Debug FS and stats
     struct aml_debugfs debugfs;
@@ -1136,11 +1147,12 @@ struct aml_hw {
     struct hrtimer hr_lock_timer;
     ktime_t lock_kt;
     int g_hr_lock_timer_valid;
-    int tsq;
     u8 g_tx_to;
     u8 repush_rxdesc;
     u8 repush_rxbuff_cnt;
     u8 traffic_busy;
+    u8 scan_abort_enable;
+    u8 scan_interval_thr;
     u8 scan_abort_flag;
     /*management tcp session*/
     struct aml_tcp_sess_mgr ack_mgr;
@@ -1172,6 +1184,7 @@ struct aml_hw {
     /* prevent from suspend */
     struct wakeup_source *wifi_wakeup_source;
     struct timer_list wifi_wakeup_source_timer;
+    struct timer_list suspend_noack_timer;
 };
 
 extern unsigned int aml_partner_cust;
