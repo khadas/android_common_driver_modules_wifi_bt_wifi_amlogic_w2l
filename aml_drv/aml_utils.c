@@ -2174,7 +2174,7 @@ int aml_traceind(struct aml_hw *aml_hw)
     int loop_flag = 0;
 
     if ((aml_bus_type == PCIE_MODE) || !g_trace_nl_info.enable
-        || atomic_read(&g_wifi_pm.bus_suspend_cnt) || atomic_read(&g_wifi_pm.drv_suspend_cnt)
+        || (atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) || atomic_read(&g_wifi_pm.drv_suspend_cnt)
         || bus_state_detect.bus_err) {
         g_trace_nl_info.fail_count++;
         if ((g_trace_nl_info.fail_count == 1) || (!g_trace_nl_info.enable &&

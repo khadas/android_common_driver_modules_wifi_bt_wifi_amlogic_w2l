@@ -4942,8 +4942,7 @@ int aml_send_sync_trace(struct aml_hw *aml_hw)
     static u32 sync_token = 0;
     sync_trace_token *sync_trace;
 
-    if (atomic_read(&g_wifi_pm.drv_suspend_cnt) == 1 || atomic_read(&g_wifi_pm.bus_suspend_cnt) == 1) {
-        AML_INFO("driver in suspend not send sync trace");
+    if (atomic_read(&g_wifi_pm.drv_suspend_cnt) == 1 || atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) {
         return -1;
     }
 

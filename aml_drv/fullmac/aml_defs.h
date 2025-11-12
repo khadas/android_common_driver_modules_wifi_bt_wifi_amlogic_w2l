@@ -859,6 +859,7 @@ struct priv_custom {
     struct Cali_Param cali_param;
     u8 drv_ver[200];
     bool hw_reset_ongoing;
+    bool go_enable;
 };
 
 enum rxbuf_ptr_update_state {

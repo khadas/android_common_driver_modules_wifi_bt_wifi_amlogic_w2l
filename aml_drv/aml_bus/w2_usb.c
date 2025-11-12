@@ -122,7 +122,7 @@ int auc_bulk_msg(struct usb_device *usb_dev, unsigned int pipe,
 {
     int ret = 0;
 #ifdef CONFIG_PM
-    if (atomic_read(&g_wifi_pm.bus_suspend_cnt)) {
+    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) {
         AML_ERR("bus suspend (%d) ongoing, do not read/write now!\n",
             atomic_read(&g_wifi_pm.bus_suspend_cnt));
         return -ENOMEM;
@@ -1341,16 +1341,7 @@ unsigned char aml_usb_download_host_cmd_fw(unsigned char cmd_index)
         return -ENOMEM;
     }
 
-    if (cmd_index == 0) {
-        len = HOST_CMD_SIZE_LONG;
-
-    } else if (cmd_index == 1) {
-        len = HOST_CMD_SIZE_LONG;
-        kmalloc_buf += (HOST_CMD_SIZE_LONG);
-
-    } else {
-        kmalloc_buf += (HOST_CMD_SIZE_LONG * 2 + (cmd_index - 2) * len);
-    }
+    kmalloc_buf += cmd_index * len;
 
     //test kmalloc buf content
     //AML_INFO("start host cmd download, kmalloc buf:%08x, data:%08x, cmd_index:%d\n",
@@ -1383,6 +1374,10 @@ int wifi_fw_download(char * firmware_filename)
     unsigned char *kmalloc_buf = NULL;
     const struct firmware *fw = NULL;
     unsigned int offset = 0;
+    unsigned int fw_info_len = 0;
+    unsigned char fw_branch_len = 0;
+    unsigned char fw_author_len = 0;
+    unsigned char fw_date_len = 0;
 
     AML_FN_ENTRY();
     err = request_firmware(&fw, firmware_filename, &g_udev->dev);
@@ -1453,7 +1448,7 @@ int wifi_fw_download(char * firmware_filename)
 
     src = (unsigned char *)fw->data + ((ICCM_ALL_LEN + DCCM_ALL_LEN) / 4) * BYTE_IN_LINE;
     kmalloc_buf += len;
-    len += (HOST_CMD_SIZE_LONG * 2 + (HOST_CMD_COUNT - 2) * HOST_CMD_SIZE) + 4;
+    len += (HOST_CMD_COUNT * HOST_CMD_SIZE) + 8;
 
     for (i = 0; i < len /4; i++) {
         tmp_buf[8] = 0;
@@ -1466,6 +1461,19 @@ int wifi_fw_download(char * firmware_filename)
         *(unsigned int *)&kmalloc_buf[4 * i] = __swab32(tmp_val);
         src += BYTE_IN_LINE;
     }
+
+    kmalloc_buf += len - 4;
+    fw_info_len = *(unsigned int *)kmalloc_buf;
+    fw_branch_len = (fw_info_len >> 8) & 0xff;
+    fw_author_len = (fw_info_len >> 16) & 0xff;
+    fw_date_len = (fw_info_len >> 24) & 0xff;
+    //AML_INFO("fw_info_len:%02x, fw_branch_len:%02x, fw_author_len:%02x, fw_date_len:%02x\n",
+    //    fw_info_len, fw_branch_len, fw_author_len, fw_date_len);
+
+    fw_info_len = fw_branch_len + fw_author_len + fw_date_len + 2;
+    src = (unsigned char *)fw->data + ((ICCM_ALL_LEN + DCCM_ALL_LEN + len) / 4) * BYTE_IN_LINE;
+    kmalloc_buf += 4;
+    strncpy(kmalloc_buf, (char *)src, fw_info_len);
     release_firmware(fw);
 
     AML_INFO("finished fw downloading!\n");

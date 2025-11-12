@@ -779,46 +779,48 @@ int aml_wq_switch_to_home_chan(struct aml_hw *aml_hw, void *ptr)
     struct aml_vif *vif;
     struct aml_vif *disconnect_vif = ptr;
 
-    list_for_each_entry(vif, &aml_hw->vifs, list) {
-        switch (AML_VIF_TYPE(vif)) {
-            case NL80211_IFTYPE_AP:
-            case NL80211_IFTYPE_P2P_GO:
-            {
-                struct cfg80211_chan_def cur_chdef;
-                struct cfg80211_chan_def target_chdef;
-                struct aml_sta *sta, *tmp;
-                struct aml_csa csa = {0};
+    if (!list_empty(&aml_hw->vifs) && aml_hw->customer_priv.go_enable) {
+        list_for_each_entry(vif, &aml_hw->vifs, list) {
+            switch (AML_VIF_TYPE(vif)) {
+                case NL80211_IFTYPE_AP:
+                case NL80211_IFTYPE_P2P_GO:
+                {
+                    struct cfg80211_chan_def cur_chdef;
+                    struct cfg80211_chan_def target_chdef;
+                    struct aml_sta *sta, *tmp;
+                    struct aml_csa csa = {0};
 
-                cur_chdef = vif->aml_hw->chanctx_table[vif->ch_index].chan_def;
-                target_chdef = vif->go_home_channel;
-                csa.vif = vif;
-                csa.chandef = target_chdef;
-                csa.block_tx = CSA_BLOCK_TX;
-                csa.count = ROKU_NONDFS_CSA_COUNT;
+                    cur_chdef = vif->aml_hw->chanctx_table[vif->ch_index].chan_def;
+                    target_chdef = vif->go_home_channel;
+                    csa.vif = vif;
+                    csa.chandef = target_chdef;
+                    csa.block_tx = CSA_BLOCK_TX;
+                    csa.count = ROKU_NONDFS_CSA_COUNT;
 
-                if ((cur_chdef.chan->flags & IEEE80211_CHAN_RADAR) && cfg80211_chandef_valid(&target_chdef)) {
-                    AML_INFO("chan %d, bw:%s --> chan %d, bw:%s ",
-                        aml_ieee80211_freq_to_chan(cur_chdef.chan->center_freq, cur_chdef.chan->band),
-                        chan_width_trace[cur_chdef.width],
-                        aml_ieee80211_freq_to_chan(target_chdef.chan->center_freq, target_chdef.chan->band),
-                        chan_width_trace[target_chdef.width]);
-                }
-                else {
-                    AML_INFO("switch to home chan fail!");
+                    if ((cur_chdef.chan->flags & IEEE80211_CHAN_RADAR) && cfg80211_chandef_valid(&target_chdef)) {
+                        AML_INFO("chan %d, bw:%s --> chan %d, bw:%s ",
+                            aml_ieee80211_freq_to_chan(cur_chdef.chan->center_freq, cur_chdef.chan->band),
+                            chan_width_trace[cur_chdef.width],
+                            aml_ieee80211_freq_to_chan(target_chdef.chan->center_freq, target_chdef.chan->band),
+                            chan_width_trace[target_chdef.width]);
+                    }
+                    else {
+                        AML_INFO("switch to home chan fail!");
+                        break;
+                    }
+
+                    aml_scc_channel_switch(aml_hw, &csa);
+                    aml_csa_send_action(aml_hw, NULL, vif->ap.csa);
+                    list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
+                        if (sta->valid) {
+                            aml_csa_send_action(aml_hw, sta, vif->ap.csa);
+                        }
+                    }
                     break;
                 }
-
-                aml_scc_channel_switch(aml_hw, &csa);
-                aml_csa_send_action(aml_hw, NULL, vif->ap.csa);
-                list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
-                    if (sta->valid) {
-                        aml_csa_send_action(aml_hw, sta, vif->ap.csa);
-                    }
-                }
-                break;
+                default:
+                    break;
             }
-            default:
-                break;
         }
     }
     aml_rx_sm_disconnect_handler(aml_hw, &disconnect_vif->disconnect_ind);

@@ -364,7 +364,7 @@ Try_again:
 #endif
 
     if (bus_state_detect.bus_err == 1 || atomic_read(&g_wifi_pm.is_shut_down)
-        || atomic_read(&g_wifi_pm.bus_suspend_cnt)) {
+        || (atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0)) {
         AML_DBG("bus no ready after recovery: bus_err(%d),shut_down(%d),bus_suspend_cnt(%d)",
             bus_state_detect.bus_err, atomic_read(&g_wifi_pm.is_shut_down),
             atomic_read(&g_wifi_pm.bus_suspend_cnt));

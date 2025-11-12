@@ -476,7 +476,7 @@ void aml_bt_sdio_read_sram(unsigned char *buf, unsigned char *addr, SYS_TYPE len
         return;
     }
 #ifdef CONFIG_PM
-    if (atomic_read(&g_wifi_pm.bus_suspend_cnt)) {
+    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) {
         AML_ERR("bus suspend (%d) ongoing, do not read/write now!\n",
             atomic_read(&g_wifi_pm.bus_suspend_cnt));
         return;
@@ -495,7 +495,7 @@ void aml_bt_sdio_write_sram(unsigned char *buf, unsigned char *addr, SYS_TYPE le
         return;
     }
 #ifdef CONFIG_PM
-    if (atomic_read(&g_wifi_pm.bus_suspend_cnt)) {
+    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) {
         AML_ERR("bus suspend (%d) ongoing, do not read/write now!\n",
             atomic_read(&g_wifi_pm.bus_suspend_cnt));
         return;
@@ -522,7 +522,7 @@ unsigned int aml_bt_hi_read_word(unsigned int addr)
         return regdata;
     }
 #ifdef CONFIG_PM
-    if (atomic_read(&g_wifi_pm.bus_suspend_cnt)) {
+    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) {
         AML_ERR("bus suspend (%d) ongoing, do not read/write now!\n",
             atomic_read(&g_wifi_pm.bus_suspend_cnt));
         return regdata;
@@ -555,7 +555,7 @@ void aml_bt_hi_write_word(unsigned int addr,unsigned int data)
         return;
     }
 #ifdef CONFIG_PM
-    if (atomic_read(&g_wifi_pm.bus_suspend_cnt)) {
+    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) {
         AML_ERR("bus suspend (%d) ongoing, do not read/write now!\n",
             atomic_read(&g_wifi_pm.bus_suspend_cnt));
         return;
@@ -1302,7 +1302,7 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
 
     src = (unsigned char *)fw->data + ((ICCM_ALL_LEN + DCCM_ALL_LEN) / 4) * BYTE_IN_LINE;
     kmalloc_buf += len;
-    len += (HOST_CMD_SIZE_LONG * 2 + (HOST_CMD_COUNT - 2) * HOST_CMD_SIZE) + 8;
+    len += (HOST_CMD_COUNT * HOST_CMD_SIZE) + 8;
 
     for (i = 0; i < len /4; i++) {
         tmp_buf[8] = 0;
@@ -1390,16 +1390,7 @@ unsigned char aml_sdio_download_host_cmd_fw(unsigned char cmd_index)
         return 0;
     }
 
-    if (cmd_index == 0) {
-        len = HOST_CMD_SIZE_LONG;
-
-    } else if (cmd_index == 1) {
-        len = HOST_CMD_SIZE_LONG;
-        kmalloc_buf += (HOST_CMD_SIZE_LONG);
-
-    } else {
-        kmalloc_buf += (HOST_CMD_SIZE_LONG * 2 + (cmd_index - 2) * len);
-    }
+    kmalloc_buf += cmd_index * len;
 
     //test kmalloc buf content
     //AML_INFO("start host cmd download, kmalloc buf:%08x, data:%08x, cmd_index:%d\n",

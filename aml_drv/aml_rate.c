@@ -907,7 +907,13 @@ static inline void aml_dynamic_snr_probe(struct aml_dyn_snr *dyn_snr, struct aml
     int hi_rate_pkts = 0;
     u32 high_rate_permillage = 0;
     unsigned int mbps;
-    u32 bcn_rssi = (AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_RSSI) & 0xffff) - 256;
+    u32 bcn_rssi = 0;
+
+    if (((atomic_read(&g_wifi_pm.drv_suspend_cnt)) == 1)) {
+        return;
+    }
+
+    bcn_rssi = (AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_RSSI) & 0xffff) - 256;
 
     /* save recent stats and clear it */
     spin_lock_bh(&dyn_snr->lock);

@@ -96,7 +96,7 @@ struct sdio_func *aml_priv_to_func(int func_n)
 
 bool aml_sdio_block_bus_opt(unsigned char func_num, int addr)
 {
-    if ((atomic_read(&g_wifi_pm.is_shut_down) == 1) || ((atomic_read(&g_wifi_pm.bus_suspend_cnt)) == 1))
+    if ((atomic_read(&g_wifi_pm.is_shut_down) == 1) || (((atomic_read(&g_wifi_pm.bus_suspend_cnt)) != 0)))
     {
         AML_ERR("fw shutdown(%d),bus suspend(%d) , do not read/write now!\n",
             atomic_read(&g_wifi_pm.is_shut_down),atomic_read(&g_wifi_pm.bus_suspend_cnt));
@@ -112,51 +112,42 @@ bool aml_sdio_block_bus_opt(unsigned char func_num, int addr)
     }
 }
 
-int aml_sdio_suspend(unsigned int suspend_enable)
+int aml_sdio_suspend(struct device *device)
 {
     mmc_pm_flag_t flags;
     struct sdio_func *func = NULL;
-    int ret = 0, i;
+    int ret = 0;
 
-    if (suspend_enable == 0)
-    {
-        /* when enable == 0 that's resume operation
-        and we do nothing for resume now. */
-        return ret;
-    }
+    func = dev_to_sdio_func(device);
 
     /* just clear sdio clock value for emmc init when resume */
     //amlwifi_set_sdio_host_clk(0);
+    AML_INFO("sdio_suspend_func:%d \n", func->num);
 
     AML_BT_WIFI_MUTEX_ON();
     /* we shall suspend all card for sdio. */
-    for (i = SDIO_FUNC1; i <= FUNCNUM_SDIO_LAST; i++)
-    {
-        func = aml_priv_to_func(i);
-        if (func == NULL)
-            continue;
-        flags = sdio_get_host_pm_caps(func);
 
-        if ((flags & MMC_PM_KEEP_POWER) != 0)
-            ret = sdio_set_host_pm_flags(func, MMC_PM_KEEP_POWER);
+    flags = sdio_get_host_pm_caps(func);
 
-        if (ret != 0) {
-            AML_BT_WIFI_MUTEX_OFF();
-            return -1;
-        }
+    if ((flags & MMC_PM_KEEP_POWER) != 0)
+        ret = sdio_set_host_pm_flags(func, MMC_PM_KEEP_POWER);
 
-        /*
-         * if we don't use sdio irq, we can't get functions' capability with
-         * MMC_PM_WAKE_SDIO_IRQ, so we don't need set irq for wake up
-         * sdio for upcoming suspend.
-         */
-        if ((flags & MMC_PM_WAKE_SDIO_IRQ) != 0)
-            ret = sdio_set_host_pm_flags(func, MMC_PM_WAKE_SDIO_IRQ);
+    if (ret != 0) {
+        AML_BT_WIFI_MUTEX_OFF();
+        return -1;
+    }
 
-        if (ret != 0) {
-            AML_BT_WIFI_MUTEX_OFF();
-            return -1;
-        }
+    /*
+    * if we don't use sdio irq, we can't get functions' capability with
+    * MMC_PM_WAKE_SDIO_IRQ, so we don't need set irq for wake up
+    * sdio for upcoming suspend.
+    */
+    if ((flags & MMC_PM_WAKE_SDIO_IRQ) != 0)
+        ret = sdio_set_host_pm_flags(func, MMC_PM_WAKE_SDIO_IRQ);
+
+    if (ret != 0) {
+        AML_BT_WIFI_MUTEX_OFF();
+        return -1;
     }
 
     AML_BT_WIFI_MUTEX_OFF();
@@ -342,20 +333,33 @@ static void  aml_sdio_remove(struct sdio_func *func)
     if (host_suspend_req != NULL)
         ret = host_suspend_req(device);
     else
-        ret = aml_sdio_suspend(1);
-    atomic_set(&g_wifi_pm.bus_suspend_cnt, 1);
-    AML_INFO("sdio suspend: %d \n", atomic_read(&g_wifi_pm.bus_suspend_cnt));
+        ret = aml_sdio_suspend(device);
+    atomic_inc(&g_wifi_pm.bus_suspend_cnt);
+    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) == FUNCNUM_SDIO_LAST)
+    {
+        AML_INFO("aml_sdio_pm_suspend, cnt:0x%x \n", atomic_read(&g_wifi_pm.bus_suspend_cnt));
+    }
+
     return ret;
 }
 
  int aml_sdio_pm_resume(struct device *device)
 {
     int ret = 0;
+    struct sdio_func *func = NULL;
 
     if (host_resume_req != NULL)
         ret = host_resume_req(device);
-    atomic_set(&g_wifi_pm.bus_suspend_cnt, 0);
-    AML_INFO("sdio resume %d \n", atomic_read(&g_wifi_pm.bus_suspend_cnt));
+
+    func = dev_to_sdio_func(device);
+    AML_INFO("sdio_resume_func:%d \n", func->num);
+
+    atomic_dec(&g_wifi_pm.bus_suspend_cnt);
+    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) == 0)
+    {
+        AML_INFO("aml_sdio_pm_resume, cnt:0x%x \n", atomic_read(&g_wifi_pm.bus_suspend_cnt));
+    }
+
 
     return ret;
 }

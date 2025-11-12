@@ -111,7 +111,7 @@ static int auc_probe(struct usb_interface *interface, const struct usb_device_id
     g_auc_hif_ops.hi_enable_scat();
 
 #ifdef CONFIG_PM
-    if (atomic_read(&g_wifi_pm.bus_suspend_cnt)) {
+    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) {
         atomic_set(&g_wifi_pm.bus_suspend_cnt, 0);
     }
 #endif

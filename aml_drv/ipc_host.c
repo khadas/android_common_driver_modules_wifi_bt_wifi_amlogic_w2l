@@ -1042,7 +1042,7 @@ uint8_t aml_get_dbg_info(struct aml_hw *aml_hw)
 
     AML_DBG(AML_FN_ENTRY_STR);
 
-    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) || atomic_read(&g_wifi_pm.is_shut_down)
+    if ((atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) || atomic_read(&g_wifi_pm.is_shut_down)
         || bus_state_detect.bus_err) {
         AML_ERR("bus no ready!");
         goto out;

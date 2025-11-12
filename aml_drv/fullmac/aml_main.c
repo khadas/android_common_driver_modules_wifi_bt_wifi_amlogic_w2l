@@ -3302,6 +3302,11 @@ end:
     } else {
         netdev_info(dev, "AP started: ch=%d, bcmc_idx=%d",
                     aml_vif->ch_index, aml_vif->ap.bcmc_index);
+        if ((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER)) {
+            if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_P2P_GO) {
+                aml_hw->customer_priv.go_enable = true;
+            }
+        }
 #ifdef SCC_STA_SOFTAP
         aml_scc_init();
         aml_scc_check_chan_conflict(aml_hw);
@@ -3532,6 +3537,13 @@ static int aml_cfg80211_stop_ap(struct wiphy *wiphy, struct net_device *dev)
     netif_carrier_off(dev);
 
     netdev_info(dev, "AP Stopped");
+
+    if ((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER)) {
+        if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_P2P_GO) {
+            aml_hw->customer_priv.go_enable = false;
+        }
+    }
+
     if (vif != NULL) {
         aml_set_scan_hang(vif, 0, (u8 *)__func__, __LINE__);
     }
@@ -5738,61 +5750,61 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
     } else if (msg_type == MM_SUB_SET_PT_CALIBRATION) {
         return 1;
 
-    } else if (msg_type == MM_SUB_SCANU_CANCEL_REQ) {
+    } else if (msg_type == MM_SUB_SET_RX_BW_NSS) {
         return 2;
 
-    } else if (msg_type == MM_SEND_ACTION_REQ) {
+    } else if (msg_type == MM_SUB_SHOW_TX_MSG) {
         return 3;
 
-    } else if (msg_type == MM_SUB_FW_RESET) {
+    } else if (msg_type == MM_SUB_SET_CFG_REQ) {
         return 4;
 
-    } else if (msg_type == MM_SUB_SET_MACBYPASS) {
+    } else if (msg_type == MM_SUB_SET_MCC_RATIO) {
         return 5;
 
-    } else if (msg_type == MM_SUB_COEX_GET_STATUS) {
+    } else if ((msg_type == MM_SUB_CSI_SET) || (msg_type == MM_SUB_SET_WFA_INFO)
+        || (msg_type == MM_SUB_SET_EXTRA_SSID_PARAM)) {
         return 6;
 
-    } else if (msg_type == MM_SUB_SET_EARLY_BEACON_MODE) {
+    } else if ((msg_type == MM_SUB_SET_EARLY_BEACON_MODE) || (msg_type == MM_SUB_SHUTDOWN)
+        || (msg_type == MM_SUB_COEX_GET_STATUS)) {
         return 7;
 
-    } else if (msg_type == MM_SUB_CSI_SET) {
+    } else if ((msg_type == MM_SUB_NOTIFY_IP) || (msg_type == MM_SUB_GET_WIFI_INFO_REQ)
+        || (msg_type == MM_SUB_COEX_CMD)) {
         return 8;
 
-    } else if (msg_type == MM_SUB_CSI_RUN_TIME_SET) {
+    } else if ((msg_type == MM_SUB_DHCP_REQ) || (msg_type == MM_SUB_SEND_FWLOG)
+        || (msg_type == MM_SUB_SET_SCAN_PARAM_REQ)) {
         return 9;
 
-    } else if (msg_type == MDNS_ADD_PROTOCOL_STATUS) {
+    } else if ((msg_type == MM_SUB_TX_FLUSH) || (msg_type == MM_SUB_GET_RXFAIL_CNT)
+        || (msg_type == MM_SUB_SET_LA_STATE)) {
         return 10;
 
-    } else if (msg_type == MM_SUB_SET_WFA_INFO) {
+    } else if ((msg_type == MM_SUB_SET_MACBYPASS) || (msg_type == SCANU_SCHED_START_REQ)
+        || (msg_type == MM_SCC_CONFLICT) || (msg_type == MDNS_ADD_PASS_LIST)
+        || (msg_type == MM_SUB_SCANU_CANCEL_REQ) || (msg_type == MM_SUB_CSI_RUN_TIME_SET)) {
         return 11;
 
-    } else if (msg_type == MM_SUB_SHUTDOWN) {
+    } else if ((msg_type == MM_SUB_SET_LA_CAPTURE) || (msg_type == MM_SEND_ACTION_REQ)
+        || (msg_type == MM_SUB_FW_RESET) || (msg_type == MDNS_ADD_PROTOCOL)
+        || (msg_type == MDNS_ADD_PROTOCOL_STATUS) || (msg_type == MM_SUB_READ_EFUSE)) {
         return 12;
 
-    } else if (msg_type == MDNS_ADD_PROTOCOL) {
+    } else if ((msg_type == MM_SUB_GET_APF_CAPABILITIES) || (msg_type == MM_SUB_ADD_APF_FILTER)
+        || (msg_type == MM_SUB_DELETE_APF_FILTER) || (msg_type == MM_SUB_SET_APF_MODE)
+        || (msg_type == MM_SUB_GET_APF_STATUS) || (msg_type == MM_SUB_SET_EARLY_SUSPEND_REQ)) {
         return 13;
 
-    } else if (msg_type == MM_SCC_CONFLICT) {
+    } else if ((msg_type == MDNS_SET_STATE) || (msg_type == MDNS_SET_BEHAVIOR)
+        || (msg_type == MDNS_RESET_ALL) || (msg_type == MDNS_REMOVE_PROTOCOL)
+        || (msg_type == MDNS_GET_HIT) || (msg_type == MDNS_GET_MISS)) {
         return 14;
 
-    } else if (msg_type == MDNS_ADD_PASS_LIST) {
-        return 15;
-
-    } else if (msg_type == MM_SUB_NOTIFY_IP) {
-        return 16;
-
-    } else if (msg_type == MM_SUB_SET_LA_CAPTURE) {
-        return 17;
-
-    } else if (msg_type == MM_SUB_GET_WIFI_INFO_REQ) {
-        return 18;
-
-    } else if (msg_type == MM_SUB_SET_RX_BW_NSS) {
-        return 19;
-
-    } else if (msg_type == MM_SUB_SHOW_TX_MSG) {
+    } else if ((msg_type == MDNS_REMOVE_PASS_LIST) || (msg_type == MM_SUB_OPEN_CLOSE)
+        || (msg_type == MM_SUB_SET_SUSPEND_FW_TRACE) || (msg_type == MM_SUB_SET_CCA_TIMER)
+        || (msg_type == MM_SUB_ADD_DEFAULT_KEY) || (msg_type == MM_SUB_SET_AGG_REQ)) {
         return HOST_CMD_COUNT - 1;
 
     } else {
@@ -5800,7 +5812,7 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
     }
 }
 
-char g_cmd_index = (HOST_CMD_COUNT);
+char g_cmd_index = (HOST_CMD_COUNT + 1);
 unsigned char aml_download_cmd_fw(struct aml_hw *aml_hw, unsigned char msg_type)
 {
     unsigned int cmd_fw_lock_status = 0;
@@ -6557,7 +6569,7 @@ static int aml_resume_usb_wait(struct aml_hw *aml_hw)
     int cnt = 0;
     AML_DBG(AML_FN_ENTRY_STR);
 
-    while ((atomic_read(&g_wifi_pm.bus_suspend_cnt) > 0) || (bus_state_detect.usb_disconnect)) {
+    while ((atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) || (bus_state_detect.usb_disconnect)) {
         msleep(50);
         cnt++;
         if (cnt > 200) {
@@ -6612,7 +6624,7 @@ static int aml_cfg80211_resume(struct wiphy *wiphy)
 
     start_time_ns = sched_clock();
 
-    while ((atomic_read(&g_wifi_pm.bus_suspend_cnt) > 0) && (elapsed_time_ns < wait_time_ns))
+    while ((atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) && (elapsed_time_ns < wait_time_ns))
     {
        msleep(10);
        elapsed_time_ns = sched_clock() - start_time_ns;
@@ -6624,7 +6636,7 @@ static int aml_cfg80211_resume(struct wiphy *wiphy)
                atomic_read(&g_wifi_pm.bus_suspend_cnt));
     }
 
-    if ((atomic_read(&g_wifi_pm.bus_suspend_cnt) > 0) && (aml_bus_type == USB_MODE)) {
+    if ((atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) && (aml_bus_type == USB_MODE)) {
         AML_INFO("wifi resume wait usb\n");
         aml_wq_do(aml_resume_usb_wait, aml_hw);
         return 0;
@@ -8418,7 +8430,6 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
         return -1;
 
     if (((atomic_read(&g_wifi_pm.drv_suspend_cnt)) == 1)) {
-        AML_ERR("Failed to show drv_suspend_cnt:%d \n", atomic_read(&g_wifi_pm.drv_suspend_cnt));
         kfree(str_buf);
         return 0;
     }
@@ -9239,7 +9250,7 @@ unsigned int aml_get_fw_version(void)
     unsigned int fw_ver = 0;
 
     kmalloc_buf = (unsigned char *)aml_mem_prealloc(PREALLOC_BUF_FW_DL, 100);
-    kmalloc_buf += (2 * WIFI_SUSPEND_CODE_LEN) + (HOST_CMD_SIZE_LONG * 2 + (HOST_CMD_COUNT - 2) * HOST_CMD_SIZE);
+    kmalloc_buf += (2 * WIFI_SUSPEND_CODE_LEN) + (HOST_CMD_COUNT * HOST_CMD_SIZE);
     fw_ver = *((unsigned int *)kmalloc_buf);
 
     return fw_ver;
@@ -9250,7 +9261,7 @@ unsigned char *aml_get_fw_info(unsigned int *info_len)
     unsigned char *kmalloc_buf = NULL;
 
     kmalloc_buf = (unsigned char *)aml_mem_prealloc(PREALLOC_BUF_FW_DL, 100);
-    kmalloc_buf += (2 * WIFI_SUSPEND_CODE_LEN) + (HOST_CMD_SIZE_LONG * 2 + (HOST_CMD_COUNT - 2) * HOST_CMD_SIZE) + 4;
+    kmalloc_buf += (2 * WIFI_SUSPEND_CODE_LEN) + (HOST_CMD_COUNT * HOST_CMD_SIZE) + 4;
 
     *info_len = *(unsigned int *)kmalloc_buf;
 

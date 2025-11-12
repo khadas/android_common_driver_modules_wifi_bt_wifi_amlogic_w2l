@@ -1059,7 +1059,7 @@ static int aml_check_fw_compatibility(struct aml_hw *aml_hw)
     struct compatibility_tag *comp_info = (struct compatibility_tag *)&aml_hw->ipc_env->shared->comp_info;
 
     if (aml_bus_type == PCIE_MODE) {
-        if (atomic_read(&g_wifi_pm.bus_suspend_cnt) || g_pci_shutdown) {
+        if ((atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) || g_pci_shutdown) {
             AML_ERR("aml_check_fw_compatibility,bus_suspend_cnt = %x, g_pci_shutdown = %x\n",
                     atomic_read(&g_wifi_pm.bus_suspend_cnt), g_pci_shutdown);
             return -1;
@@ -1545,7 +1545,7 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
         AML_REG_WRITE(0x00070000, aml_plat, AML_ADDR_AON, RG_PMU_A22);
     }
 #endif
-    g_cmd_index = (HOST_CMD_COUNT);
+    g_cmd_index = (HOST_CMD_COUNT + 1);
 
     shared_ram = (u8 *)SHARED_RAM_SDIO_START_ADDR;
     if ((ret = aml_ipc_init(aml_hw, shared_ram, shared_host_rxbuf, shared_host_rxdesc)))

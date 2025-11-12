@@ -123,7 +123,7 @@ static void aml_irq_sdio_hdlr(struct sdio_func *func)
     struct aml_hw *aml_hw = dev_get_drvdata(&func->dev);
 
     sdio_irq_handler_done = 0;
-    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) || atomic_read(&g_wifi_pm.is_shut_down))
+    if ((atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) || atomic_read(&g_wifi_pm.is_shut_down))
     {
         sdio_irq_handler_done = 1;
         return;
@@ -210,7 +210,7 @@ void aml_irq_usb_hdlr(struct urb *urb)
 
     AML_PROF_CNT(urb_irq, 0);
     AML_PROF_CNT(urb_status, urb->status);
-    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) || atomic_read(&g_wifi_pm.is_shut_down))
+    if ((atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0 )|| atomic_read(&g_wifi_pm.is_shut_down))
     {
         return;
     }
@@ -334,7 +334,7 @@ irqreturn_t aml_irq_pcie_hdlr(int irq, void *dev_id)
 {
     struct aml_hw *aml_hw = (struct aml_hw *)dev_id;
 
-    if (atomic_read(&g_wifi_pm.bus_suspend_cnt) || atomic_read(&g_wifi_pm.is_shut_down))
+    if ((atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) || atomic_read(&g_wifi_pm.is_shut_down))
     {
         return IRQ_HANDLED;
     }
