@@ -1,6 +1,6 @@
 #define AML_VERS_REV "331cce9b"
-#define AML_VERS_MOD "v1.2.1_2025-11.10-w2l-r3.1 driver:331cce9b - fw:)"
-#define AML_VERS_BANNER "v1.2.1_2025-11.10-w2l-r3.1 driver:331cce9b - fw:)"
+#define AML_VERS_MOD "v1.2.2_2025-12.10-w2l-r3.1 driver:331cce9b+617893 - fw:)"
+#define AML_VERS_BANNER "v1.2.2_2025-12.10-w2l-r3.1 driver:331cce9b+617893 - fw:)"
 #define AML_DRIVER_COMPILE_INFO "driver compile date: W2l.2025.W45.01,driver hash: 331cce9b59e0f5b63f25922403ccea4f1d511931"
 #define FIRMWARE_INFO "fw compile date: 2025-11-10 17:24:59,fw hash: 331cce9b59e0f5b63f25922403ccea4f1d511931,fw size: 1041489"
 #define COMMON_INFO "common: last commit: 2025/Nov/4 14:31:51  hash: 331cce9b59e0f5b63f25922403ccea4f1d511931"
