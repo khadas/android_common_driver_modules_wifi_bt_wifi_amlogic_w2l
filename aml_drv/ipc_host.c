@@ -1194,6 +1194,19 @@ void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
     uint32_t status = AML_REG_READ(aml_hw->plat, 0, SDIO_USB_EXTEND_E2A_IRQ_STATUS);
     switch (status)
     {
+        case MAC_RST_TX_STOP:
+            AML_INFO("MAC_RST_TX_STOP!\n");
+            aml_hw->mac_rst_stop_tx = MAC_RST_TX_STOP;
+            aml_hw->send_tx_stop_to_fw = 1;
+            up(&aml_hw->aml_tx_sem);
+            break;
+
+        case MAC_RST_TX_START:
+            AML_INFO("MAC_RST_TX_START!\n");
+            aml_hw->mac_rst_stop_tx = 0;
+            up(&aml_hw->aml_tx_sem);
+            break;
+
         case DYNAMIC_BUF_HOST_TX_STOP:
             AML_INFO("DYNAMIC_BUF_HOST_TX_STOP!\n");
             aml_hw->dynabuf_stop_tx = DYNAMIC_BUF_HOST_TX_STOP;

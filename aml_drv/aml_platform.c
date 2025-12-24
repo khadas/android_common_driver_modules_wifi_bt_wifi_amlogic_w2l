@@ -1504,6 +1504,7 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
     AML_REG_WRITE(CPU_CLK_VALUE, aml_plat, AML_ADDR_MAC_PHY, CPU_CLK_REG_ADDR);
 
     aml_hw->dynabuf_stop_tx = 0;
+    aml_hw->mac_rst_stop_tx = 0;
     aml_hw->send_tx_stop_to_fw = 0;
     if (aml_platform_reset(aml_plat))
         return -1;
@@ -1670,8 +1671,9 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
     aml_plat->enabled = true;
     aml_scatter_req_init(aml_hw);
 
-    aml_tcp_delay_ack_init(aml_hw);
-
+    if (aml_bus_type == USB_MODE) {
+        aml_tcp_delay_ack_init(aml_hw);
+    }
     AML_INFO("end\n");
     return 0;
 }

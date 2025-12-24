@@ -1362,7 +1362,7 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
     if (!sta)
         goto free;
 
-    if (aml_filter_tx_tcp_ack(dev, skb, sta))
+    if ((aml_bus_type == USB_MODE) && (aml_filter_tx_tcp_ack(dev, skb, sta)))
         return NETDEV_TX_OK;
 
     /**

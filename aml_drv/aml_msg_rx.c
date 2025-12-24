@@ -492,20 +492,20 @@ static inline int aml_rx_remain_on_channel_exp_ind(struct aml_hw *aml_hw,
         AML_INFO("err roc vif index not %d\n",vif_index);
         aml_vif = aml_hw->roc->vif;
     }
+    if (aml_vif) {
+        aml_vif->p2p_negotiation_state = P2P_NOT_IN_NEG;
 
-    aml_vif->p2p_negotiation_state = P2P_NOT_IN_NEG;
+        aml_tx_cfm_wait_rsp(aml_hw, false, (u8 *)__func__, __LINE__);
+        trace_roc_exp(aml_vif->vif_index);
 
-    aml_tx_cfm_wait_rsp(aml_hw, false, (u8 *)__func__, __LINE__);
-    trace_roc_exp(aml_vif->vif_index);
-
-    AML_INFO("roc internal=%d, on_chan=%d cookie:%px\n",aml_hw->roc->internal, aml_hw->roc->on_chan, aml_hw->roc);
-    if (!aml_hw->roc->internal && aml_hw->roc->on_chan) {
-        // If RoC has been started by the user space and hasn't been cancelled,
-        // inform it that off-channel period has expired
-        cfg80211_remain_on_channel_expired(&aml_vif->wdev, (uintptr_t)(aml_hw->roc),
-                                           aml_hw->roc->chan, GFP_ATOMIC);
+        AML_INFO("roc internal=%d, on_chan=%d cookie:%px\n",aml_hw->roc->internal, aml_hw->roc->on_chan, aml_hw->roc);
+        if (!aml_hw->roc->internal && aml_hw->roc->on_chan) {
+            // If RoC has been started by the user space and hasn't been cancelled,
+            // inform it that off-channel period has expired
+            cfg80211_remain_on_channel_expired(&aml_vif->wdev, (uintptr_t)(aml_hw->roc),
+                                               aml_hw->roc->chan, GFP_ATOMIC);
+        }
     }
-
     kfree(aml_hw->roc);
     aml_hw->roc = NULL;
     spin_unlock_bh(&aml_hw->roc_lock);
@@ -1596,6 +1596,7 @@ static inline int aml_rx_sm_connect_ind(struct aml_hw *aml_hw,
                     AML_INFO("ssid:%s, bss_freq:%d",
                         ssid_sprintf(aml_vif->sta.assoc_ssid, aml_vif->sta.assoc_ssid_len),
                             bss->channel->center_freq);
+                    /* coverity[side_effect_free] --ignore */
                     spin_lock_init(&aml_vif->sta.connect_flags_lock);
                     spin_lock_irqsave(&aml_vif->sta.connect_flags_lock, lock_flags);
                     // if vif has ip, flag should not be set. eg: recover and roam

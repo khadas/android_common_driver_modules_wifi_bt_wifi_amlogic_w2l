@@ -3696,6 +3696,11 @@ struct mm_set_scan_param_req
 {
     u16_l non_dfs_chan_scan_ms;
     u16_l dfs_chan_scan_ms;
+    u16_l p2p_scan_ch1_ms;
+    u16_l p2p_scan_ch3_ms;
+    u16_l specified_scan_ch_ms;
+    u16_l no_sched_scan_ch_ms;
+    u16_l other_scan_ch_ms;
     u16_l probe_num;
 };
 

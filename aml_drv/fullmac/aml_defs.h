@@ -886,6 +886,16 @@ struct apf_param {
 };
 
 #endif
+
+struct custom_scan_duration_param
+{
+    u16 p2p_scan_ch1_ms;
+    u16 p2p_scan_ch3_ms;
+    u16 specified_scan_ch_ms;
+    u16 no_sched_scan_ch_ms;
+    u16 other_scan_ch_ms;
+};
+
 /**
  * struct aml_hw - AML driver main data
  *
@@ -1012,6 +1022,7 @@ struct aml_hw {
     struct aml_rx rx;               /* SDIO/USB only */
 
     struct aml_defer_rx defer_rx;
+    uint32_t mac_rst_stop_tx;     /* mac reset, tx stop flag */
     uint32_t dynabuf_stop_tx;     /* dynamic buf switch, tx stop flag */
     uint32_t send_tx_stop_to_fw;  /* dynamic buf switch, send tx stop to fw flag */
     uint8_t *host_buf;            /* host buf for test */
@@ -1186,6 +1197,7 @@ struct aml_hw {
     struct wakeup_source *wifi_wakeup_source;
     struct timer_list wifi_wakeup_source_timer;
     struct timer_list suspend_noack_timer;
+    struct custom_scan_duration_param custom_scan_duration;
 };
 
 extern unsigned int aml_partner_cust;

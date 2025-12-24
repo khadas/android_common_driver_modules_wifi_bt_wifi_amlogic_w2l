@@ -1,4 +1,4 @@
-AML_VERS_NUM=v1.2.0_2025-10.16-w2l driver:3c1fb1cfe fw:9e9a309b
+AML_VERS_NUM=6.10.0.0
 # KERNELDIR ?= /usr/lib/modules/$(shell uname -r)/build
 PWD=$(shell pwd)
 ifeq ($(ARCH),)
@@ -182,6 +182,9 @@ CONFIG_MDNS_OFFLOAD_FEATURE ?= y
 # support rf low power feature
 CONFIG_RF_POWER_OPTI ?= n
 
+# support rf 1T2R feature
+CONFIG_RF_TNUM_CFG ?= n
+
 # Support 4.9 ax
 ifeq ($(CONFIG_AML_KERNEL_4_9),y)
 CONFIG_KERNEL_AX_PATCH ?= y
@@ -248,6 +251,7 @@ subdir-ccflags-$(CONFIG_LIGHT_WEIGHT_MEM) += -DLIGHT_WEIGHT_MEM
 subdir-ccflags-$(CONFIG_AML_ACTIVE_PS) += -DCONFIG_ACTIVE_PS
 subdir-ccflags-$(CONFIG_AML_USB_HOTPLUG) += -DCONFIG_USB_HOTPLUG
 subdir-ccflags-$(CONFIG_ND_RANDOM_MAC_ADDR) += -DCONFIG_ND_RANDOM_MAC_ADDR
+subdir-ccflags-$(CONFIG_RF_TNUM_CFG) += -DRF_TNUM_1T2R
 
 # FW VARS
 subdir-ccflags-y += -DNX_VIRT_DEV_MAX=4

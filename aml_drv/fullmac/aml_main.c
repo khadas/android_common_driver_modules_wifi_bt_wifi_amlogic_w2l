@@ -84,6 +84,13 @@ static int rf_type = 0;
 #endif
 
 char *hw_mode = "unset";
+
+#if defined RF_TNUM_1T2R
+static int rf_tnum_type = 1;
+#else
+static int rf_tnum_type = 0;
+#endif
+
 //extern unsigned char aml_wifi_detect_bt_status;
 extern int customer_dbgfs_unregister(struct aml_hw *aml_hw);
 extern int aml_register_netdevice_sysfs(struct net_device *ndev, enum nl80211_iftype type);
@@ -5775,11 +5782,11 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
         return 8;
 
     } else if ((msg_type == MM_SUB_DHCP_REQ) || (msg_type == MM_SUB_SEND_FWLOG)
-        || (msg_type == MM_SUB_SET_SCAN_PARAM_REQ)) {
+        || (msg_type == MM_SUB_SET_LA_STATE)) {
         return 9;
 
     } else if ((msg_type == MM_SUB_TX_FLUSH) || (msg_type == MM_SUB_GET_RXFAIL_CNT)
-        || (msg_type == MM_SUB_SET_LA_STATE)) {
+        || (msg_type == MM_SUB_SET_SCAN_PARAM_REQ)) {
         return 10;
 
     } else if ((msg_type == MM_SUB_SET_MACBYPASS) || (msg_type == SCANU_SCHED_START_REQ)
@@ -7370,6 +7377,18 @@ static int aml_get_cali_param(struct aml_hw *aml_hw, struct Cali_Param *cali_par
 
 
     AML_INFO("default rf_type value is  %d ", rf_type);
+    AML_INFO("rf_tnum_type value is  %d", rf_tnum_type);
+
+    if (rf_tnum_type == 1)
+    {
+        g_rf_cali_setting_param.g_rf_tnum_cfg = RF_1T2R;
+        AML_INFO("rf tnum cfg is 1T2R");
+    }
+    else
+    {
+        g_rf_cali_setting_param.g_rf_tnum_cfg = RF_2T2R;
+        AML_INFO("rf tnum cfg is 2T2R");
+    }
 
     AML_INFO("rf version to get %s ", WIFI_CALI_FILENAME);
     // check for rf efuse type
@@ -9366,4 +9385,6 @@ MODULE_PARM_DESC(rf_type, "A string variable to adjust the value of rf power typ
 module_param(hw_mode, charp, S_IRUSR | S_IRGRP | S_IROTH);
 MODULE_PARM_DESC(hw_mode, "A string variable to adjust the value of hw_mode <b,bg,bgn,a,an,an/ac,mixed>");
 
+module_param(rf_tnum_type, int, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+MODULE_PARM_DESC(rf_tnum_type, "A string variable to adjust the value of rf tnum type");
 

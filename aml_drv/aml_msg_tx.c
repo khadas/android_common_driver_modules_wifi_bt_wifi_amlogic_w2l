@@ -777,7 +777,7 @@ int aml_send_open_close_if(struct aml_hw *aml_hw, int open_close)
         return -ENOMEM;
     *vif_open_close = open_close;
     ret = aml_priv_send_msg(aml_hw, vif_open_close, 0, MM_MSG_BYPASS_ID, NULL);
-    AML_INFO("send MM_SUB_OPEN_CLOSE ret %d vif_open_close %d\n",ret, *vif_open_close);
+    AML_INFO("send MM_SUB_OPEN_CLOSE ret %d vif_open_close %d\n",ret, open_close);
     /* coverity[leaked_storage] - remove_if_req will be freed later */
     return ret;
 }
@@ -5449,9 +5449,18 @@ int aml_send_scan_param_req(struct aml_hw *aml_hw, u16 non_dfs_chan_scan_ms, u16
     if (!req)
         return -ENOMEM;
 
-    req->non_dfs_chan_scan_ms = non_dfs_chan_scan_ms;
-    req->dfs_chan_scan_ms = dfs_chan_scan_ms;
-    req->probe_num = probe_num;
+    if ((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER)) {
+        req->non_dfs_chan_scan_ms = non_dfs_chan_scan_ms;
+        req->dfs_chan_scan_ms = dfs_chan_scan_ms;
+        req->probe_num = probe_num;
+    } else {
+        req->dfs_chan_scan_ms = dfs_chan_scan_ms;
+        req->p2p_scan_ch1_ms = aml_hw->custom_scan_duration.p2p_scan_ch1_ms;
+        req->p2p_scan_ch3_ms = aml_hw->custom_scan_duration.p2p_scan_ch3_ms;
+        req->specified_scan_ch_ms = aml_hw->custom_scan_duration.specified_scan_ch_ms;
+        req->no_sched_scan_ch_ms = aml_hw->custom_scan_duration.no_sched_scan_ch_ms;
+        req->other_scan_ch_ms = aml_hw->custom_scan_duration.other_scan_ch_ms;
+    }
     /* coverity[leaked_storage] - req will be freed later */
     return aml_priv_send_msg(aml_hw, req, 0, MM_MSG_BYPASS_ID, NULL);
 }

@@ -88,6 +88,10 @@ enum sdio_usb_e2a_irq_type {
     DBG_DUMP_MEM_IRQ,
     SDIO_DETECT_IRQ,
     SDIO_FW_RST_IRQ,
+
+    MAC_RST_TX_STOP,
+    MAC_RST_NOTIFY_FW_TX_STOP,
+    MAC_RST_TX_START,
 };
 
 struct sdio_buffer_control

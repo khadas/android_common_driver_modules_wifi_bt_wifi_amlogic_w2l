@@ -343,6 +343,7 @@ typedef struct rf_gain_setting_param
 
 typedef struct rf_cali_setting_param
 {
+    unsigned int g_rf_tnum_cfg;
     TBL_BAND_T rf_vcm_cfg_cali_tbl[1][4];
     TBL_BAND_T rf_vcm_cfg_mimo_apply_tbl[1][4];
     TBL_FREQBLOCK_T rf_pa_vgcg0_cfg_low_tbl[1][2];
@@ -947,4 +948,9 @@ struct rx_bw_nss_param {
     unsigned char vif_idx;
 };
 
+typedef enum {
+    RF_2T2R = 0,
+    RF_1T2R,
+    RF_TNUM_CFG_MAX,
+} RF_TNUM_CFG;
 #endif

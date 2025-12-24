@@ -49,7 +49,7 @@ struct aml_mod_params aml_mod_params = {
     COMMON_PARAM(phy_cfg, 0, 0)
     COMMON_PARAM(uapsd_timeout, 300, 300)
     COMMON_PARAM(ap_uapsd_on, true, true)
-    COMMON_PARAM(sgi, false, false)
+    COMMON_PARAM(sgi, true, true)
     COMMON_PARAM(sgi80, true, true)
     COMMON_PARAM(use_2040, 1, 1)
     COMMON_PARAM(nss, 2, 2)

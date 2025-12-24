@@ -511,7 +511,7 @@ static ssize_t aml_proc_cfg_write(struct file *file,
     AML_INFO("retry:%d bfmee:%d, bw:%d, buf:%s\n", retry, bfmee, bw, buf);
 
     if (aml_send_cfg_req(aml_hw, bfmee, bfmee, bw, retry) == 0) {
-        aml_hw->customer_priv.retry_cnt = retry;
+        aml_hw->customer_priv.retry_cnt = (u8)retry;
     }
 
     return count;
@@ -527,24 +527,39 @@ static ssize_t aml_proc_scan_param_read(struct file *file,
     int len = 0;
     ssize_t read;
 
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "scan_ch_ms|%d\n", aml_vif->sta.non_dfs_chan_scan_duration);
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "dfs_scan_ch_ms|%d\n", aml_vif->sta.dfs_chan_scan_duration);
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "rx_ampdu_accept|%d\n", RX_AMPDU_ACCEPT);
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "rx_ampdu_size|%d\n", RX_AMPDU_SIZE);
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "backop_ms|%d\n", BACKOP_MS);
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "scan_cnt_max |%d\n", MAX_CHAN_SCAN_CNT);
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "scan_num_each_ch|%d\n", SCAN_NUM_EACH_CH);
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "probe_num_each_scan|%d\n", aml_vif->sta.probe_num);
-    len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
-                     "probe_ssid_num_each_scan|%d\n", PROBE_SSID_NUM_EACH_SCAN);
+    if ((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER)) {
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "scan_ch_ms|%d\n", aml_vif->sta.non_dfs_chan_scan_duration);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "dfs_scan_ch_ms|%d\n", aml_vif->sta.dfs_chan_scan_duration);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "rx_ampdu_accept|%d\n", RX_AMPDU_ACCEPT);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "rx_ampdu_size|%d\n", RX_AMPDU_SIZE);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "backop_ms|%d\n", BACKOP_MS);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "scan_cnt_max |%d\n", MAX_CHAN_SCAN_CNT);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "scan_num_each_ch|%d\n", SCAN_NUM_EACH_CH);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "probe_num_each_scan|%d\n", aml_vif->sta.probe_num);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "probe_ssid_num_each_scan|%d\n", PROBE_SSID_NUM_EACH_SCAN);
+    } else {
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "dfs_scan_ch_ms|%d\n", aml_vif->sta.dfs_chan_scan_duration);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "p2p_scan_ch1_ms|%d\n", aml_hw->custom_scan_duration.p2p_scan_ch1_ms);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "p2p_scan_ch3_ms|%d\n", aml_hw->custom_scan_duration.p2p_scan_ch3_ms);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "specified_scan_ch_ms|%d\n", aml_hw->custom_scan_duration.specified_scan_ch_ms);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "no_sched_scan_ch_ms|%d\n", aml_hw->custom_scan_duration.no_sched_scan_ch_ms);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "other_scan_ch_ms|%d\n", aml_hw->custom_scan_duration.other_scan_ch_ms);
+    }
 
     read = simple_read_from_buffer(user_buf, count, ppos, buf, len);
 
@@ -575,54 +590,157 @@ static ssize_t aml_proc_scan_param_write(struct file *file,
             len--;
             continue;
         }
-        if (strncmp(pos, "scan_ch_ms", strlen("scan_ch_ms")) == 0) {
-            int offset = strlen("scan_ch_ms");
-            size_t add_len;
-            pos += offset;
-            add_len = aml_get_value_from_str(pos, endptr - pos, 10, &non_dfs_chan_scan_ms);     // 10 is decimalism
-            if (non_dfs_chan_scan_ms > 10 && non_dfs_chan_scan_ms < 200) {
-                aml_vif->sta.non_dfs_chan_scan_duration = non_dfs_chan_scan_ms;
+        if ((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER)) {
+            if (strncmp(pos, "scan_ch_ms", strlen("scan_ch_ms")) == 0) {
+                int offset = strlen("scan_ch_ms");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &non_dfs_chan_scan_ms);     // 10 is decimalism
+                if (non_dfs_chan_scan_ms > 10 && non_dfs_chan_scan_ms < 200) {
+                    aml_vif->sta.non_dfs_chan_scan_duration = non_dfs_chan_scan_ms;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
+            else if (strncmp(pos, "dfs_scan_ch_ms", strlen("dfs_scan_ch_ms")) == 0) {
+                int offset = strlen("dfs_scan_ch_ms");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &dfs_chan_scan_ms);     // 10 is decimalism
+                if (dfs_chan_scan_ms > 10 && dfs_chan_scan_ms < 200) {
+                    aml_vif->sta.dfs_chan_scan_duration = dfs_chan_scan_ms;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
+            else if (strncmp(pos, "probe_num_each_scan", strlen("probe_num_each_scan")) == 0) {
+                int offset = strlen("probe_num_each_scan");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &probe_num);     // 10 is decimalism
+                if (probe_num > 0 && probe_num < 4) {
+                    aml_vif->sta.probe_num = probe_num;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (0, 4)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
             }
             else {
-                AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                AML_ERR("error param : %s\n", pos);
                 return -EINVAL;
             }
-            pos += add_len;
-            len -= (offset + add_len);
-        }
-        else if (strncmp(pos, "dfs_scan_ch_ms", strlen("dfs_scan_ch_ms")) == 0) {
-            int offset = strlen("dfs_scan_ch_ms");
-            size_t add_len;
-            pos += offset;
-            add_len = aml_get_value_from_str(pos, endptr - pos, 10, &dfs_chan_scan_ms);     // 10 is decimalism
-            if (dfs_chan_scan_ms > 10 && dfs_chan_scan_ms < 200) {
-                aml_vif->sta.dfs_chan_scan_duration = dfs_chan_scan_ms;
-            }
-            else {
-                AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
-                return -EINVAL;
-            }
-            pos += add_len;
-            len -= (offset + add_len);
-        }
-        else if (strncmp(pos, "probe_num_each_scan", strlen("probe_num_each_scan")) == 0) {
-            int offset = strlen("probe_num_each_scan");
-            size_t add_len;
-            pos += offset;
-            add_len = aml_get_value_from_str(pos, endptr - pos, 10, &probe_num);     // 10 is decimalism
-            if (probe_num > 0 && probe_num < 4) {
-                aml_vif->sta.probe_num = probe_num;
-            }
-            else {
-                AML_ERR("error param %d : %s, expect: (0, 4)\n", __LINE__, pos);
-                return -EINVAL;
-            }
-            pos += add_len;
-            len -= (offset + add_len);
         }
         else {
-            AML_ERR("error param : %s\n", pos);
-            return -EINVAL;
+            if (strncmp(pos, "dfs_scan_ch_ms", strlen("dfs_scan_ch_ms")) == 0) {
+                int offset = strlen("dfs_scan_ch_ms");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &dfs_chan_scan_ms);     // 10 is decimalism
+                if (dfs_chan_scan_ms > 10 && dfs_chan_scan_ms < 200) {
+                    aml_vif->sta.dfs_chan_scan_duration = dfs_chan_scan_ms;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
+            else if (strncmp(pos, "p2p_scan_ch1_ms", strlen("p2p_scan_ch1_ms")) == 0) {
+                u16 p2p_scan_ch1_ms = 0;
+                int offset = strlen("p2p_scan_ch1_ms");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &p2p_scan_ch1_ms);     // 10 is decimalism
+                if (p2p_scan_ch1_ms > 10 && p2p_scan_ch1_ms < 200) {
+                    aml_hw->custom_scan_duration.p2p_scan_ch1_ms = p2p_scan_ch1_ms;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
+            else if (strncmp(pos, "p2p_scan_ch3_ms", strlen("p2p_scan_ch3_ms")) == 0) {
+                u16 p2p_scan_ch3_ms = 0;
+                int offset = strlen("p2p_scan_ch3_ms");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &p2p_scan_ch3_ms);     // 10 is decimalism
+                if (p2p_scan_ch3_ms > 10 && p2p_scan_ch3_ms < 200) {
+                    aml_hw->custom_scan_duration.p2p_scan_ch3_ms = p2p_scan_ch3_ms;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
+            else if (strncmp(pos, "specified_scan_ch_ms", strlen("specified_scan_ch_ms")) == 0) {
+                u16 specified_scan_ch_ms = 0;
+                int offset = strlen("specified_scan_ch_ms");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &specified_scan_ch_ms);     // 10 is decimalism
+                if (specified_scan_ch_ms > 10 && specified_scan_ch_ms < 200) {
+                    aml_hw->custom_scan_duration.specified_scan_ch_ms = specified_scan_ch_ms;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
+            else if (strncmp(pos, "no_sched_scan_ch_ms", strlen("no_sched_scan_ch_ms")) == 0) {
+                u16 no_sched_scan_ch_ms = 0;
+                int offset = strlen("no_sched_scan_ch_ms");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &no_sched_scan_ch_ms);     // 10 is decimalism
+                if (no_sched_scan_ch_ms > 10 && no_sched_scan_ch_ms < 200) {
+                    aml_hw->custom_scan_duration.no_sched_scan_ch_ms = no_sched_scan_ch_ms;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
+            else if (strncmp(pos, "other_scan_ch_ms", strlen("other_scan_ch_ms")) == 0) {
+                u16 other_scan_ch_ms = 0;
+                int offset = strlen("other_scan_ch_ms");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &other_scan_ch_ms);     // 10 is decimalism
+                if (other_scan_ch_ms > 10 && other_scan_ch_ms < 200) {
+                    aml_hw->custom_scan_duration.other_scan_ch_ms = other_scan_ch_ms;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
+            else {
+                AML_ERR("error param : %s\n", pos);
+                return -EINVAL;
+            }
         }
     }
 

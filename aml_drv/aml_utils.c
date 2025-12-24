@@ -1116,9 +1116,14 @@ void aml_scatter_req_init(struct aml_hw *aml_hw)
 
 static void aml_host_send_stop_tx_to_fw(struct aml_hw *aml_hw)
 {
-    uint32_t cmd[2] = { DYNAMIC_BUF_NOTIFY_FW_TX_STOP, 1 };
+    uint32_t cmd1[2] = { DYNAMIC_BUF_NOTIFY_FW_TX_STOP, 1};
+    uint32_t cmd2[2] = { MAC_RST_NOTIFY_FW_TX_STOP, 1};
 
-    hi_sram_write(aml_hw, SDIO_USB_EXTEND_E2A_IRQ_STATUS, cmd, sizeof(cmd));
+    if (aml_hw->dynabuf_stop_tx == DYNAMIC_BUF_HOST_TX_STOP)
+        hi_sram_write(aml_hw, SDIO_USB_EXTEND_E2A_IRQ_STATUS, cmd1, sizeof(cmd1));
+
+    if (aml_hw->mac_rst_stop_tx == MAC_RST_TX_STOP)
+        hi_sram_write(aml_hw, SDIO_USB_EXTEND_E2A_IRQ_STATUS, cmd2, sizeof(cmd2));
 }
 
 #ifdef CONFIG_SDIO_TX_ENH
@@ -1171,7 +1176,7 @@ int aml_tx_task(void *data)
             break;
         }
 
-        if (aml_hw->dynabuf_stop_tx == DYNAMIC_BUF_HOST_TX_STOP) {
+        if ((aml_hw->dynabuf_stop_tx == DYNAMIC_BUF_HOST_TX_STOP) || (aml_hw->mac_rst_stop_tx == MAC_RST_TX_STOP)) {
             if (aml_hw->send_tx_stop_to_fw) {
                 /* coverity[MISSING_LOCK] --miss aml_hw->tx_buf_lock ignore*/
                 if (aml_hw->g_tx_param.tx_page_free_num == aml_hw->g_tx_param.tx_page_tot_num) {
@@ -2321,7 +2326,9 @@ int aml_ipc_init(struct aml_hw *aml_hw, u8 *shared_ram, u8 *shared_host_rxbuf, u
 void aml_ipc_deinit(struct aml_hw *aml_hw)
 {
     AML_DBG(AML_FN_ENTRY_STR);
-    aml_tcp_delay_ack_deinit(aml_hw);
+    if (aml_bus_type == USB_MODE) {
+        aml_tcp_delay_ack_deinit(aml_hw);
+    }
     aml_ipc_tx_drain(aml_hw);
     aml_cmd_mgr_deinit(&aml_hw->cmd_mgr);
     aml_elems_deallocs(aml_hw);
