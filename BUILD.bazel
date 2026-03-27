@@ -57,6 +57,7 @@ ddk_module(
 		"SCC_STA_SOFTAP",  #hostapd cannot handle sta+softap scc mode,so do sta_softap scc in fw&drv
 		"SYSTEM64",
 		"SYSTEM_TYPE=SYSTEM64",
+		"LIGHT_WEIGHT_MEM",
 	],
 	copts = [
 		"-Wno-sometimes-uninitialized",

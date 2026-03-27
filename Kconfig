@@ -215,3 +215,6 @@ config NX_TXQ_CNT
 	default 5 if AML_BCMC
 	default 4 if !AML_BCMC
 
+config AML_NAN_SUPPORT
+	bool "nan support"
+	default n
