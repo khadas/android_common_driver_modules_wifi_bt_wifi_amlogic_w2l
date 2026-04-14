@@ -242,3 +242,11 @@ $(obj)/aml_version_gen.h: $(addprefix $(obj)/,$(filter-out aml_main.o, $(aml_fdr
 	$(call cmd,genvers)
 
 clean-files := aml_version_gen.h
+
+generate_build_bazel:
+	@echo "Listing all variables..." > makefile_var
+	@$(foreach var,$(.VARIABLES), \
+		$(if $(filter-out environment% default automatic,$(origin $(var))), \
+			echo '$(var) = $($(var))' >> makefile_var; \
+		) \
+	)

@@ -1,6 +1,6 @@
 #define AML_VERS_REV "ea7107bc"
-#define AML_VERS_MOD "v1.2.4-r3.1_2026-3.30-w2l driver:ea7107bc+669689 - fw:)"
-#define AML_VERS_BANNER "v1.2.4-r3.1_2026-3.30-w2l driver:ea7107bc+669689 - fw:)"
+#define AML_VERS_MOD "v1.2.5-r3.1_2026-4.14-w2l driver:ea7107bc+669689+676537 - fw:)"
+#define AML_VERS_BANNER "v1.2.5-r3.1_2026-4.14-w2l driver:ea7107bc+669689+676537 - fw:)"
 #define AML_DRIVER_COMPILE_INFO "driver compile date: W2l.2025.W50.02,driver hash: ea7107bcc34c2f3ca5ecd345bbbef817813f6cfc"
 #define FIRMWARE_INFO "fw compile date: 2025-12-16 16:50:13,fw hash: ea7107bcc34c2f3ca5ecd345bbbef817813f6cfc,fw size: 1041489"
 #define COMMON_INFO "common: last commit: 2025/Nov/26 16:45:18  hash: 1beaa28bcb3235678dfa51e2229e4d84c7e83814"

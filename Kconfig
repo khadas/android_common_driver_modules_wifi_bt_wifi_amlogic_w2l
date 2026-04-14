@@ -218,3 +218,11 @@ config NX_TXQ_CNT
 config AML_NAN_SUPPORT
 	bool "nan support"
 	default n
+
+config ACTIVE_PS
+	bool "active powersave mode on"
+	default y
+
+config AML_ACTIVE_PS
+	bool "active powersave mode on"
+	default y

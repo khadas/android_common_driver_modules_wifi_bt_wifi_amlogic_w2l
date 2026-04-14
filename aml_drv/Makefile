@@ -297,5 +297,13 @@ modules_install:
 	mkdir -p ${OUT_DIR}/../vendor_lib/modules
 	cd ${OUT_DIR}/$(M)/; find -name "*.ko" -exec cp {} ${OUT_DIR}/../vendor_lib/modules/ \;
 
+generate_build_bazel:
+	@echo "Listing all variables..." > makefile_var
+	@$(foreach var,$(.VARIABLES), \
+		$(if $(filter-out environment% default automatic,$(origin $(var))), \
+			echo '$(var) = $($(var))' >> makefile_var; \
+		) \
+	)
+
 clean-files := aml_version_gen.h
 
