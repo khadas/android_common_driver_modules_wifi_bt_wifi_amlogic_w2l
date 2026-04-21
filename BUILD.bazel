@@ -1,5 +1,6 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_module")
 load("//driver_modules/wifi_bt/wifi:configs/wifi_ko_list.bzl", "driver_files")
+load("//driver_modules/wifi_bt/wifi:configs/wifi_args.bzl", "w2l_args")
 
 driver_files()
 
@@ -63,7 +64,7 @@ ddk_module(
 		"//common_drivers:soc_headers",
 		"//driver_modules/wifi_bt/wifi/amlogic/w2l:w2l_comm_headers",
 	],
-	local_defines = common_flags,
+	local_defines = common_flags + w2l_args,
 	copts = [
 		"-Wno-sometimes-uninitialized",
 		"-Wno-uninitialized",
@@ -168,7 +169,7 @@ ddk_module(
 		"//common_drivers:soc_headers",
 		"//driver_modules/wifi_bt/wifi/amlogic/w2l:w2l_comm_headers",
 	],
-	local_defines = common_flags,
+	local_defines = common_flags + w2l_args,
 	copts = [
 		"-Wno-sometimes-uninitialized",
 		"-Wno-uninitialized",
