@@ -173,6 +173,7 @@ const char *const aml_mm_other_id2str[MM_SUB_A2E_MAX] = {
     [MDNS_REMOVE_PASS_LIST]          = "MDNS_REMOVE_PASS_LIST",
     [MDNS_RESET_ALL]                 = "MDNS_RESET_ALL",
     [MDNS_ADD_PROTOCOL_STATUS]       = "MDNS_ADD_PROTOCOL_STATUS",
+    [MDNS_SET_WAKE_PORTS]            = "MDNS_SET_WAKE_PORTS",
     [MM_SUB_FORM_FW_DYNA_CHECK]      = "MM_SUB_FORM_FW_DYNA_CHECK",
     [MM_SUB_TX_FLUSH]                = "MM_SUB_TX_FLUSH",
     [MM_SUB_SET_SUSPEND_FW_TRACE]    = "MM_SUB_SET_SUSPEND_FW_TRACE",

@@ -284,6 +284,17 @@ enum aml_sta_flags {
     AML_STA_FT_OVER_AIR = BIT(2),
 };
 
+enum aml_chan_aware{
+    AML_CHAN_NO_AWARE = 0,
+    AML_CHAN_AWARE = 1,
+};
+
+struct scan_5gchan_info {
+    u8 flags;
+    u16 freq;
+};
+
+
 /**
  * struct aml_vif - VIF information
  *
@@ -352,6 +363,7 @@ struct aml_vif {
     int generation;
     u32 filter;
     u8 is_disconnect;
+    u8 eapol_flag;
     unsigned char ipv4_addr[IPV4_ADDR_LEN];
     unsigned char subnet_mask[IPV4_ADDR_LEN];
     /* protect union sta/ap content */
@@ -862,6 +874,13 @@ struct priv_custom {
     bool go_enable;
 };
 
+struct csi_param {
+    uint32_t csi_upload_num;
+    uint32_t abnormal_csi_num;
+    struct csi_link_info_ind csi_link_info;
+    void *csi_buf;
+};
+
 enum rxbuf_ptr_update_state {
     /*init rx ptr state*/
     RXBUF_PTR_UPDATE_NONE,
@@ -894,6 +913,10 @@ struct custom_scan_duration_param
     u16 specified_scan_ch_ms;
     u16 no_sched_scan_ch_ms;
     u16 other_scan_ch_ms;
+
+    u16 wfd_conn_scan_delay;
+    u16 p2p_conn_scan_delay;
+    u16 sta_conn_scan_delay;
 };
 
 /**
@@ -1002,6 +1025,7 @@ struct aml_hw {
     struct aml_radar radar;
     int show_switch_info;
     int scan_duration;
+    u8 active_scan_enable;
 
     // TX path
     spinlock_t tx_lock;
@@ -1022,6 +1046,7 @@ struct aml_hw {
     struct aml_rx rx;               /* SDIO/USB only */
 
     struct aml_defer_rx defer_rx;
+    uint32_t mac_rst_defer_e2a;    /* mac reset, defer process e2a */
     uint32_t mac_rst_stop_tx;     /* mac reset, tx stop flag */
     uint32_t dynabuf_stop_tx;     /* dynamic buf switch, tx stop flag */
     uint32_t send_tx_stop_to_fw;  /* dynamic buf switch, send tx stop to fw flag */
@@ -1094,12 +1119,15 @@ struct aml_hw {
     struct list_head scan_res_list;
     struct list_head scan_res_available_list;
     spinlock_t scan_lock;
+    struct scan_5gchan_info scan_5g_channels[MAC_DOMAINCHANNEL_5G_MAX];
 
     u32 irq;
     u32 irq_done;
     u32 irq_pending;
     struct ipc_e2a_msg g_msg1;
     struct ipc_e2a_msg g_msg2;
+    struct ipc_e2a_msg chan_switch_ind;
+    struct ipc_a2e_msg msg_ack;
     struct ipc_dbg_msg g_dbg_msg;
     struct radar_pulse_array_desc g_pulses;
     int radar_pulse_index;
@@ -1187,6 +1215,7 @@ struct aml_hw {
     bool fw_rst_stop_tx;
     bool roc_is_canceling;
     uint64_t pno_scan_reqid;
+    bool twt_en;
 #ifdef CONFIG_AML_APF
     struct early_suspend wifi_early_suspend;
     struct apf_param apf_params;
@@ -1197,10 +1226,13 @@ struct aml_hw {
     struct wakeup_source *wifi_wakeup_source;
     struct timer_list wifi_wakeup_source_timer;
     struct timer_list suspend_noack_timer;
+
+    struct csi_param csi_param;
     struct custom_scan_duration_param custom_scan_duration;
 };
 
 extern unsigned int aml_partner_cust;
+extern unsigned int aml_usb_hotplug;
 
 #include "aml_hif.h"
 
@@ -1233,8 +1265,12 @@ struct aml_sta *aml_get_sta(struct aml_hw *aml_hw, const u8 *mac_addr);
 
 static inline struct aml_sta *aml_sta_get(struct aml_hw *aml_hw, u8 sta_id)
 {
-    struct aml_sta *sta = &aml_hw->sta_table[sta_id];
+    struct aml_sta *sta = NULL;
 
+    if (aml_hw->sta_table == NULL)
+        return NULL;
+
+    sta = &aml_hw->sta_table[sta_id];
     if (WARN_ON(sta_id >= (NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX)))
         return NULL;
     if (!sta->valid)    /* if recovering or disconnected */
@@ -1296,5 +1332,7 @@ int aml_cfg80211_add_key(struct wiphy *wiphy, struct net_device *netdev,
 
 int aml_sta_init(struct aml_hw *aml_hw, struct aml_sta *aml_sta, u8 txq_status);
 void aml_sta_deinit(struct aml_hw *aml_hw, struct aml_sta *aml_sta);
+
+extern struct aml_hw *g_aml_hw;
 
 #endif /* _AML_DEFS_H_ */

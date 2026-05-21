@@ -85,7 +85,6 @@ enum sdio_usb_e2a_irq_type {
     DYNAMIC_BUF_NOTIFY_FW_TX_STOP,
     DYNAMIC_BUF_LA_SWITCH_FINISH,
     DBG_REPORT_IRQ,
-    DBG_DUMP_MEM_IRQ,
     SDIO_DETECT_IRQ,
     SDIO_FW_RST_IRQ,
 
@@ -125,6 +124,7 @@ extern struct sdio_buffer_control sdio_buffer_ctrl;
 #define BUFFER_RX_FORBID_ENLARGE   BIT(11)
 #define BUFFER_LA_USED             BIT(12)
 #define BUFFER_LA_FREE             BIT(13)
+#define BUFFER_TXCFM_NEED_FLUSH       BIT(14)
 #define DYNAMIC_BUF_IS_ON_TX  ((sdio_buffer_ctrl.buffer_status) & (BUFFER_TX_USED))
 #define DYNAMIC_BUF_IS_ON_RX  ((sdio_buffer_ctrl.buffer_status) & (BUFFER_RX_USED))
 
@@ -193,8 +193,8 @@ struct assert_info
 #define SUSPEND_FW_LOCK_SIGN (0x6f7f8)
 #define SUSPEND_FW_TYPE (0xfefefefe)
 #define RF_FW_TYPE (0xefefefef)
-#define SUSPEND_FW_LOCK (0xeeffeeff)
-#define SUSPEND_FW_UNLOCK (0xffeeffee)
+#define SUSPEND_FW_LOCK (0xcdcdcdcd)
+#define SUSPEND_FW_UNLOCK (0xdcdcdcdc)
 
 #if 0
 #define WIFI_SUSPEND_CODE_ADDR (0x060070000)
@@ -205,12 +205,12 @@ struct assert_info
 #define WIFI_CMD_CODE_LEN (2048)
 #endif
 
-#define HOST_CMD_COUNT 16
+#define HOST_CMD_COUNT 17
 #define HOST_CMD_SIZE (2048)
 #define HOST_CMD_CODE_ADDR (0x0006f800)
 #define CMD_FW_LOCK_SIGN (0x6fffc)
-#define CMD_FW_LOCK (0xeeffeeff)
-#define CMD_FW_UNLOCK (0xffeeffee)
+#define CMD_FW_LOCK (0x0)
+#define CMD_FW_UNLOCK (0xcdcdcdcd)
 
 enum host_cmd_download_tag {
     MM_SUB_SET_SUSPEND_REQ_INDEX,

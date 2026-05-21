@@ -23,7 +23,24 @@ ddk_headers(
 	visibility = ["//visibility:public"],
 )
 
-common_flags = [
+ddk_module(
+	name = "w2l_comm",
+	srcs = [
+			"aml_drv/aml_bus/aml_interface.c",
+			"aml_drv/aml_bus/usb_common.c",
+			"aml_drv/aml_bus/sdio_common.c",
+			"aml_drv/aml_bus/aml_w2_pci.c",
+			"aml_drv/aml_bus/aml_w2_v7.c",
+			"aml_drv/aml_bus/w2_sdio.c",
+			"aml_drv/aml_bus/aml_static_buf.c",
+			"aml_drv/aml_bus/aml_bt_notify.c",
+			"aml_drv/aml_bus/w2_usb.c",
+	],
+	hdrs = [
+		"//common_drivers:soc_headers",
+		"//driver_modules/wifi_bt/wifi/amlogic/w2l:w2l_comm_headers",
+	],
+	local_defines = [
 		"CONFIG_AML_FULLMAC",
 		"CONFIG_AML_W2L_RX_MINISIZE",
 		"CONFIG_AML_SDIO_IRQ_VIA_GPIO",
@@ -42,29 +59,7 @@ common_flags = [
 		"SYSTEM64",
 		"SYSTEM_TYPE=SYSTEM64",
 		"LIGHT_WEIGHT_MEM",
-		"MDNS_OFFLOAD_FEATURE",
-		"AML_WOW_GOOGLE_CAST_EN",
-		"AML_WOW_MAGIC_PACKET_EN",
-]
-
-ddk_module(
-	name = "w2l_comm",
-	srcs = [
-			"aml_drv/aml_bus/aml_interface.c",
-			"aml_drv/aml_bus/usb_common.c",
-			"aml_drv/aml_bus/sdio_common.c",
-			"aml_drv/aml_bus/aml_w2_pci.c",
-			"aml_drv/aml_bus/aml_w2_v7.c",
-			"aml_drv/aml_bus/w2_sdio.c",
-			"aml_drv/aml_bus/aml_static_buf.c",
-			"aml_drv/aml_bus/aml_bt_notify.c",
-			"aml_drv/aml_bus/w2_usb.c",
-	],
-	hdrs = [
-		"//common_drivers:soc_headers",
-		"//driver_modules/wifi_bt/wifi/amlogic/w2l:w2l_comm_headers",
-	],
-	local_defines = common_flags + w2l_args,
+	] + w2l_args,
 	copts = [
 		"-Wno-sometimes-uninitialized",
 		"-Wno-uninitialized",
@@ -169,7 +164,27 @@ ddk_module(
 		"//common_drivers:soc_headers",
 		"//driver_modules/wifi_bt/wifi/amlogic/w2l:w2l_comm_headers",
 	],
-	local_defines = common_flags + w2l_args,
+	local_defines = [
+		"CONFIG_AML_FULLMAC",
+		"CONFIG_AML_W2L_RX_MINISIZE",
+		"CONFIG_AML_SDIO_IRQ_VIA_GPIO",
+		"SDIO_MODE_ON",
+		"NX_VIRT_DEV_MAX=4",    # FW VARS
+		"NX_REMOTE_STA_MAX=16", # FW VARS
+		"NX_MU_GROUP_MAX=62",   # FW VARS
+		"NX_TX_MAX_RATES=4",    # FW VARS
+		"NX_CHAN_CTXT_CNT=3",   # FW VARS
+		"NX_TXQ_CNT=CONFIG_NX_TXQ_CNT",
+		"CONFIG_USER_MAX=CONFIG_USER_MAX",
+		"DEBUG_CODE",
+		"DRV_P2P_SCC_MODE",  # drv scc mode for p2p
+		"SCC_STA_SOFTAP",  #hostapd cannot handle sta+softap scc mode,so do sta_softap scc in fw&DRV_P2P_SCC_MODE
+		"MDNS_OFFLOAD_FEATURE",
+		"AML_WOW_GOOGLE_CAST_EN",
+		"AML_WOW_MAGIC_PACKET_EN",
+		"LIGHT_WEIGHT_MEM",
+		"CONFIG_SCAN_RANDOM_MAC_ADDR",
+	] + w2l_args,
 	copts = [
 		"-Wno-sometimes-uninitialized",
 		"-Wno-uninitialized",

@@ -143,6 +143,11 @@
 /* restart netdev queue when number of queued buffers is lower than this */
 #define AML_NDEV_FLOW_CTRL_RESTART 9800
 
+/* stop netdev queue when number of queued buffers if greater than this  */
+#define AML_NDEV_FLOW_CTRL_STOP_FOR_WFA_TWT    1000
+/* restart netdev queue when number of queued buffers is lower than this */
+#define AML_NDEV_FLOW_CTRL_RESTART_FOR_WFA_TWT 800
+
 #endif /*  CONFIG_AML_SOFTMAC */
 
 #define TXQ_INACTIVE 0xffff
@@ -462,6 +467,8 @@ struct aml_txq *aml_txq_vif_get(struct aml_vif *vif, u8 type);
 static inline u8 aml_txq_vif_get_status(struct aml_vif *aml_vif)
 {
     struct aml_txq *txq = aml_txq_vif_get(aml_vif, 0);
+    if (!txq)
+        return 0;
     return (txq->status & (AML_TXQ_STOP_CHAN | AML_TXQ_STOP_VIF_PS));
 }
 

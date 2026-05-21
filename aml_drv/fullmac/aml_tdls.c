@@ -27,7 +27,7 @@ aml_get_tdls_sta_capab(struct aml_vif *aml_vif, u16 status_code)
     u16 capab = 0;
 
     /* The capability will be 0 when sending a failure code */
-    if (status_code != 0)
+    if (!aml_vif->sta.ap || (status_code != 0))
         return capab;
 
     if (aml_vif->sta.ap->band != NL80211_BAND_2GHZ)
@@ -103,7 +103,8 @@ aml_prep_tdls_direct(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
                       u16 status_code, struct sk_buff *skb)
 {
     struct ieee80211_mgmt *mgmt;
-
+    if (!aml_vif->sta.ap)
+        return -EINVAL;
     mgmt = (void *)skb_put(skb, 24);
     memset(mgmt, 0, 24);
     memcpy(mgmt->da, peer, ETH_ALEN);
@@ -316,6 +317,8 @@ aml_tdls_add_oper_classes(struct aml_vif *aml_vif, struct sk_buff *skb)
     struct cfg80211_chan_def chan_def;
     struct ieee80211_channel chan;
 
+    if (!aml_vif->sta.ap)
+        return;
     chan.band = (enum nl80211_band)aml_vif->sta.ap->band;
     chan.center_freq = aml_vif->sta.ap->center_freq;
     chan_def.chan = &chan;
@@ -370,7 +373,7 @@ aml_ie_build_ht_cap(struct sk_buff *skb, struct ieee80211_sta_ht_cap *ht_cap,
     pos += sizeof(__le32);
 
     /* antenna selection */
-    /* coverity[assigned_pointer] - stored value is assigned to skb */
+    /* coverity[UNUSED_VALUE] - stored value is assigned to skb */
     pos += sizeof(u8);
 }
 
@@ -394,7 +397,7 @@ aml_ie_build_vht_cap(struct sk_buff *skb, struct ieee80211_sta_vht_cap *vht_cap,
 
     /* VHT MCS set */
     memcpy(pos, &vht_cap->vht_mcs, sizeof(vht_cap->vht_mcs));
-    /* coverity[assigned_pointer] - stored value is assigned to skb */
+    /* coverity[UNUSED_VALUE] - stored value is assigned to skb */
     pos += sizeof(vht_cap->vht_mcs);
 }
 
@@ -416,6 +419,8 @@ aml_tdls_add_link_ie(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
 {
     struct ieee80211_tdls_lnkie *lnkid;
     const u8 *init_addr, *rsp_addr;
+    if (!aml_vif->sta.ap)
+        return;
 
     if (initiator) {
         init_addr = aml_hw->wiphy->perm_addr;
@@ -439,6 +444,8 @@ static void
 aml_tdls_add_aid_ie(struct aml_vif *aml_vif, struct sk_buff *skb)
 {
     u8 *pos = (void *)skb_put(skb, 4);
+    if (!aml_vif->sta.ap)
+        return;
 
     *pos++ = WLAN_EID_AID;
     *pos++ = 2; /* len */
@@ -451,6 +458,8 @@ aml_ie_build_ht_oper(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
                           u16 prot_mode)
 {
     struct ieee80211_ht_operation *ht_oper;
+    if (!aml_vif->sta.ap)
+        return 0;
     /* Build HT Information */
     *pos++ = WLAN_EID_HT_OPERATION;
     *pos++ = sizeof(struct ieee80211_ht_operation);
@@ -497,7 +506,8 @@ aml_ie_build_vht_oper(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     *pos++ = WLAN_EID_VHT_OPERATION;
     *pos++ = sizeof(struct ieee80211_vht_operation);
     vht_oper = (struct ieee80211_vht_operation *)pos;
-
+    if (!aml_vif->sta.ap)
+        return 0;
     switch (aml_vif->sta.ap->width) {
     case NL80211_CHAN_WIDTH_80:
         vht_oper->chan_width = IEEE80211_VHT_CHANWIDTH_80MHZ; // Channel Width
@@ -537,13 +547,16 @@ aml_tdls_add_setup_start_ies(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
                               u8 action_code, bool initiator,
                               const u8 *extra_ies, size_t extra_ies_len)
 {
-    enum nl80211_band band = aml_vif->sta.ap->band;
+    enum nl80211_band band = 0;
     struct ieee80211_supported_band *sband;
     struct ieee80211_sta_ht_cap ht_cap;
     struct ieee80211_sta_vht_cap vht_cap;
     size_t offset = 0, noffset;
     u8 *pos;
 
+    if (!aml_vif->sta.ap)
+        return;
+    band = aml_vif->sta.ap->band;
     rcu_read_lock();
 
     aml_add_states_ie(aml_hw, skb);
@@ -602,7 +615,7 @@ aml_tdls_add_setup_cfm_ies(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
                               const u8 *extra_ies, size_t extra_ies_len)
 {
     struct ieee80211_supported_band *sband;
-    enum nl80211_band band = aml_vif->sta.ap->band;
+    enum nl80211_band band = 0;
     struct ieee80211_sta_ht_cap ht_cap;
     struct ieee80211_sta_vht_cap vht_cap;
 
@@ -610,6 +623,9 @@ aml_tdls_add_setup_cfm_ies(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     struct aml_sta *sta, *ap_sta;
     u8 *pos;
 
+    if (!aml_vif->sta.ap)
+        return;
+    band = aml_vif->sta.ap->band;
     rcu_read_lock();
 
     sta = aml_get_sta(aml_hw, peer);
@@ -696,6 +712,8 @@ aml_tdls_send_mgmt_packet_data(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     struct ieee80211_supported_band *aml_band_2GHz = aml_hw->wiphy->bands[NL80211_BAND_2GHZ];
     struct ieee80211_supported_band *aml_band_5GHz = aml_hw->wiphy->bands[NL80211_BAND_5GHZ];
 
+    if (!aml_vif->ndev)
+        return 0;
     skb = netdev_alloc_skb(aml_vif->ndev,
               sizeof(struct ieee80211_tdls_data) + // ethhdr + TDLS info
               10 +  /* supported rates */
@@ -712,7 +730,7 @@ aml_tdls_send_mgmt_packet_data(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
               (2 + sizeof(struct ieee80211_ht_operation)) +
               extra_ies_len);
 
-    if (!skb)
+    if (!skb || !skb->data)
         return 0;
 
     switch (action_code) {

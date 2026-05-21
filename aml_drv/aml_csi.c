@@ -17,131 +17,120 @@
 #define AML_CSI_NL_PROTOCOL (29)
 
 struct aml_csi_nl_info g_csi_nl_info = {0};
-struct csi_all_data_ind csi_all_data = {0};
-struct csi_link_info_ind g_csi_link_info = {0};
-uint32_t g_csi_upload_num = 0;
-uint32_t g_abnormal_csi_num = 0;
+#define CSI_SP_NUM_MAX      1024
 
-static inline int __aml_csi_status_handle(struct aml_hw *aml_hw,
-                                          struct csi_complex *csi_sp_data,
-                                          size_t csi_sp_data_num,
-                                          struct csi_fw_status_ind *csi_fw_status)
+static int aml_csi_status_handle(struct aml_hw *aml_hw, void *ptr)
 {
+    static const uint32_t Hindex[4] = {0x11, 0x12, 0x21, 0x22};
+    struct csi_fw_status_ind *csi_fw_status = (struct csi_fw_status_ind *)ptr;
+    struct csi_all_data_ind *csi_all_data = (void *)(csi_fw_status + 1);
+    struct csi_complex *csi_orig_data = (void *)(csi_all_data + 1);
     u8_l csi_ready = csi_fw_status->csi_ready_flag;
-    u32_l Hindex[4] = {0x11, 0x12, 0x21, 0x22};
     int i = 0, j = 0;
     u8_l k = 0;
     u32_l csi_abnormal_debug = 0;
 
     if (csi_ready) {
-        hi_random_read(aml_hw, &csi_all_data.csi_com_data,
+        memset(csi_all_data, 0, sizeof(struct csi_all_data_ind));
+        hi_random_read(aml_hw, &csi_all_data->csi_com_data,
                        (0x00D00000 | csi_fw_status->csi_com_data_addr),
                        sizeof(struct csi_com_status_get_ind));
-        hi_random_read(aml_hw, csi_sp_data,
+        hi_random_read(aml_hw, csi_orig_data,
                        (0x00D00000 | csi_fw_status->csi_sp_data_addr),
-                       sizeof(struct csi_complex) * csi_sp_data_num);
+                       sizeof(struct csi_complex) * CSI_SP_NUM_MAX);
 
-        aml_send_set_csi_data_done(aml_hw);
+        if (csi_all_data->csi_com_data.protocol_mode <= FORMATMOD_NON_HT_DUP_OFDM) {
+            BUG_ON(csi_all_data->csi_com_data.tones_num > 48);
+            csi_all_data->csi_sp_data[0].csi_mode = Hindex[0];
+            csi_all_data->csi_sp_data[0].data_len = csi_all_data->csi_com_data.tones_num;
+            memcpy(csi_all_data->csi_sp_data[0].csi, &csi_orig_data[2],
+                csi_all_data->csi_com_data.tones_num * sizeof(struct csi_complex));
 
-        if (csi_all_data.csi_com_data.protocol_mode <= FORMATMOD_NON_HT_DUP_OFDM) {
-            csi_all_data.csi_sp_data[0].csi_mode = Hindex[0];
-            csi_all_data.csi_sp_data[0].data_len = csi_all_data.csi_com_data.tones_num;
-            memcpy(csi_all_data.csi_sp_data[0].csi, &csi_sp_data[2],
-                csi_all_data.csi_com_data.tones_num * sizeof(struct csi_complex));
+            csi_all_data->csi_sp_data[2].csi_mode = Hindex[2];
+            csi_all_data->csi_sp_data[2].data_len = csi_all_data->csi_com_data.tones_num;
+            memcpy(csi_all_data->csi_sp_data[2].csi, &csi_orig_data[104 + 2],
+                csi_all_data->csi_com_data.tones_num * sizeof(struct csi_complex));
         }
         else {
             for (k = 0; k < 4; k = k + 1) {
-                csi_all_data.csi_sp_data[k].csi_mode = Hindex[k];
-                csi_all_data.csi_sp_data[k].data_len = csi_all_data.csi_com_data.tones_num;
-                BUG_ON(k * csi_all_data.csi_com_data.tones_num >= csi_sp_data_num);
-                memcpy(csi_all_data.csi_sp_data[k].csi,
-                    &csi_sp_data[k * csi_all_data.csi_com_data.tones_num],
-                    csi_all_data.csi_com_data.tones_num * sizeof(struct csi_complex));
+                csi_all_data->csi_sp_data[k].csi_mode = Hindex[k];
+                csi_all_data->csi_sp_data[k].data_len = csi_all_data->csi_com_data.tones_num;
+                BUG_ON(k * csi_all_data->csi_com_data.tones_num >= CSI_SP_NUM_MAX);
+                memcpy(csi_all_data->csi_sp_data[k].csi,
+                    &csi_orig_data[k * csi_all_data->csi_com_data.tones_num],
+                    csi_all_data->csi_com_data.tones_num * sizeof(struct csi_complex));
             }
         }
 
-        g_csi_upload_num ++;
-        AML_INFO("csi_upload_num:%u seq:%u protocol_mode:%u frame_type:0x%x tones_num:%u \n",
-            g_csi_upload_num, csi_all_data.csi_com_data.sequence_no,
-            csi_all_data.csi_com_data.protocol_mode, csi_all_data.csi_com_data.frame_type, csi_all_data.csi_com_data.tones_num);
-
-        AML_DBG("time_stamp: %llu \n", csi_all_data.csi_com_data.time_stamp);
-        AML_DBG("mac_ra:     %pM \n", csi_all_data.csi_com_data.mac_ra);
-        AML_DBG("mac_ta:     %pM \n", csi_all_data.csi_com_data.mac_ta);
-        AML_DBG("freq_band:  %u \n", csi_all_data.csi_com_data.frequency_band);
-        AML_DBG("bw:         %u \n", csi_all_data.csi_com_data.bw);
-        AML_DBG("rssi:       %d %d \n", csi_all_data.csi_com_data.rssi[0], csi_all_data.csi_com_data.rssi[1]);
-        AML_DBG("snr:        %u \n", csi_all_data.csi_com_data.snr);
-        AML_DBG("noise:      %u \n", csi_all_data.csi_com_data.noise);
-        AML_DBG("phase_incr: %d \n", csi_all_data.csi_com_data.phase_incr);
-        AML_DBG("pro_mode:   0x%x \n", csi_all_data.csi_com_data.protocol_mode);
-        AML_DBG("frame_type: 0x%x \n", csi_all_data.csi_com_data.frame_type);
-        AML_DBG("chain_num:  %u \n", csi_all_data.csi_com_data.chain_num);
-        AML_DBG("tones_num:  %u \n", csi_all_data.csi_com_data.tones_num);
-        AML_DBG("chan_index: %u \n", csi_all_data.csi_com_data.primary_channel_index);
+        aml_hw->csi_param.csi_upload_num ++;
+        AML_DBG("time_stamp: %llu \n", csi_all_data->csi_com_data.time_stamp);
+        AML_DBG("mac_ra:     %pM \n", csi_all_data->csi_com_data.mac_ra);
+        AML_DBG("mac_ta:     %pM \n", csi_all_data->csi_com_data.mac_ta);
+        AML_DBG("freq_band:  %u \n", csi_all_data->csi_com_data.frequency_band);
+        AML_DBG("bw:         %u \n", csi_all_data->csi_com_data.bw);
+        AML_DBG("rssi:       %d %d \n", csi_all_data->csi_com_data.rssi[0], csi_all_data->csi_com_data.rssi[1]);
+        AML_DBG("snr:        %u \n", csi_all_data->csi_com_data.snr);
+        AML_DBG("noise:      %u \n", csi_all_data->csi_com_data.noise);
+        AML_DBG("phase_incr: %d \n", csi_all_data->csi_com_data.phase_incr);
+        AML_DBG("pro_mode:   0x%x \n", csi_all_data->csi_com_data.protocol_mode);
+        AML_DBG("frame_type: 0x%x \n", csi_all_data->csi_com_data.frame_type);
+        AML_DBG("chain_num:  %u \n", csi_all_data->csi_com_data.chain_num);
+        AML_DBG("tones_num:  %u \n", csi_all_data->csi_com_data.tones_num);
+        AML_DBG("chan_index: %u \n", csi_all_data->csi_com_data.primary_channel_index);
         AML_DBG("phyerr:------- \n");
-        AML_DBG("rate:       %u \n", csi_all_data.csi_com_data.rate);
-        AML_DBG("agc_code:   %u %u \n", csi_all_data.csi_com_data.agc_code[0], csi_all_data.csi_com_data.agc_code[1]);
-        AML_DBG("channel:    %u \n", csi_all_data.csi_com_data.channel);
+        AML_DBG("rate:       %u \n", csi_all_data->csi_com_data.rate);
+        AML_DBG("agc_code:   %u %u \n", csi_all_data->csi_com_data.agc_code[0], csi_all_data->csi_com_data.agc_code[1]);
+        AML_DBG("channel:    %u \n", csi_all_data->csi_com_data.channel);
         AML_DBG("packet_idx:--- \n");
-        AML_DBG("nrx:        %u \n", csi_all_data.csi_com_data.nrx);
-        AML_DBG("ntx:        %u \n", csi_all_data.csi_com_data.ntx);
+        AML_DBG("nrx:        %u \n", csi_all_data->csi_com_data.nrx);
+        AML_DBG("ntx:        %u \n", csi_all_data->csi_com_data.ntx);
         AML_DBG("perm:--------- \n");
-        AML_DBG("csi_len:    %u \n", csi_all_data.csi_com_data.csi_len);
+        AML_DBG("csi_len:    %u \n", csi_all_data->csi_com_data.csi_len);
         AML_DBG("payload_len:---\n");
         AML_DBG("extra_info:--- \n");
-        AML_DBG("sequence_no:%u \n", csi_all_data.csi_com_data.sequence_no);
-        AML_DBG("csi_ready  :%u \n", csi_all_data.csi_com_data.csi_ready);
-        AML_DBG("abnormal_csi:%x\n", csi_all_data.csi_com_data.csi_abnormal_info);
+        AML_DBG("sequence_no:%u \n", csi_all_data->csi_com_data.sequence_no);
+        AML_DBG("csi_ready  :%u \n", csi_all_data->csi_com_data.csi_ready);
+        AML_DBG("abnormal_csi:%x\n", csi_all_data->csi_com_data.csi_abnormal_info);
 
         for (i = 0; i < 4; i = i + 1)
         {
-            for (j = 0; j < csi_all_data.csi_com_data.tones_num; j = j + 1)
+            for (j = 0; j < csi_all_data->csi_com_data.tones_num; j = j + 1)
             {
                 AML_DBG("index [0x%02x] 0x%02x: i=0x%04x, q=0x%04x\n", Hindex[i], j,
-                        csi_all_data.csi_sp_data[i].csi[j].i, csi_all_data.csi_sp_data[i].csi[j].q);
+                        csi_all_data->csi_sp_data[i].csi[j].i, csi_all_data->csi_sp_data[i].csi[j].q);
             }
 
-            if (csi_all_data.csi_com_data.protocol_mode <= FORMATMOD_NON_HT_DUP_OFDM)
-                break;
+            if (csi_all_data->csi_com_data.protocol_mode <= FORMATMOD_NON_HT_DUP_OFDM)
+                i = i + 1;
         }
 
-        aml_send_csi_data_to_user((char *)&csi_all_data, sizeof(csi_all_data), AML_CSI_DATA_UPLOAD);
-        memset(&csi_all_data, 0, sizeof(struct csi_all_data_ind));
+        aml_send_csi_data_to_user((void *)csi_all_data, sizeof(*csi_all_data), AML_CSI_DATA_UPLOAD);
+        aml_send_set_csi_data_done(aml_hw);
+        AML_INFO("csi_upload_num:%u seq:%u protocol_mode:%u bw:%d frame_type:0x%x tones_num:%u \n",
+            aml_hw->csi_param.csi_upload_num, csi_all_data->csi_com_data.sequence_no,
+            csi_all_data->csi_com_data.protocol_mode, csi_all_data->csi_com_data.bw, csi_all_data->csi_com_data.frame_type, csi_all_data->csi_com_data.tones_num);
     }
     else {
         csi_abnormal_debug = csi_fw_status->csi_abnormal_debug;
 
         if (csi_fw_status->csi_abnormal_info & BIT(0))
-            g_abnormal_csi_num += 1;
+            aml_hw->csi_param.abnormal_csi_num += 1;
         else if (csi_fw_status->csi_abnormal_info & BIT(1))
-            g_abnormal_csi_num += BIT(16);
-        AML_INFO("idle:%d, not_ready:%d protocol_mode:%u rate:%u frame_type:0x%x tones_num:%u", (g_abnormal_csi_num >> 16), (g_abnormal_csi_num & 0xffff),
+            aml_hw->csi_param.abnormal_csi_num += BIT(16);
+        AML_INFO("idle:%d, not_ready:%d protocol_mode:%u rate:%u frame_type:0x%x tones_num:%u", (aml_hw->csi_param.abnormal_csi_num >> 16), (aml_hw->csi_param.abnormal_csi_num & 0xffff),
                     (csi_abnormal_debug >> 24), (csi_abnormal_debug >> 16) & 0xff, (csi_abnormal_debug >> 8) & 0xff, (csi_abnormal_debug & 0xff));
     }
 
     return 0;
 }
 
-static int aml_csi_status_handle(struct aml_hw *aml_hw, void *ptr)
-{
-    int n = 1024;
-    struct csi_complex *csi_sp_data = kzalloc(sizeof(struct csi_complex) * n, GFP_KERNEL);
-    int ret;
-
-    if (!csi_sp_data)
-        return -ENOMEM;
-
-    ret = __aml_csi_status_handle(aml_hw, csi_sp_data, n, (struct csi_fw_status_ind *)ptr);
-
-    kfree(csi_sp_data);
-    return ret;
-}
-
 int aml_get_csi_debug_info(struct net_device *dev, union iwreq_data *wrqu, char *extra)
 {
+    struct aml_vif *aml_vif = netdev_priv(dev);
+    struct aml_hw *aml_hw = aml_vif->aml_hw;
+
     wrqu->data.length = scnprintf(extra, IW_PRIV_SIZE_MASK, "idle:%d, not_ready:%d, up_num:%d",
-        (g_abnormal_csi_num >> 16), (g_abnormal_csi_num & 0xffff), g_csi_upload_num);
+        (aml_hw->csi_param.abnormal_csi_num >> 16), (aml_hw->csi_param.abnormal_csi_num & 0xffff), aml_hw->csi_param.csi_upload_num);
     wrqu->data.length++;
     return 0;
 }
@@ -150,13 +139,11 @@ int aml_get_csi_link_info(struct net_device *dev, union iwreq_data *wrqu)
 {
     unsigned int ret_copy = 0;
     struct csi_link_info_ind ind;
+    struct aml_vif *aml_vif = netdev_priv(dev);
+    struct aml_hw *aml_hw = aml_vif->aml_hw;
 
     memset(&ind, 0, sizeof(struct csi_link_info_ind));
-
-    ind.bw = g_csi_link_info.bw;
-    ind.nss = g_csi_link_info.nss;
-    ind.protocol_mode = g_csi_link_info.protocol_mode;
-    ind.link_state = g_csi_link_info.link_state;
+    memcpy(&ind, &aml_hw->csi_param.csi_link_info, sizeof(struct csi_link_info_ind));
 
     AML_INFO("link_info bw:%d nss:%d format:%d link_state:%d\n", ind.bw, ind.nss, ind.protocol_mode, ind.link_state);
 
@@ -173,9 +160,11 @@ int aml_csi_ready_ind(struct aml_hw *aml_hw,
                                          struct aml_cmd *cmd,
                                          struct ipc_e2a_msg *msg)
 {
-    struct csi_fw_status_ind *csi_fw_status = (struct csi_fw_status_ind *)msg->param;
+    if (!aml_hw->csi_param.csi_buf)
+        return 0;
 
-    aml_wq_do_ptr(aml_csi_status_handle, aml_hw, csi_fw_status);
+    *(struct csi_fw_status_ind *)aml_hw->csi_param.csi_buf = *(struct csi_fw_status_ind *)msg->param;
+    aml_wq_do_ptr(aml_csi_status_handle, aml_hw, aml_hw->csi_param.csi_buf);
 
     return 0;
 }
@@ -237,23 +226,33 @@ static void aml_recv_csi_netlink(struct sk_buff *skb)
     nlh = nlmsg_hdr(skb); // get msg body
     AML_INFO("kernel rcv msg type: %d, pid: %d, len: %d, flag: %d, seq: %d\n",
         nlh->nlmsg_type, nlh->nlmsg_pid, nlh->nlmsg_len, nlh->nlmsg_flags, nlh->nlmsg_seq);
-    AML_INFO("receive data from user process: %s\n", (char *)NLMSG_DATA(nlh));
 
     nl_log_info = (struct csi_nl_msg_info*)NLMSG_DATA(nlh);
     switch (nl_log_info->msg_type) {
         case AML_CSI_FUNC_START:
             g_csi_nl_info.user_pid = nlh->nlmsg_pid;
             g_csi_nl_info.enable = 1;
+            g_aml_hw->csi_param.csi_buf = kzalloc(sizeof(struct csi_fw_status_ind)
+                                                              + sizeof(struct csi_all_data_ind)
+                                                              + sizeof(struct csi_complex) * CSI_SP_NUM_MAX,
+                                                              GFP_KERNEL);
+            if (!g_aml_hw->csi_param.csi_buf) {
+                AML_ERR("csi kzalloc fail\n");
+                return;
+            }
+
             AML_INFO("user space process (pid: %d) start recv csi data !!!!\n", g_csi_nl_info.user_pid);
             break;
         case AML_CSI_FUNC_STOP:
             g_csi_nl_info.enable = 0;
+            kfree(g_aml_hw->csi_param.csi_buf);
+            g_aml_hw->csi_param.csi_buf = NULL;
             AML_INFO("user space process (pid: %d) stop recv csi data !!!!\n", g_csi_nl_info.user_pid);
             break;
         case AML_CSI_LINK_INFO:
-            aml_send_csi_data_to_user((char *)&g_csi_link_info, sizeof(g_csi_link_info), AML_CSI_LINK_INFO);
+            aml_send_csi_data_to_user((char *)&g_aml_hw->csi_param.csi_link_info, sizeof(g_aml_hw->csi_param.csi_link_info), AML_CSI_LINK_INFO);
             AML_INFO("CSI_LINK_INFO bw: %d nss: %d mode: %d state: %d",
-               g_csi_link_info.bw, g_csi_link_info.nss, g_csi_link_info.protocol_mode, g_csi_link_info.link_state);
+               g_aml_hw->csi_param.csi_link_info.bw, g_aml_hw->csi_param.csi_link_info.nss, g_aml_hw->csi_param.csi_link_info.protocol_mode, g_aml_hw->csi_param.csi_link_info.link_state);
             break;
         default:
             AML_ERR("unknown msg (0x%x) from user space process (pid: %d), ignore !!!!\n",

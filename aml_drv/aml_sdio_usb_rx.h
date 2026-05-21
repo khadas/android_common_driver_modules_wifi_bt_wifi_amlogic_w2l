@@ -72,6 +72,8 @@
 #include "wifi_w2_shared_mem_cfg.h"
 #include "fw/dp_rx.h"
 
+#define AML_RX_DEBUG
+
 typedef u32 addr32_t;
 
 enum aml_rx_buf_layout {
@@ -86,16 +88,6 @@ struct aml_sharedmem_layout {
     addr32_t rx_end;
 };
 
-#ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-struct fw_reo_inst {    /* reorder instruction from f/w */
-    u16 hostid;         /* hostid = sn + 1 */
-    u16 pad;
-    u8 len;
-    u8 tid;
-    u16 flag;
-};
-#endif
-
 enum {
     AML_RX_STATE_START,     /* fetch new RX data from firmware? */
     AML_RX_STATE_RESET,     /* firmware is reset or just resumed */
@@ -103,7 +95,30 @@ enum {
     AML_RX_STATE_NAPI_EN,   /* NAPI is enabled */
     AML_RX_STATE_NO_BUF,
     AML_RX_STATE_DEFERRED,
+    AML_RX_STATE_IDLE,
+    AML_RX_STATE_DEINIT,
 };
+
+#ifdef AML_RX_DEBUG
+enum aml_rx_dur_id {
+    AML_RX_DUR_FORM = 0,
+    AML_RX_DUR_REO,
+    AML_RX_DUR_FWD,
+    AML_RX_DUR_NAPI,
+
+    AML_RX_DUR_LAST,
+};
+
+struct aml_rx_dur {
+    ktime_t show;
+    ktime_t last;
+
+    uint64_t sum;
+    uint32_t cnt;
+    uint32_t min;
+    uint32_t max;
+};
+#endif
 
 struct aml_rx {
     struct aml_sharedmem_layout layouts[AML_RX_BUF_LAYOUT_LAST];
@@ -113,7 +128,6 @@ struct aml_rx {
     unsigned long state;    /* bits of AML_RX_STATE_XXX */
 
     u32 irq_pending;        /* if RX is pending */
-
 
     u8 *buf;                /* pre-allocated buffer */
     int buf_sz;             /* <= PREALLOC_BUF_TYPE_RXBUF_SIZE */
@@ -144,13 +158,6 @@ struct aml_rx {
 
     /* reorder */
     struct aml_reo_aging reo_aging;
-#ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-    bool host_reorder;
-    struct {
-        struct sk_buff_head list;   /* all peer/tid mixed in one queue */
-        struct fw_reo_inst instructions[IEEE80211_NUM_UPS];
-    } fw_reo;
-#endif
 
     /* NAPI */
     struct net_device napi_dev;
@@ -158,8 +165,22 @@ struct aml_rx {
     struct sk_buff_head napi_preq;
     struct sk_buff_head napi_pending;
 
-    u64 read_stamp;
-    u64 confirm_stamp;
+    /* status monitor */
+    struct {
+        struct work_struct work;
+        struct workqueue_struct *workqueue;
+    } status_mon;
+
+#ifdef AML_RX_DEBUG
+    struct {
+        ktime_t show;
+
+        ktime_t indicate;
+        ktime_t fetch;
+        ktime_t confirm;
+    } ts;
+    struct aml_rx_dur durs[AML_RX_DUR_LAST];
+#endif
 };
 
 /* use the head room of the last skb */
@@ -201,26 +222,6 @@ static inline void aml_mpdu_free(struct sk_buff *skb)
         __skb_queue_purge(&rxcb->amsdu->msdus);
     dev_kfree_skb(skb);
 }
-
-#ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-int aml_sdio_usb_fw_reo_inst_save(struct aml_rx *rx, struct fw_reo_inst *reo_inst);
-
-static inline bool aml_sdio_usb_host_reo_enabled(struct aml_rx *rx)
-{
-    return rx->host_reorder;
-}
-
-static inline void aml_sdio_usb_host_reo_detected(struct aml_rx *rx)
-{
-    if (!rx->host_reorder) {
-        rx->host_reorder = true;
-        AML_M_NOTICE(MSG_RX, "=== enable host reorder ===\n");
-    }
-}
-#else
-static inline bool aml_sdio_usb_host_reo_enabled(struct aml_rx *rx) { return true; }
-static inline void aml_sdio_usb_host_reo_detected(struct aml_rx *rx) { }
-#endif
 
 int aml_rx_task(void *data);
 

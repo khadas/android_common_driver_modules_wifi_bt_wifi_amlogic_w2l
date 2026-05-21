@@ -88,7 +88,6 @@ static const struct file_operations aml_proc_##name##_ops = {  \
 #define SYSFS_RW_FILE_OPS(name)     \
     DEVICE_ATTR(name, S_IWUSR|S_IWGRP|S_IRUGO, aml_sysfs_##name##_read, aml_sysfs_##name##_write)
 
-extern struct aml_hw *g_aml_hw;
 extern struct aml_pm_type g_wifi_pm;
 
 #endif

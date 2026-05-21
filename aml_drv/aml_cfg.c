@@ -297,7 +297,6 @@ static int aml_cfg_to_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct fi
         }
 #endif
         /* get mac address from efuse */
-        /* coverity[value_overwrite] --Overwriting previous write to "ret"*/
         ret = aml_cfg_get_macaddr(aml_hw, vif0_mac);
         if (ret == 0 && is_valid_ether_addr(vif0_mac)) {
             aml_cfg_check_macaddr(vif0_mac, 0);

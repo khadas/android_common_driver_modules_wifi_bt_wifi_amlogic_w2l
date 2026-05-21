@@ -75,6 +75,8 @@ int aml_task_irqhdlr(void *data)
 {
     struct aml_hw *aml_hw = (struct aml_hw *)data;
     u32 status;
+    if (!aml_hw->irqhdlr)
+        return 0;
 
     aml_sched_rt_set(SCHED_FIFO, AML_TASK_PRI);
     while (!aml_hw->irqhdlr->task_quit) {
@@ -82,7 +84,7 @@ int aml_task_irqhdlr(void *data)
             enable_irq(aml_platform_get_irq(aml_hw->plat));
             break;
         }
-        if (aml_hw->irqhdlr->task_quit)
+        if (aml_hw->irqhdlr->task_quit || !aml_hw->ipc_env)
             break;
         while ((status = ipc_host_get_status(aml_hw->ipc_env))) {
             // Acknowledge the pending interrupts
@@ -105,12 +107,15 @@ int aml_task_irqhdlr(void *data)
 
 void aml_rxdesc_hdlr(struct aml_hw *aml_hw)
 {
-    ipc_host_rxdesc_handler(aml_hw->ipc_env);
+    if (aml_hw->ipc_env)
+        ipc_host_rxdesc_handler(aml_hw->ipc_env);
 }
 
 int aml_task_rxdesc(void *data)
 {
     struct aml_hw *aml_hw = (struct aml_hw *)data;
+    if (!aml_hw->rxdesc)
+        return 0;
 
     set_user_nice(current, 5);
     while (!aml_hw->rxdesc->task_quit) {
@@ -136,11 +141,11 @@ void aml_task_init(struct aml_hw *aml_hw)
 
     AML_INFO("aml task init");
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0) // template solution for S905L3A
-    /* coverity[side_effect_free] - standard kernel interface */
+    /* coverity[USELESS_CALL] - ignore */
     AML_TASK_INIT(aml_hw, irqhdlr);
 #else
 #endif
-    /* coverity[side_effect_free] - standard kernel interface */
+    /* coverity[USELESS_CALL] - ignore */
     AML_TASK_INIT(aml_hw, rxdesc);
 }
 

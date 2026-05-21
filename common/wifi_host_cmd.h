@@ -64,6 +64,11 @@ struct mm_2g4_bandwidth {
     uint8_t enable_2g4_20m;
 };
 
+struct coex_custom_param {
+    int8_t  coex_rssi_step;
+    uint8_t coex_sink_mode;//bit0: enable cts rsp; bit1: bt in sink enter TDD; bit2:force send null data;
+};
+
 struct extra_ssid_param
 {
     /// Number of SSIDs to scan for

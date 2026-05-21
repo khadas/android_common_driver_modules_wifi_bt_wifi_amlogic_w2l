@@ -18,6 +18,7 @@
 #include "aml_log.h"
 #include "aml_pkt_filter.h"
 #include "aml_roku_custom.h"
+#include "aml_csi.h"
 
 static const char *sp_frame_status_trace[] = {
     [SP_STATUS_TX_START] = "[SP FRAME TX]",
@@ -384,6 +385,7 @@ static void aml_parse_dhcp(const u8 *frame, char *str, u32 strlen)
     unsigned int udp_len;
     int options_len;
     u16 len = 0;
+
     iph = (struct iphdr *)(frame + ETH_HLEN);
     iphdr_len = iph->ihl * 4;
     udph = (struct udphdr *)(frame + ETH_HLEN + iphdr_len);
@@ -407,7 +409,6 @@ static void aml_parse_dhcp(const u8 *frame, char *str, u32 strlen)
         const __u8 *options = (const __u8 *)dhcph + offsetof(struct dhcp_header, options);
         len += scnprintf(&str[len], strlen - len, "options:%s", aml_process_dhcp_options(options, options_len));
     }
-
     str[len] = '\0';
     return;
 }
@@ -443,7 +444,7 @@ u32 aml_filter_sp_data_frame(const u8 *frame, int len, const struct aml_vif *aml
     }
 
     //filter arp
-    if (ethhdr->h_proto == htons(ETH_P_ARP)) {
+    if ((ethhdr->h_proto == htons(ETH_P_ARP)) && (aml_vif->wdev.iftype != NL80211_IFTYPE_AP)) {
         const struct arphdr *arphdr = (const void *)(ethhdr + 1);
         const struct {  /* Ethernet ARP payload */
             unsigned char sha[ETH_ALEN]; /* sender hardware address  */
@@ -598,10 +599,6 @@ uint32_t aml_handle_action_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E s
                     vif->p2p_negotiation_state = P2P_NEG_SEND_NEG_CFM;
                 }
 
-                if ((oui_subtype != P2P_ACTION_GO_NEG_CFM) && (oui_subtype != P2P_ACTION_INVIT_RSP)) {
-                    ret |= AML_REPORT_NO_ACKED;
-                }
-
 #ifdef DRV_P2P_SCC_MODE
 
                 if ((sp_status == SP_STATUS_TX_START) && (len_diff != NULL)) {
@@ -616,7 +613,8 @@ uint32_t aml_handle_action_frame(struct aml_vif *vif, u8 *buf, AML_SP_STATUS_E s
                         if (sta_vif && sta_vif->sta.ap && (sta_vif->sta.ap->valid)) {
                             struct cfg80211_chan_def target_chdef;
                             target_chdef = vif->aml_hw->chanctx_table[sta_vif->ch_index].chan_def;
-
+                            if (!target_chdef.chan)
+                                return ret;
                             if ((target_chdef.chan->flags & IEEE80211_CHAN_RADAR)) {
                                 AML_WARN("dfs chan, skip change ie");
                             }

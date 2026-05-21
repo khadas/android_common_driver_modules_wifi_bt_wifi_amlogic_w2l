@@ -50,7 +50,6 @@ unsigned char wifi_in_rmmod;
 unsigned char  chip_en_access;
 extern unsigned char wifi_sdio_shutdown;
 extern unsigned char wifi_drv_rmmod_ongoing;
-extern struct aml_bus_state_detect bus_state_detect;
 extern struct aml_pm_type g_wifi_pm;
 extern unsigned char g_chip_function_ctrl;
 extern unsigned char g_wifi_in_insmod;
@@ -85,7 +84,6 @@ void chip_function_select_sdio(struct sdio_func *func) {
             break;
     }
 
-    AML_INFO("sdio pid is %04x, function ctrl:%02x\n", func->device, g_chip_function_ctrl);
 }
 
 struct sdio_func *aml_priv_to_func(int func_n)
@@ -265,7 +263,6 @@ int aml_sdio_probe(struct sdio_func *func, const struct sdio_device_id *id)
         //AML_INFO("func_num=%d, last func num=%d\n", func->num, FUNCNUM_SDIO_LAST);
         return 0;
     }
-    AML_INFO("sdio probe success, sdio block size=%d\n", func->cur_blksize);
 
     bus_state_detect.bus_err = 0;
     aml_sdio_init_base_addr();
@@ -433,7 +430,7 @@ int  aml_sdio_init(void)
 {
     int err = 0;
     if (g_sdio_driver_insmoded) {
-        AML_INFO("return g_sdio_driver_insmoded:%d", g_sdio_driver_insmoded);
+        AML_ERR("return g_sdio_driver_insmoded:%d", g_sdio_driver_insmoded);
         return 0;
     }
     //amlwifi_set_sdio_host_clk(200000000);//200MHZ
@@ -445,7 +442,6 @@ int  aml_sdio_init(void)
     sdio_clk_always_on(1);
 #elif defined(CONFIG_AML_SDIO_IRQ_VIA_GPIO)
     sdio_clk_always_on(0);
-    AML_INFO("aml sdio auto clk\n");
 #endif
 
     err = sdio_register_driver(&aml_sdio_driver);
@@ -570,7 +566,6 @@ int aml_sdio_insmod(void)
     }
 #endif
 
-    AML_INFO("start...\n");
     return 0;
 }
 

@@ -58,8 +58,6 @@ extern unsigned char g_sdio_after_porbe;
 extern unsigned char g_usb_after_probe;
 extern unsigned char wifi_drv_rmmod_ongoing;
 extern unsigned int trace_flag;
-extern struct aml_trace_nl_info g_trace_nl_info;
-extern struct log_file_info trace_log_file_info;
 
 #ifndef CONFIG_AML_FPGA_PCIE
 extern struct pcie_mem_map_struct pcie_ep_addr_range[PCIE_TABLE_NUM];
@@ -211,8 +209,6 @@ static int aml_plat_agc_download(struct aml_plat *aml_plat, u8* fw_addr)
     src = agc_ram;
     size = sizeof(agc_ram);
     dst = (u32 *)fw_addr;
-
-    AML_INFO("src addr %px, size %d\n", fw_addr, size);
 
     /* check potential platform bug on multiple stores vs memcpy */
     if (aml_bus_type == USB_MODE) {
@@ -606,7 +602,7 @@ static int aml_plat_agc_load(struct aml_plat *aml_plat)
     agc_ver = aml_plat_get_agc_load_version(aml_plat, rf);
 
     aml_plat_stop_agcfsm(aml_plat, agc_addr, &agc, clk_addr, &clk);
-    AML_INFO("agc_addr %x, agc %x clk_addr %x clk %x, agc_ver %x\n",
+    AML_DBG("agc_addr %x, agc %x clk_addr %x clk %x, agc_ver %x\n",
             agc_addr, agc, clk_addr, clk, agc_ver);
     ret = aml_plat_agc_download(aml_plat, AML_ADDR(aml_plat, AML_ADDR_SYSTEM, PHY_AGC_UCODE_ADDR));
     if (!ret && (agc_ver == 1)) {
@@ -821,7 +817,7 @@ int aml_platform_reset(struct aml_plat *aml_plat)
     /* the doc states that SOFT implies FPGA_B_RESET
      * adding FPGA_B_RESET is clearer */
     regval_aml = AML_REG_READ(aml_plat, AML_ADDR_SYSTEM, SYSCTRL_MISC_CNTL_ADDR);
-    AML_INFO(" offset %x regval %x\n", SYSCTRL_MISC_CNTL_ADDR, regval_aml);
+    AML_DBG(" offset %x regval %x\n", SYSCTRL_MISC_CNTL_ADDR, regval_aml);
     AML_REG_WRITE(SOFT_RESET | FPGA_B_RESET, aml_plat,
                    AML_ADDR_SYSTEM, SYSCTRL_MISC_CNTL_ADDR);
 
@@ -832,7 +828,7 @@ int aml_platform_reset(struct aml_plat *aml_plat)
     }
 
     regval_status = AML_REG_READ(aml_plat, AML_ADDR_AON, RG_PMU_A16);
-    AML_INFO(" before regval_status:%x\n", regval_status);
+    AML_DBG(" before regval_status:%x\n", regval_status);
     regval_status &= ~BIT(30);
     regval_status &= ~BIT(31);
     AML_REG_WRITE(regval_status, aml_plat, AML_ADDR_AON, RG_PMU_A16);
@@ -842,22 +838,21 @@ int aml_platform_reset(struct aml_plat *aml_plat)
     regval_aml = AML_REG_READ(aml_plat, AML_ADDR_SYSTEM, SYSCTRL_MISC_CNTL_ADDR);
     regval_cpu = AML_REG_READ(aml_plat, AML_ADDR_AON, RG_PMU_A22);
     regval_status = AML_REG_READ(aml_plat, AML_ADDR_AON, RG_PMU_A16);
-    AML_INFO(" regval_aml:%x, regval_cpu:%x, regval_status:%x\n", regval_aml, regval_cpu, regval_status);
+    AML_DBG(" regval_aml:%x, regval_cpu:%x, regval_status:%x\n", regval_aml, regval_cpu, regval_status);
 
     if (regval_aml & SOFT_RESET) {
-        AML_INFO("soft reset failed\n");
+        AML_ERR("soft reset failed\n");
         return -EIO;
     }
 
     if (aml_bus_type != USB_MODE) {
         if (!(regval_cpu & CPU_RESET)) {
-            AML_INFO("CPU reset failed\n");
+            AML_ERR("CPU reset failed\n");
             return -EIO;
         }
     }
 
     AML_REG_WRITE(regval_aml & ~FPGA_B_RESET, aml_plat, AML_ADDR_SYSTEM, SYSCTRL_MISC_CNTL_ADDR);
-    AML_FN_EXIT();
     mdelay(10);
     return 0;
 }
@@ -887,6 +882,7 @@ static void* aml_term_save_config(struct aml_plat *aml_plat)
         return NULL;
 
     reg_value = res;
+
     /* coverity[INFINITE_LOOP] - Condition "i < size" is always true so that the loop cannot exit.*/
     for (i = 0; i < size; i++) {
         *reg_value++ = AML_REG_READ(aml_plat, AML_ADDR_SYSTEM,
@@ -1056,8 +1052,12 @@ static int __aml_check_fw_compatibility(struct aml_hw *aml_hw, struct compatibil
 
 static int aml_check_fw_compatibility(struct aml_hw *aml_hw)
 {
-    struct compatibility_tag *comp_info = (struct compatibility_tag *)&aml_hw->ipc_env->shared->comp_info;
+    struct compatibility_tag *comp_info = NULL;
 
+    if (!aml_hw->ipc_env)
+        return 1;
+
+    comp_info = (struct compatibility_tag *)&aml_hw->ipc_env->shared->comp_info;
     if (aml_bus_type == PCIE_MODE) {
         if ((atomic_read(&g_wifi_pm.bus_suspend_cnt) != 0) || g_pci_shutdown) {
             AML_ERR("aml_check_fw_compatibility,bus_suspend_cnt = %x, g_pci_shutdown = %x\n",
@@ -1151,7 +1151,6 @@ static unsigned int bbpll_start(struct aml_plat *aml_plat)
     //4.check PLL status
     rg_dpll_a6.data = AML_REG_READ(aml_plat, AML_ADDR_AON, RG_DPLL_A6);
     if (rg_dpll_a6.b.ro_bbpll_done == 1) {
-        AML_INFO("bbpll done !\n");
         return 1;
     }
     else
@@ -1251,7 +1250,9 @@ static inline struct task_struct *aml_kthread_run(int (*threadfn)(void *data), v
                                                   const char *name, int cpu)
 {
     struct task_struct *task;
-
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+    struct cpumask mask;
+#endif
     if (cpu >= 0)
         task = kthread_create(threadfn, data, "%s@%u", name, cpu);
     else
@@ -1261,9 +1262,25 @@ static inline struct task_struct *aml_kthread_run(int (*threadfn)(void *data), v
         return NULL;
     }
 
-    if (cpu >= 0)
+  if (cpu >= 0) {
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0)
         kthread_bind(task, cpu);
+#else
+        /*get all CPUs on android16*/
+        cpumask_copy(&mask, cpu_online_mask);
+        /*clear CPU0 on android16*/
+        if (cpu >= 1)
+            cpumask_clear_cpu(0, &mask);
 
+        if (cpumask_empty(&mask)) {
+            AML_ERR("No CPUs available after removing CPU 0\n");
+            return NULL;
+        }
+        kthread_bind_mask(task, &mask);
+        AML_INFO("Thread bound to CPUs: %*pbl\n", cpumask_pr_args(&mask));
+
+#endif
+    }
     wake_up_process(task);
     return task;
 }
@@ -1286,7 +1303,11 @@ static int aml_sdio_usb_create_thread(struct aml_hw *aml_hw)
 
     sema_init(&aml_hw->aml_tx_sem, 0);
     aml_hw->aml_tx_task_quit = 0;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+    aml_hw->aml_tx_task = aml_kthread_run(aml_tx_task, aml_hw, "aml_tx_task", rx_cpu);
+#else
     aml_hw->aml_tx_task = aml_kthread_run(aml_tx_task, aml_hw, "aml_tx_task", -1);
+#endif
     if (!aml_hw->aml_tx_task)
         return -1;
 
@@ -1298,7 +1319,11 @@ static int aml_sdio_usb_create_thread(struct aml_hw *aml_hw)
 
     sema_init(&aml_hw->aml_txcfm_sem, 0);
     aml_hw->aml_txcfm_task_quit = 0;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+    aml_hw->aml_txcfm_task = aml_kthread_run(aml_tx_cfm_task, aml_hw, "aml_txcfm_task", rx_cpu);
+#else
     aml_hw->aml_txcfm_task = aml_kthread_run(aml_tx_cfm_task, aml_hw, "aml_txcfm_task", -1);
+#endif
     if (!aml_hw->aml_txcfm_task)
         return -1;
 
@@ -1374,11 +1399,12 @@ static int __aml_cpufreq_boost_update(struct aml_hw *aml_hw)
         } else if (!freq_qos_request_active(req)) {
             struct cpufreq_policy *policy = cpufreq_cpu_get(cpu);
 
-            if (IS_ERR_OR_NULL(policy))
+            if (IS_ERR_OR_NULL(policy)) {
                 AML_ERR("CPU%d: policy not ready\n", cpu);
-            else
-                ret = freq_qos_add_request(&policy->constraints, req,
-                                           FREQ_QOS_MIN, cpufreq_quick_get_max(cpu));
+                continue;
+            }
+            ret = freq_qos_add_request(&policy->constraints, req,
+                                       FREQ_QOS_MIN, cpufreq_quick_get_max(cpu));
             if (ret < 0)
                 AML_ERR("CPU%d: failed to add min-freq constraint (%d)\n", cpu, ret);
 
@@ -1434,7 +1460,6 @@ int aml_cpufreq_boost_remove(struct aml_hw *aml_hw)
 }
 
 extern int coex_flag;
-extern char g_cmd_index;
 static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
 {
     u8 *shared_ram;
@@ -1446,8 +1471,6 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
     unsigned int sram_data;
     int wait_cnt = 0;
     uint32_t usb_mode = 0;
-
-    AML_FN_ENTRY();
 
     if (aml_plat->enabled)
         return 0;
@@ -1484,7 +1507,7 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
 
 #ifndef CONFIG_PT_MODE
     usb_mode = AML_REG_READ(aml_hw->plat, 0, HOST_USB_2T_MODE_REG);
-    AML_INFO("usb_mode:%d\n", usb_mode);
+    AML_DBG("usb_mode:%d\n", usb_mode);
 
     if (usb_mode != USB_2T_MODE) {
         if (!ret) {
@@ -1492,10 +1515,10 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
             if (aml_bus_type == SDIO_MODE)
                 aml_bus_state_detect_deinit();
 #endif
-            AML_INFO("bbpll init fail, ret:%d!\n", ret);
+            AML_ERR("bbpll init fail, ret:%d!\n", ret);
             return -1;
         } else {
-            AML_INFO("bbpll init success!\n");
+            AML_DBG("bbpll init success!\n");
         }
     }
 #endif
@@ -1546,7 +1569,7 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
         AML_REG_WRITE(0x00070000, aml_plat, AML_ADDR_AON, RG_PMU_A22);
     }
 #endif
-    g_cmd_index = (HOST_CMD_COUNT + 1);
+    aml_download_cmd_ctrl_init();
 
     shared_ram = (u8 *)SHARED_RAM_SDIO_START_ADDR;
     if ((ret = aml_ipc_init(aml_hw, shared_ram, shared_host_rxbuf, shared_host_rxdesc)))
@@ -1568,8 +1591,6 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
         wait_cnt++;
         if (wait_cnt > 50) {//about 1s
             AML_ERR("error found! start FW fail! sram:%08x\n", sram_data);
-            /*coverity[UNUSED_VALUE] --stored value is not used.*/
-            wait_cnt = 0;
             return -1;
         }
     };
@@ -1674,7 +1695,6 @@ static int aml_sdio_usb_platform_on(struct aml_hw *aml_hw, void *config)
     if (aml_bus_type == USB_MODE) {
         aml_tcp_delay_ack_init(aml_hw);
     }
-    AML_INFO("end\n");
     return 0;
 }
 
@@ -2050,11 +2070,12 @@ static u32 aml_usb_ack_irq(struct aml_hw *aml_hw)
     if (bus_state_detect.bus_err)
         return 0;
 
-    fw_rx_head = __le32_to_cpu(aml_hw->usb->fw_ptrs[0]);
-    istatus = __le32_to_cpu(aml_hw->usb->fw_ptrs[1]);
-
-    /* reset the cache of interrupt status to prevent the caller dead-loop */
-    aml_hw->usb->fw_ptrs[1] = 0;
+    if (aml_hw->usb) {
+        fw_rx_head = __le32_to_cpu(aml_hw->usb->fw_ptrs[0]);
+        istatus = __le32_to_cpu(aml_hw->usb->fw_ptrs[1]);
+        /* reset the cache of interrupt status to prevent the caller dead-loop */
+        aml_hw->usb->fw_ptrs[1] = 0;
+    }
 
     if (aml_sdio_usb_fw_rx_head_ind(&aml_hw->rx, fw_rx_head))
         return 0;
@@ -2120,10 +2141,8 @@ static int wifi_reboot_fn(struct notifier_block *nb, unsigned long action, void 
     if (aml_bus_type == PCIE_MODE)
         g_pci_msg_suspend = 1;
 
-#ifdef CONFIG_USB_HOTPLUG
     bus_state_detect.auc_wifi_enable_func = NULL;
     bus_state_detect.auc_wifi_disable_func = NULL;
-#endif
 
     return NOTIFY_OK;
 }
@@ -2140,14 +2159,12 @@ int aml_platform_register_usb_drv(void)
     void *drv_data = NULL;
 
     if (!auc_driver_insmoded) {
-        ret = aml_usb_insmod();
+        aml_usb_insmod();
     }
     if ((!g_usb_after_probe) || wifi_drv_rmmod_ongoing) {
          AML_INFO("***** please confirm whether the usb is probe or w2_comm.ko rmmod success last time\n");
          return -ENODEV;
     }
-
-    AML_FN_ENTRY();
 
     aml_plat = kzalloc(sizeof(struct aml_plat), GFP_KERNEL);
     if (!aml_plat)
@@ -2159,7 +2176,6 @@ int aml_platform_register_usb_drv(void)
     aml_plat->get_address = aml_get_address;
     aml_plat->ack_irq = aml_usb_ack_irq;
 
-    /*coverity[value_overwrite]*/
     ret = aml_platform_init(aml_plat, &drv_data);
     dev_set_drvdata(&g_udev->dev, drv_data);
     register_reboot_notifier(&wifinotifier);
@@ -2252,8 +2268,7 @@ int aml_platform_register_sdio_drv(void)
     struct sdio_func *func = aml_priv_to_func(SDIO_FUNC7);
 
     if (!g_sdio_driver_insmoded) {
-        /*coverity[UNUSED_VALUE] -- stored value is overwritten before it can be used.*/
-        ret = aml_sdio_init();
+        aml_sdio_init();
     }
     if ((!g_sdio_after_porbe) ||
          wifi_drv_rmmod_ongoing) {

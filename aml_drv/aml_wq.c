@@ -28,7 +28,6 @@ static inline struct aml_wq *aml_wq_get(struct aml_hw *aml_hw)
     struct aml_wq *aml_wq;
 
     spin_lock_bh(&aml_hw->wq_lock);
-    /* coverity[overrun-local] --ignore */
     aml_wq = list_first_entry_or_null(&aml_hw->work_list, struct aml_wq, list);
     if (aml_wq)
         list_del(&aml_wq->list);
@@ -118,8 +117,7 @@ int aml_wq_do_data(int (*fn)(struct aml_hw *aml_hw, void *data, int len),
 
 int aml_wq_init(struct aml_hw *aml_hw)
 {
-    AML_INFO("workqueue init");
-    /* coverity[side_effect_free] - standard kernel interface */
+    /* coverity[USELESS_CALL] - standard kernel interface */
     spin_lock_init(&aml_hw->wq_lock);
     /* coverity[missing_lock] - init donot get lock */
     INIT_LIST_HEAD(&aml_hw->work_list);
@@ -144,6 +142,7 @@ void aml_wq_deinit(struct aml_hw *aml_hw)
     cancel_work_sync(&aml_hw->work);
 
     spin_lock_bh(&aml_hw->wq_lock);
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry_safe(aml_wq, tmp, &aml_hw->work_list, list) {
         list_del(&aml_wq->list);
         kfree(aml_wq);

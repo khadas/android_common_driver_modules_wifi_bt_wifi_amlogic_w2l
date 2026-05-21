@@ -57,6 +57,7 @@ static int aml_rps_map_set(struct netdev_rx_queue *queue, uint32_t cpu_mask)
         return err;
     }
 
+    /* coverity[UNINIT], list is init in other function */
     map = kzalloc(max_t(unsigned int,
                 RPS_MAP_SIZE(cpumask_weight(mask)), L1_CACHE_BYTES), GFP_KERNEL);
     if (!map) {
@@ -77,7 +78,6 @@ static int aml_rps_map_set(struct netdev_rx_queue *queue, uint32_t cpu_mask)
 
     mutex_lock(&rps_map_mutex);
     old_map = rcu_dereference_protected(queue->rps_map, mutex_is_locked(&rps_map_mutex));
-    /* coverity[overrun-local] , because of [] */
     rcu_assign_pointer(queue->rps_map, map);
     if (map)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
@@ -232,7 +232,6 @@ static int aml_rps_dev_flow_table_set(struct netdev_rx_queue *queue, unsigned lo
     spin_lock(&rps_dev_flow_lock);
     old_table = rcu_dereference_protected(queue->rps_flow_table,
             lockdep_is_held(&rps_dev_flow_lock));
-    /* coverity[overrun-local] , because of [] */
     rcu_assign_pointer(queue->rps_flow_table, table);
     spin_unlock(&rps_dev_flow_lock);
 
@@ -275,7 +274,6 @@ static int aml_rps_sock_flow_sysctl_set(unsigned int size)
         AML_INFO("size is large %d\n", size);
         return -EINVAL;
     }
-    /* coverity[CONSTANT_EXPRESSION_RESULT] */
     size = (unsigned int)roundup_pow_of_two(size);
     if (size != orig_size && size > 0) {
         sock_table = vmalloc(sizeof(u32) * (size + 1)/*RPS_SOCK_FLOW_TABLE_SIZE(size)*/);
@@ -285,10 +283,8 @@ static int aml_rps_sock_flow_sysctl_set(unsigned int size)
             return -ENOMEM;
         }
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 9, 0)
-        /* coverity[CONSTANT_EXPRESSION_RESULT] */
         net_hotdata.rps_cpu_mask = (unsigned int)roundup_pow_of_two(nr_cpu_ids) - 1;
 #else
-        /* coverity[CONSTANT_EXPRESSION_RESULT] */
         rps_cpu_mask = (unsigned int)roundup_pow_of_two(nr_cpu_ids) - 1;
 #endif
         sock_table->mask = size - 1;
@@ -302,7 +298,6 @@ static int aml_rps_sock_flow_sysctl_set(unsigned int size)
         /* coverity[overrun-local] , because of ents[0] */
         sock_table->ents[i] = RPS_NO_CPU;
 
-    /* coverity[overrun-local] , because of ents[0] */
     rcu_assign_pointer(orig_sock_table, sock_table);
     if (sock_table) {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)

@@ -100,7 +100,7 @@ static void aml_send_tcp_ack(struct aml_tcp_ack_tx *tx_info)
     if (unlikely(sw_txhdr == NULL))
         goto free;
     skb = tx_info->skb;
-    if (unlikely(skb == NULL))
+    if (unlikely((skb == NULL) || (skb->data == NULL)))
         goto free;
     tid = skb->priority;
     txq = aml_txq_sta_get(tx_info->sta, tid, aml_hw);
@@ -187,14 +187,12 @@ static void aml_send_tcp_ack(struct aml_tcp_ack_tx *tx_info)
     }
 
     if (aml_bus_type != PCIE_MODE) {
-        /* coverity[dereference] */
         AML_RLMT_INFO("ethertype:0x%04x, credits:%d, tid:%d, vif_idx:%d\n",
                   cpu_to_be16(desc->host.ethertype), txq->credits, desc->host.tid, desc->host.vif_idx);
     }
 
     /* queue the buffer */
     spin_lock_bh(&aml_hw->tx_lock);
-    /* coverity[dereference] */
     if (txq->idx == TXQ_INACTIVE) {
         AML_RLMT_ERR("Get txq idx is inactive after spin_lock_bh	\n");
         //"do not push and process it with kernel list lib it whill be re-pull out and used this freed buf"
@@ -286,7 +284,7 @@ static int aml_tcp_sess_find(struct aml_tcp_sess_mgr *ack_mgr,
             ret = -1;
 
             pkt_info_temp = &tcp_info->pkt_info;
-            /* coverity[missing_lock] */
+            /* coverity[MISSING_LOCK] */
             if (tcp_info->busy &&
                pkt_info_temp->dest == pkt_info->dest &&
                pkt_info_temp->source == pkt_info->source &&
@@ -347,11 +345,9 @@ static int aml_get_tcp_ack_info(struct net_device *ndev, struct tcphdr *tcphdr, 
                             *ptr = *ptr - 1;
                         }
                         else if (ws != 0) {
-                            /* coverity[overflow_const]*/
                            *ptr = ws - 1;
                         }
 #endif
-                        /* coverity[overflow_const]*/
                         *win_scale = (1 << (*ptr));
                     }
                     break;
@@ -398,7 +394,7 @@ static int aml_check_tcp_ack_type(struct aml_vif *aml_vif, unsigned char *data,
             /* coverity[tainted_data] */
             ret = aml_get_tcp_ack_info(aml_vif->ndev, tcphdr, tcp_tot_len, win_scale);
             tcphdr->check = 0;
-            /* coverity[lower_bounds] */
+            /* coverity[TAINTED_SCALAR] */
             tcphdr->check = tcp_checksum(tcphdr, ntohs(iphdr->tot_len) - iphdr->ihl * 4, iphdr->saddr, iphdr->daddr);
         }
         return 0;
@@ -447,7 +443,7 @@ static int aml_alloc_tcp_sess(struct aml_tcp_sess_mgr *ack_mgr)
         do {
             start = read_seqbegin(&tcp_info->seqlock);
             ret = -1;
-            /* coverity[missing_lock] */
+            /* coverity[MISSING_LOCK] */
             if (!tcp_info->busy) {
                 ack_mgr->free_index = -1;
                 ack_mgr->used_num++;
@@ -492,7 +488,7 @@ void aml_tcp_delay_ack_init(struct aml_hw *aml_hw)
 
     memset(ack_mgr, 0, sizeof(struct aml_tcp_sess_mgr));
     ack_mgr->aml_hw = aml_hw;
-    /* coverity[side_effect_free] */
+    /* coverity[USELESS_CALL] - ignore */
     spin_lock_init(&ack_mgr->lock);
     atomic_set(&ack_mgr->max_timeout, MAX_TCP_ACK_TIMEOUT);
     if (aml_bus_type == SDIO_MODE) {
@@ -502,15 +498,15 @@ void aml_tcp_delay_ack_init(struct aml_hw *aml_hw)
     }
     atomic_set(&ack_mgr->dynamic_adjust, 0);
     ack_mgr->last_time = jiffies;
-    /* coverity[missing_lock] */
+    /* coverity[MISSING_LOCK] - ignore */
     ack_mgr->total_drop_cnt = 0;
     ack_mgr->timeout = msecs_to_jiffies(TCK_SESS_TIMEOUT_TIME);
     for (i = 0; i < AML_TCP_SESS_NUM; i++) {
         tcp_info = &ack_mgr->tcp_info[i];
         tcp_info->index = i;
-        /* coverity[side_effect_free] */
+        /* coverity[USELESS_CALL] - ignore */
         seqlock_init(&tcp_info->seqlock);
-        /* coverity[missing_lock] */
+        /* coverity[MISSING_LOCK] - ignore */
         tcp_info->last_time = jiffies;
         tcp_info->timeout = msecs_to_jiffies(TCK_SESS_TIMEOUT_TIME);
         timer_setup(&tcp_info->timer, aml_tcp_ack_timeout, 0);
@@ -588,7 +584,7 @@ static int aml_replace_tcp_ack(struct sk_buff *skb,
             ret = 1;
             tcp_info->skb = skb;
             if (!timer_pending(&tcp_info->timer)) {
-                /* coverity[unchecked_value] */
+                /* coverity[CHECKED_RETURN] */
                 mod_timer(&tcp_info->timer, (jiffies + msecs_to_jiffies(atomic_read(&ack_mgr->max_timeout))));
             }
         }
@@ -647,7 +643,7 @@ int aml_filter_tx_tcp_ack(struct net_device *dev,
     struct aml_tcp_sess_info *tcp_info;
     struct aml_tcp_sess_mgr *ack_mgr = &aml_hw->ack_mgr;
 
-    if (skb->len > MAX_TCP_ACK_LEN)
+    if ((skb->len > MAX_TCP_ACK_LEN) || !skb->data)
         return 0;
 
     aml_tcp_sess_ageout(ack_mgr);
@@ -665,17 +661,17 @@ int aml_filter_tx_tcp_ack(struct net_device *dev,
     if (index >= 0) {
         tcp_info = ack_mgr->tcp_info + index;
 
-        /* coverity[missing_lock] */
+        write_seqlock_bh(&tcp_info->seqlock);
         if ((ack_mgr->win_scale != 0) && (tcp_info->win_scale != ack_mgr->win_scale)) {
-            write_seqlock_bh(&tcp_info->seqlock);
-            /* coverity[thread1_overwrites_value_in_field] */
             tcp_info->win_scale = ack_mgr->win_scale;
-            write_sequnlock_bh(&tcp_info->seqlock);
         }
+        write_sequnlock_bh(&tcp_info->seqlock);
 
         if (type > 0) {
-            /* coverity[missing_lock] */
+            write_seqlock_bh(&tcp_info->seqlock);
             win = tcp_info->win_scale * pkt_info.win;
+            write_sequnlock_bh(&tcp_info->seqlock);
+
             if (win < (ack_mgr->ack_winsize * SIZE_KB))
                 type = 2;
             ret = aml_replace_tcp_ack(skb, ack_mgr, tcp_info, &pkt_info, type);
@@ -715,7 +711,7 @@ int aml_filter_tx_tcp_ack(struct net_device *dev,
         tcp_info->sta = sta;
         tcp_info->aml_vif = aml_vif;
         if (!timer_pending(&tcp_info->timer)) {
-            /* coverity[unchecked_value] */
+            /* coverity[CHECKED_RETURN] */
             mod_timer(&tcp_info->timer, (jiffies + msecs_to_jiffies(atomic_read(&ack_mgr->max_timeout))));
         }
         pkt_info_ptr = &tcp_info->pkt_info;

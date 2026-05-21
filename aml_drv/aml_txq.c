@@ -122,9 +122,10 @@ struct aml_txq *aml_txq_sta_get(struct aml_sta *sta, u8 tid, struct aml_hw *aml_
 
 struct aml_txq *aml_txq_vif_get(struct aml_vif *vif, u8 type)
 {
+    if (vif->aml_hw->txq == NULL)
+        return NULL;
     if (type > NX_UNK_TXQ_TYPE)
         type = NX_BCMC_TXQ_TYPE;
-
     return &vif->aml_hw->txq[aml_txq_vif_idx(vif, type)];
 }
 
@@ -207,7 +208,7 @@ static void aml_txq_init(struct aml_txq *txq, int idx, u8 status,
     txq->amsdu_len = 0;
 #endif /* CONFIG_AML_AMSDUS_TX */
 #endif /* CONFIG_AML_SOFTMAC */
-    /* coverity[side_effect_free] - standard kernel interface */
+    /* coverity[USELESS_CALL] - ignore */
     spin_lock_init(&txq->txq_lock);
 }
 
@@ -228,6 +229,8 @@ void aml_txq_drop_skb(struct aml_txq *txq, struct sk_buff *skb, struct aml_hw *a
     if (retry_packet)
         AML_INFO("retry packet unlink skb list from txq");
     skb_unlink(skb, &txq->sk_list);
+    if (!skb->data)
+        return;
 
     sw_txhdr = ((struct aml_txhdr *)skb->data)->sw_hdr;
 
@@ -239,6 +242,7 @@ void aml_txq_drop_skb(struct aml_txq *txq, struct sk_buff *skb, struct aml_hw *a
 #ifdef CONFIG_AML_AMSDUS_TX
     if (sw_txhdr->desc.api.host.packet_cnt > 1) {
         struct aml_amsdu_txhdr *amsdu_txhdr, *next;
+        /* coverity[NULL_FIELD], INIT_LIST_HEAD(&sw_txhdr->amsdu.hdrs) is done in driver init */
         list_for_each_entry_safe(amsdu_txhdr, next, &sw_txhdr->amsdu.hdrs, list) {
             aml_ipc_buf_a2e_release(aml_hw, &amsdu_txhdr->ipc_data);
             dev_kfree_skb_any(amsdu_txhdr->skb);
@@ -371,7 +375,8 @@ void aml_txq_vif_init(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     txq = aml_txq_vif_get(aml_vif, NX_BCMC_TXQ_TYPE);
     idx = aml_txq_vif_idx(aml_vif, NX_BCMC_TXQ_TYPE);
     sta = aml_hw->sta_table + aml_vif->ap.bcmc_index;
-    aml_txq_init(txq, idx, status, &aml_hw->hwq[AML_HWQ_BE], 0,
+    if (txq)
+        aml_txq_init(txq, idx, status, &aml_hw->hwq[AML_HWQ_BE], 0,
                   aml_hw->sta_table + aml_vif->ap.bcmc_index, aml_vif->ndev);
     if (sta) {
         sta->txq_en = 1;
@@ -379,7 +384,8 @@ void aml_txq_vif_init(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
 
     txq = aml_txq_vif_get(aml_vif, NX_UNK_TXQ_TYPE);
     idx = aml_txq_vif_idx(aml_vif, NX_UNK_TXQ_TYPE);
-    aml_txq_init(txq, idx, status, &aml_hw->hwq[AML_HWQ_VO], TID_MGT,
+    if (txq)
+        aml_txq_init(txq, idx, status, &aml_hw->hwq[AML_HWQ_VO], TID_MGT,
                   NULL, aml_vif->ndev);
 
 #endif /* CONFIG_AML_SOFTMAC */
@@ -495,8 +501,10 @@ void aml_txq_unk_vif_init(struct aml_vif *aml_vif)
 
     txq = aml_txq_vif_get(aml_vif, NX_UNK_TXQ_TYPE);
     idx = aml_txq_vif_idx(aml_vif, NX_UNK_TXQ_TYPE);
-    aml_txq_deinit(aml_hw,txq);
-    aml_txq_init(txq, idx, 0, &aml_hw->hwq[AML_HWQ_VO], TID_MGT, NULL, aml_vif->ndev);
+    if (txq) {
+        aml_txq_deinit(aml_hw,txq);
+        aml_txq_init(txq, idx, 0, &aml_hw->hwq[AML_HWQ_VO], TID_MGT, NULL, aml_vif->ndev);
+    }
 }
 
 /**
@@ -522,8 +530,11 @@ void aml_txq_unk_vif_deinit(struct aml_vif *aml_vif)
 void aml_txq_offchan_init(struct aml_vif *aml_vif)
 {
     struct aml_hw *aml_hw = aml_vif->aml_hw;
-    struct aml_txq *txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
+    struct aml_txq *txq = NULL;
+    if (!aml_hw->txq)
+        return;
 
+    txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
     aml_txq_init(txq, NX_OFF_CHAN_TXQ_IDX, AML_TXQ_STOP_CHAN,
                   &aml_hw->hwq[AML_HWQ_VO], TID_MGT, NULL, aml_vif->ndev);
 }
@@ -539,8 +550,8 @@ void aml_txq_offchan_init(struct aml_vif *aml_vif)
 void aml_txq_offchan_deinit(struct aml_vif *aml_vif)
 {
     struct aml_hw *aml_hw = aml_vif->aml_hw;
-
-    aml_txq_deinit(aml_hw, &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX]);
+    if (aml_hw->txq)
+        aml_txq_deinit(aml_hw, &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX]);
 }
 
 
@@ -609,6 +620,8 @@ static bool aml_txq_drop_old_traffic(struct aml_txq *txq, struct aml_hw *aml_hw,
             retry_packet--;
             continue;
         }
+        if (!skb->data)
+            continue;
 
         sw_txhdr = ((struct aml_txhdr *)skb->data)->sw_hdr;
 
@@ -678,11 +691,14 @@ static void aml_txq_drop_dump(struct aml_vif *vif, const char *txq_name)
     struct aml_txq *txq = NULL;
     int tid;
     bool trigger = true;
-    AML_ERR("VIF%d/%s: Dropped packet(s) in %s TXQ(s)\n",
+    if (vif->ndev)
+        AML_ERR("VIF%d/%s: Dropped packet(s) in %s TXQ(s)\n",
             vif->vif_index, vif->ndev->name, txq_name);
 
-    /* coverity[missing_lock] */
-    AML_ERR("tot_page_num=%d, free_page_num=%d\n", vif->aml_hw->g_tx_param.tot_page_num, vif->aml_hw->g_tx_param.tx_page_free_num);
+    /* coverity[MISSING_LOCK] */
+    if (vif->aml_hw->ipc_env)
+        AML_ERR("tot_page_num=%d, free_page_num=%d, host_cfm_idx:%d\n",
+            vif->aml_hw->g_tx_param.tot_page_num, vif->aml_hw->g_tx_param.tx_page_free_num, vif->aml_hw->ipc_env->txcfm_idx);
     aml_wq_do_ptr(aml_vif_txqs_dump, vif->aml_hw, vif);
 
 #ifdef CONFIG_AML_RECOVERY
@@ -701,6 +717,7 @@ static void aml_txq_drop_dump(struct aml_vif *vif, const char *txq_name)
         && (AML_VIF_TYPE(vif) ==  NL80211_IFTYPE_P2P_GO)) {
         if (!list_empty(&vif->ap.sta_list)) {
             struct aml_sta *sta, *tmp;
+            /* coverity[NULL_FIELD], INIT_LIST_HEAD(&vif->ap.sta_list) is done in driver init */
             list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
                 if (sta->valid) {
                     foreach_sta_txq_safe(sta, txq, tid, vif->aml_hw) {
@@ -739,6 +756,7 @@ static bool aml_txq_drop_ap_vif_old_traffic(struct aml_vif *vif)
      */
     spin_lock_bh(&vif->vif_lock);
     if (vif->ap.sta_list.next) {
+        /* coverity[NULL_FIELD], INIT_LIST_HEAD(&vif->ap.sta_list) is done in driver init */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             struct aml_txq *txq = NULL;
             int tid;
@@ -815,7 +833,7 @@ static void aml_txq_cleanup_timer_cb(struct timer_list *t)
         AML_INFO("drv is in suspend, do not clean up txq\n");
         return;
     }
-
+    /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->vifs) is done in driver init */
     list_for_each_entry_safe(vif, vif_tmp, &aml_hw->vifs, list) {
         switch (AML_VIF_TYPE(vif)) {
             case NL80211_IFTYPE_AP:
@@ -858,6 +876,8 @@ void aml_txq_start_cleanup_timer(struct aml_hw *aml_hw, struct aml_sta *sta)
 void aml_txq_prepare(struct aml_hw *aml_hw)
 {
     int i;
+    if (!aml_hw->txq)
+        return;
 
     for (i = 0; i < NX_NB_TXQ; i++) {
         aml_hw->txq[i].idx = TXQ_INACTIVE;
@@ -1124,6 +1144,7 @@ void aml_txq_vif_for_each_sta(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     case NL80211_IFTYPE_P2P_GO:
     {
         struct aml_sta *sta, *tmp;
+        /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_vif->ap.sta_list) is done in driver init */
         list_for_each_entry_safe(sta, tmp, &aml_vif->ap.sta_list, list) {
             f(sta, reason, aml_hw);
         }
@@ -1261,8 +1282,11 @@ end:
  */
 void aml_txq_offchan_start(struct aml_hw *aml_hw)
 {
-    struct aml_txq *txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
+    struct aml_txq *txq = NULL;
+    if (!aml_hw->txq)
+        return;
 
+    txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
     spin_lock_bh(&aml_hw->tx_lock);
     aml_txq_start(txq, AML_TXQ_STOP_CHAN);
     spin_unlock_bh(&aml_hw->tx_lock);
@@ -1288,6 +1312,8 @@ void aml_txq_sta_switch_vif(struct aml_sta *sta, struct aml_vif *old_vif,
     struct aml_hw *aml_hw = new_vif->aml_hw;
     struct aml_txq *txq;
     int i;
+    if (!new_vif->ndev)
+        return;
 
     /* start TXQ on the new interface, and update ndev field in txq */
     if (!netif_carrier_ok(new_vif->ndev))
@@ -1371,7 +1397,7 @@ int aml_txq_queue_skb(struct sk_buff *skb, struct aml_txq *txq,
 #ifdef CONFIG_AML_FULLMAC
     /* If too many buffer are queued for this TXQ stop netdev queue */
     if ((txq->ndev_idx != NDEV_NO_TXQ) &&
-        (skb_queue_len(&txq->sk_list) > AML_NDEV_FLOW_CTRL_STOP)) {
+        (skb_queue_len(&txq->sk_list) > ((aml_hw->mod_params->wfa_en && aml_hw->twt_en) ? AML_NDEV_FLOW_CTRL_STOP_FOR_WFA_TWT : AML_NDEV_FLOW_CTRL_STOP))) {
         txq->status |= AML_TXQ_NDEV_FLOW_CTRL;
         netif_stop_subqueue(txq->ndev, txq->ndev_idx);
         trace_txq_flowctrl_stop(txq);
@@ -1748,7 +1774,7 @@ void aml_hwq_process(struct aml_hw *aml_hw, struct aml_hwq *hwq)
     mu_enable = aml_txq_take_mu_lock(aml_hw);
     if (!mu_enable)
         credit_map = ALL_HWQ_MASK - 1;
-
+    /* coverity[NULL_FIELD], INIT_LIST_HEAD(&hwq->list) is done in driver init */
     list_for_each_entry_safe(txq, next, &hwq->list, sched_list) {
         struct aml_txhdr *txhdr = NULL;
         struct sk_buff_head sk_list_push;
@@ -1784,7 +1810,7 @@ void aml_hwq_process(struct aml_hw *aml_hw, struct aml_hwq *hwq)
         txq_empty = aml_txq_get_skb_to_push(aml_hw, hwq, txq, user,
                                              &sk_list_push);
 
-        while ((skb = __skb_dequeue(&sk_list_push)) != NULL) {
+        while ((skb = __skb_dequeue(&sk_list_push)) != NULL && skb->data) {
             txhdr = (struct aml_txhdr *)skb->data;
             aml_tx_push(aml_hw, txhdr, 0);
         }
@@ -1835,7 +1861,7 @@ void aml_hwq_process(struct aml_hw *aml_hw, struct aml_hwq *hwq)
 
         /* restart netdev queue if number of queued buffer is below threshold */
         if (unlikely(txq->status & AML_TXQ_NDEV_FLOW_CTRL) &&
-            skb_queue_len(&txq->sk_list) < AML_NDEV_FLOW_CTRL_RESTART) {
+            skb_queue_len(&txq->sk_list) < ((aml_hw->mod_params->wfa_en && aml_hw->twt_en) ? AML_NDEV_FLOW_CTRL_RESTART_FOR_WFA_TWT : AML_NDEV_FLOW_CTRL_RESTART)) {
             txq->status &= ~AML_TXQ_NDEV_FLOW_CTRL;
             netif_wake_subqueue(txq->ndev, txq->ndev_idx);
             trace_txq_flowctrl_restart(txq);
@@ -1953,7 +1979,7 @@ int aml_unktxq_is_empty(struct aml_vif *aml_vif)
     }
     txq = aml_txq_vif_get(aml_vif, NX_UNK_TXQ_TYPE);
     for (i = 0; i < CONFIG_USER_MAX ; i++) {
-        if (txq->pkt_pushed[i]) {
+        if (txq && txq->pkt_pushed[i]) {
             return 0;
         }
     }
@@ -1969,7 +1995,7 @@ int aml_bcmctxq_is_empty(struct aml_vif *aml_vif)
     }
     txq = aml_txq_vif_get(aml_vif, NX_BCMC_TXQ_TYPE);
     for (i = 0; i < CONFIG_USER_MAX ; i++) {
-        if (txq->pkt_pushed[i]) {
+        if (txq && txq->pkt_pushed[i]) {
             return 0;
         }
     }

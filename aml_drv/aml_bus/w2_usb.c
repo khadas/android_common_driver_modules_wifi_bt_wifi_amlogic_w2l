@@ -143,10 +143,8 @@ int auc_bulk_msg(struct usb_device *usb_dev, unsigned int pipe,
     ret = usb_bulk_msg(usb_dev, pipe, data, len, actual_length, timeout);
 #ifdef CONFIG_AML_RECOVERY
     if (ret && !bus_state_detect.bus_err) {
-    #ifdef CONFIG_USB_HOTPLUG
         if (bus_state_detect.usb_unplug)
             aml_usb_set_bus_err(1);
-    #endif
         if ((bus_state_detect.is_drv_load_finished) && (!bus_state_detect.is_recy_ongoing)) {
             aml_usb_set_bus_err(1);
             AML_ERR("bus error(%d), will do reovery later\n", ret);
@@ -888,6 +886,96 @@ struct aml_hwif_usb *aml_usb_priv(void)
     return &g_hwif_usb;
 }
 
+struct usb_sg_request_ex {
+    struct usb_sg_request *sgr;
+    struct timer_list timer;
+    int timed_out;
+};
+
+static void aml_usb_sg_cancel(struct usb_sg_request *io)
+{
+#if defined(CFG80211_VANILLA) || (LINUX_VERSION_CODE & 0xffffff00) != KERNEL_VERSION(6, 12, 0)
+    usb_sg_cancel(io);
+#else
+    /*
+     * WAR: The API usb_sg_cancel() is hidden by Android-16/Linux-6.12
+     * the following code is copied from drivers/usb/core/message.c
+     * this WAR can be removed after usb_sg_cancel is inserted into gki/aarch64/abi.stg
+     */
+    unsigned long flags;
+    int i, retval;
+
+    spin_lock_irqsave(&io->lock, flags);
+    if (io->status || io->count == 0) {
+        spin_unlock_irqrestore(&io->lock, flags);
+        return;
+    }
+    /* shut everything down */
+    io->status = -ECONNRESET;
+    io->count++;        /* Keep the request alive until we're done */
+    spin_unlock_irqrestore(&io->lock, flags);
+
+    for (i = io->entries - 1; i >= 0; --i) {
+        atomic_inc(&io->urbs[i]->reject);    /* = usb_block_urb(io->urbs[i]); */
+
+        retval = usb_unlink_urb(io->urbs[i]);
+        if (retval != -EINPROGRESS
+            && retval != -ENODEV
+            && retval != -EBUSY
+            && retval != -EIDRM)
+            dev_warn(&io->dev->dev, "%s, unlink --> %d\n",
+                 __func__, retval);
+    }
+
+    spin_lock_irqsave(&io->lock, flags);
+    io->count--;
+    if (!io->count)
+        complete(&io->complete);
+    spin_unlock_irqrestore(&io->lock, flags);
+#endif
+}
+
+static void w2_usb_sg_timed_out(struct timer_list *t)
+{
+    struct usb_sg_request_ex *ctx = from_timer(ctx, t, timer);
+
+    AML_ERR("USB SG timeout!\n");
+    ctx->timed_out = 1;
+    aml_usb_sg_cancel(ctx->sgr);
+}
+
+/**
+ * usb_sg_wait_timeout - usb_sg_wait with timeout mechanism
+ */
+void usb_sg_wait_timeout(struct usb_sg_request *sgr, unsigned int timeout_ms)
+{
+    struct usb_sg_request_ex ctx = {};
+    unsigned long timeout_jiffies;
+
+    BUG_ON(!sgr);
+    /* Parameter validation */
+    if (timeout_ms == 0) {
+        sgr->status = -EINVAL;
+        return;
+    }
+
+    /* Initialize context */
+    ctx.sgr = sgr;
+    ctx.timed_out = 0;
+
+    timer_setup(&ctx.timer, w2_usb_sg_timed_out, 0);
+    /* Start timer */
+    timeout_jiffies = msecs_to_jiffies(timeout_ms);
+    ctx.timer.expires = jiffies + msecs_to_jiffies(timeout_jiffies);
+    add_timer(&ctx.timer);
+    usb_sg_wait(ctx.sgr);
+    del_timer(&ctx.timer);
+
+    if (ctx.sgr->status)
+        AML_ERR("usb_sg_wait fail %d timed out %d\n", ctx.sgr->status, ctx.timed_out);
+}
+
+
 int w2_usb_enable_scatter(void)
 {
     struct aml_hwif_usb *hif_usb = aml_usb_priv();
@@ -1012,7 +1100,7 @@ int w2_usb_send_packet(struct amlw_hif_scatter_req * scat_req)
     struct usb_sg_request sgr = {0};
     int sg_count, sgitem_count;
     unsigned int max_req_size;
-    int ttl_len, pkt_offset, page_num;
+    int ttl_len, pkt_offset;
     //struct txdesc_host *txdesc_host;
 
     unsigned int last_page_size ;
@@ -1031,18 +1119,17 @@ int w2_usb_send_packet(struct amlw_hif_scatter_req * scat_req)
     {
         ttl_len = 0;
         sg_count = 0;
-        page_num = 0;
         sg_init_table(sg, MAXSG_SIZE);
         /* assemble SG list */
         while (sgitem_count < scat_req->scat_count)
         {
             int packet_len = 0;
+            int page_num = 0;
             unsigned char *pdata = NULL;
             /* coverity[MISSING_LOCK] --miss aml_hw.tx_desc_lock*/
             packet_len = scat_req->scat_list[sgitem_count].len;
             /* coverity[MISSING_LOCK] --miss aml_hw.tx_desc_lock*/
             pdata = scat_req->scat_list[sgitem_count].packet;
-            /* coverity[value_overwrite] --Overwriting previous write to "page_num"*/
             page_num = scat_req->scat_list[sgitem_count].page_num;
 
             if (sg_count > (MAXSG_SIZE - page_num))
@@ -1072,7 +1159,7 @@ int w2_usb_send_packet(struct amlw_hif_scatter_req * scat_req)
             return ret;
         }
 
-        usb_sg_wait(&sgr);
+        usb_sg_wait_timeout(&sgr,AML_USB_CONTROL_MSG_TIMEOUT);
         if (sgr.status != 0)
         {
             AML_ERR("usb_sg_wait fail  %d\n", sgr.status);
@@ -1215,7 +1302,6 @@ int wifi_iccm_download(unsigned char* addr, unsigned int len)
             return 1;
         }
 
-        AML_INFO("wifi_iccm_download actual_length = 0x%x; len: 0x%x; offset: 0x%x\n", actual_length, len, offset);
         offset += actual_length;
     }
 
@@ -1226,7 +1312,7 @@ int wifi_iccm_download(unsigned char* addr, unsigned int len)
     if (memcmp(buf_tmp, addr, len)) {
         AML_ERR("write ICCM ERROR!!!! \n");
     } else {
-        AML_INFO("write ICCM SUCCESS!!!! \n");
+        AML_DBG("write ICCM SUCCESS!!!! \n");
     }
 #endif
     return 0;
@@ -1245,7 +1331,6 @@ int wifi_dccm_download(unsigned char* addr, unsigned int len, unsigned int start
     memset(buf_iccm_rd, 0, ICCM_BUFFER_RD_LEN);
 #endif
 
-    AML_INFO("dccm_downed, addr 0x%p, len %d \n", addr, len);
     USB_BEGIN_LOCK();
     auc_build_cbw(g_cmd_buf, AML_XFER_TO_DEVICE, len, CMD_DOWNLOAD_WIFI, base_addr, 0, len);
     /* cmd stage */
@@ -1271,7 +1356,6 @@ int wifi_dccm_download(unsigned char* addr, unsigned int len, unsigned int start
             return 1;
         }
 
-        AML_INFO("wifi_dccm_download actual_length = 0x%x; len: 0x%x; offset: 0x%x\n", actual_length, len, offset);
         offset += actual_length;
     }
 
@@ -1281,7 +1365,7 @@ int wifi_dccm_download(unsigned char* addr, unsigned int len, unsigned int start
     if (memcmp(buf_tmp, addr, len)) {
         AML_ERR("write DCCM ERROR!!!! \n");
     } else {
-        AML_INFO("write DCCM SUCCESS!!!! \n");
+        AML_DBG("write DCCM SUCCESS!!!! \n");
     }
 #endif
 
@@ -1379,7 +1463,6 @@ int wifi_fw_download(char * firmware_filename)
     unsigned char fw_author_len = 0;
     unsigned char fw_date_len = 0;
 
-    AML_FN_ENTRY();
     err = request_firmware(&fw, firmware_filename, &g_udev->dev);
     if (err) {
         AML_ERR("request firmware fail!\n");
@@ -1405,7 +1488,6 @@ int wifi_fw_download(char * firmware_filename)
         src += BYTE_IN_LINE;
     }
 
-    AML_INFO("start iccm download!, kmalloc_buf:%px\n", kmalloc_buf);
     wifi_iccm_download(kmalloc_buf, len);
 
     memset(kmalloc_buf, 0, len);
@@ -1423,8 +1505,6 @@ int wifi_fw_download(char * firmware_filename)
         *(unsigned int *)&kmalloc_buf[4 * i] = __swab32(tmp_val);
         src += BYTE_IN_LINE;
     }
-
-    AML_INFO("start dccm download!\n");
 
     wifi_dccm_download(kmalloc_buf, len, 0);
 
@@ -1496,7 +1576,7 @@ int start_wifi(void)
         return 1;
     }
 
-    AML_INFO("start_wifi finished!\n");
+    AML_DBG("start_wifi finished!\n");
 
     return 0;
 }

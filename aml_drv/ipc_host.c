@@ -14,7 +14,7 @@
  * INCLUDE FILES
  ******************************************************************************
  */
-#define AML_MODULE      GENERIC
+#define AML_MODULE      IPC
 
 #include <linux/spinlock.h>
 #include "aml_defs.h"
@@ -30,8 +30,8 @@
 #include "aml_cmds.h"
 #include "aml_strs.h"
 #include "aml_iwpriv_cmds.h"
-extern struct aml_trace_nl_info g_trace_nl_info;
-extern struct log_file_info trace_log_file_info;
+
+extern int notify_bt_event(int event);
 
 #define DBG_TRACE_LEN  0x200  //1*1024 byte date
 
@@ -171,8 +171,7 @@ static void ipc_host_chan_switch_ind_handler(void *pthis)
 {
     struct aml_hw *aml_hw = pthis;
     struct chan_switch_ind_info ind_info = {0};
-    struct ipc_e2a_msg msg;
-    struct mm_channel_pre_switch_ind * pre_ind = NULL;
+    struct mm_channel_pre_switch_ind *pre_ind = (struct mm_channel_pre_switch_ind *)aml_hw->chan_switch_ind.param;
 
     if (aml_bus_type == USB_MODE) {
         aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)&ind_info,
@@ -184,16 +183,15 @@ static void ipc_host_chan_switch_ind_handler(void *pthis)
 #endif
     }
     if (ind_info.msg_id == MM_CHANNEL_PRE_SWITCH_IND) {
-        msg.id = MM_CHANNEL_PRE_SWITCH_IND;
-        pre_ind = (struct mm_channel_pre_switch_ind *)msg.param;
+        aml_hw->chan_switch_ind.id = MM_CHANNEL_PRE_SWITCH_IND;
         pre_ind->chan_index = ind_info.chan_index;
     } else if (ind_info.msg_id == MM_CHANNEL_SWITCH_IND) {
-        msg.id = MM_CHANNEL_SWITCH_IND;
-        memcpy(&msg.param, &ind_info, sizeof(struct chan_switch_ind_info));
+        aml_hw->chan_switch_ind.id = MM_CHANNEL_SWITCH_IND;
+        memcpy(&aml_hw->chan_switch_ind.param, &ind_info, sizeof(struct chan_switch_ind_info));
     } else {
         return;
     }
-    aml_rx_sdio_ind_msg_handle(aml_hw, &msg);
+    aml_rx_sdio_ind_msg_handle(aml_hw, &aml_hw->chan_switch_ind);
 
     return;
 }
@@ -219,12 +217,12 @@ static void ipc_usb_host_msgack_handler(struct ipc_host_env_tag *env)
 {
     void *hostid = env->msga2e_hostid;
     struct aml_hw *aml_hw = (struct aml_hw *)env->pthis;
-    volatile struct ipc_a2e_msg msg_a2e_buf = {0};
 
-    aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)&msg_a2e_buf, (unsigned char *)&env->shared->msg_a2e_buf, sizeof(struct ipc_a2e_msg), USB_EP4);
+    memset(&aml_hw->msg_ack, 0, sizeof(aml_hw->msg_ack));
+    aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)&aml_hw->msg_ack, (unsigned char *)&env->shared->msg_a2e_buf, sizeof(struct ipc_a2e_msg), USB_EP4);
 
     ASSERT_ERR(hostid);
-    ASSERT_ERR(env->msga2e_cnt == (((struct lmac_msg *)(&msg_a2e_buf.msg))->src_id & 0xFF));
+    ASSERT_ERR(env->msga2e_cnt == (((struct lmac_msg *)(&aml_hw->msg_ack.msg))->src_id & 0xFF));
     if (!hostid) {
         AML_INFO("error: a2e msg hostid is null\n");
         return;
@@ -241,10 +239,9 @@ static void ipc_sdio_host_msgack_handler(struct ipc_host_env_tag *env)
 {
     void *hostid = env->msga2e_hostid;
     struct aml_hw *aml_hw = (struct aml_hw *)env->pthis;
-    volatile struct ipc_a2e_msg msg_a2e_buf = {0};
 
-
-    aml_hw->plat->hif_sdio_ops->hi_random_ram_read((unsigned char *)&msg_a2e_buf, (unsigned char *)&env->shared->msg_a2e_buf, sizeof(struct ipc_a2e_msg));
+    memset(&aml_hw->msg_ack, 0, sizeof(aml_hw->msg_ack));
+    aml_hw->plat->hif_sdio_ops->hi_random_ram_read((unsigned char *)&aml_hw->msg_ack, (unsigned char *)&env->shared->msg_a2e_buf, sizeof(struct ipc_a2e_msg));
 #ifdef CONFIG_AML_RECOVERY
     if (bus_state_detect.bus_err) {
         AML_INFO("bus err(%d), return\n", bus_state_detect.bus_err);
@@ -252,7 +249,7 @@ static void ipc_sdio_host_msgack_handler(struct ipc_host_env_tag *env)
     }
 #endif
     ASSERT_ERR(hostid);
-    ASSERT_ERR(env->msga2e_cnt == (((struct lmac_msg *)(&msg_a2e_buf.msg))->src_id & 0xFF));
+    ASSERT_ERR(env->msga2e_cnt == (((struct lmac_msg *)(&(aml_hw->msg_ack.msg)))->src_id & 0xFF));
     if (!hostid) {
         AML_INFO("error: a2e msg hostid is null\n");
         return;
@@ -392,7 +389,6 @@ bool ipc_host_tx_frames_pending(struct ipc_host_env_tag *env)
 void *ipc_host_tx_flush(struct ipc_host_env_tag *env)
 {
     struct ipc_hostid *tx_hostid;
-    /* coverity[overrun-local] --ignore */
     tx_hostid = list_first_entry_or_null(&env->tx_hostid_pushed,
                                          struct ipc_hostid, list);
 
@@ -867,7 +863,6 @@ extern cfm_log cfmlog;
 uint32_t ipc_host_tx_host_ptr_to_id(struct ipc_host_env_tag *env, void *host_ptr)
 {
     struct ipc_hostid *tx_hostid;
-    /* coverity[overrun-local] --ignore */
     tx_hostid = list_first_entry_or_null(&env->tx_hostid_available,
                                          struct ipc_hostid, list);
     if (!tx_hostid)
@@ -916,6 +911,8 @@ void *ipc_host_tx_host_id_to_ptr(struct ipc_host_env_tag *env, uint32_t hostid)
     if (aml_bus_type != PCIE_MODE) {
         struct ipc_hostid *tx_hostid_tmp, *next;
         u8 find = 0;
+
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(tx_hostid_tmp, next, &env->tx_hostid_pushed, list) {
             if (!memcmp(tx_hostid, tx_hostid_tmp, sizeof(struct ipc_hostid))) {
                 find = 1;
@@ -940,6 +937,7 @@ void *ipc_host_tx_host_id_to_ptr_for_sdio_usb(struct ipc_host_env_tag *env, uint
     if (unlikely(!hostid || ((hostid & 0xffff) > ARRAY_SIZE(env->tx_hostid_sdio_usb))))
         return NULL;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry_safe(tx_hostid_tmp, next, &env->tx_hostid_pushed, list) {
         if (tx_hostid_tmp->hostid == hostid) {
             find = 1;
@@ -968,7 +966,8 @@ void ipc_host_irq_ext(struct ipc_host_env_tag *env, uint32_t status)
 
     if (status & IPC_IRQ_E2A_RXDESC)
     {
-        up(&aml_hw->rxdesc->task_sem);
+        if (aml_hw->rxdesc)
+            up(&aml_hw->rxdesc->task_sem);
     }
     if (status & IPC_IRQ_E2A_MSG_ACK)
     {
@@ -1056,7 +1055,7 @@ uint8_t aml_get_dbg_info(struct aml_hw *aml_hw)
 #endif
     {
         aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)dbg_info,
-            (unsigned char *)ASSERT_INFO_HOST_ADDR, DBG_INFO_LEN, USB_EP2);
+            (unsigned char *)ASSERT_INFO_HOST_ADDR, DBG_INFO_LEN, USB_EP4);
     }
 
     /* get assert_err dbg info */
@@ -1127,6 +1126,9 @@ uint8_t aml_get_dbg_trace_data(struct aml_hw *aml_hw)
     unsigned int loop_flag = 0;
     unsigned int base_len;
 
+    if (trace_log_file_info.assert_ptr == NULL)
+        return 0;
+
     memset(trace_log_file_info.assert_ptr, 0, PREALLOC_ASSERT_PTR_EXPEND_SIZE);
     ptr_flag = (uint16_t *)trace_log_file_info.assert_ptr;
 
@@ -1188,7 +1190,6 @@ uint8_t aml_get_dbg_trace_data(struct aml_hw *aml_hw)
 
     return 0;
 }
-
 void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
 {
     uint32_t status = AML_REG_READ(aml_hw->plat, 0, SDIO_USB_EXTEND_E2A_IRQ_STATUS);
@@ -1205,6 +1206,12 @@ void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
             AML_INFO("MAC_RST_TX_START!\n");
             aml_hw->mac_rst_stop_tx = 0;
             up(&aml_hw->aml_tx_sem);
+
+            if (aml_hw->mac_rst_defer_e2a) {
+                aml_hw->mac_rst_defer_e2a = 0;
+                if (aml_hw->ipc_env != NULL)
+                    ipc_host_msg_handler(aml_hw->ipc_env);
+            }
             break;
 
         case DYNAMIC_BUF_HOST_TX_STOP:
@@ -1223,15 +1230,20 @@ void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
             break;
         case DBG_REPORT_IRQ:
             AML_INFO("FW CRASH IRQ!\n");
-            aml_hw->fw_rst_stop_tx = 1;
-            AML_REG_WRITE(0, aml_hw->plat, 0, SDIO_USB_EXTEND_E2A_IRQ_STATUS);
             aml_get_dbg_info(aml_hw);
-            bus_state_detect.bus_err = 1;
-            break;
-        case DBG_DUMP_MEM_IRQ:
-            AML_INFO("FW DUMP MEM IRQ!\n");
+
+            AML_INFO("notify bt disable %x\n", atomic_read(&g_wifi_pm.bt_enable));
+            notify_bt_event(1);
             AML_REG_WRITE(0, aml_hw->plat, 0, SDIO_USB_EXTEND_E2A_IRQ_STATUS);
-            aml_dump_mem(aml_hw, 0x60000000, 0x80000);
+            while (atomic_read(&g_wifi_pm.bt_enable));
+            AML_INFO("bt disabled %x\n", atomic_read(&g_wifi_pm.bt_enable));
+
+            if (aml_recy->host_recy)
+                bus_state_detect.bus_err = 1;
+            else
+                bus_state_detect.usb_disconnect = 1;
+
+            aml_hw->fw_rst_stop_tx = 1;
             break;
 #ifdef SDIO_MODE_ON
         case SDIO_DETECT_IRQ:
@@ -1346,14 +1358,13 @@ extern unsigned char aml_download_cmd_fw(struct aml_hw *aml_hw, unsigned char ms
  */
 int ipc_host_msg_push(struct ipc_host_env_tag *env, void *msg_buf, uint16_t len)
 {
-    uint8_t *src;
-    int i; uint8_t *dst;
+    uint8_t *src; uint8_t *dst; uint8_t cnt = 0; int i;
     struct aml_hw *aml_hw = (struct aml_hw *)env->pthis;
     struct aml_cmd *cmd = (struct aml_cmd *)msg_buf;
     struct lmac_msg *msg = cmd->a2e_msg;
     bool is_suspend_resume_msg;
 
-    if (!msg)
+    if (!msg || !(((struct aml_cmd *)msg_buf)->a2e_msg))
         return -1;
 
     if ((aml_bus_type == PCIE_MODE) && g_pci_shutdown) {
@@ -1372,6 +1383,15 @@ int ipc_host_msg_push(struct ipc_host_env_tag *env, void *msg_buf, uint16_t len)
         AML_INFO("driver in suspend, cmd not allow to send, id:%d,aml_hw->state:%d g_pci_msg_suspend:%d\n",
             msg->id, aml_hw->state, g_pci_msg_suspend);
         return -EBUSY;
+    }
+
+    while (aml_hw->mac_rst_stop_tx) {
+        if (cnt == 20)
+            break;
+
+        AML_INFO("msg %d wait %d mac/phy reset", ((struct aml_cmd *)msg_buf)->id, cnt);
+        msleep(10);
+        cnt++;
     }
 
     REG_SW_SET_PROFILING(env->pthis, SW_PROF_IPC_MSGPUSH);

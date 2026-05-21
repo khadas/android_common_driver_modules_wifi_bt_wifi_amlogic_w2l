@@ -48,7 +48,8 @@ enum custom_version {
     DEFAULT_VER,
     ROKU_DONGLE_VER,
     ROKU_TV_VER,
-    TCL_TV_VER
+    TCL_TV_VER,
+    FENDA_VER
 };
 
 //bt should synchronous editing
@@ -64,11 +65,9 @@ struct aml_bus_state_detect {
   int (*insmod_drv)(void);
   unsigned char usb_suspend;
 
-#ifdef CONFIG_USB_HOTPLUG
   unsigned char usb_unplug;
   void (*auc_wifi_enable_func)(void);
   void (*auc_wifi_disable_func)(void);
-#endif
 };
 
 extern struct aml_bus_state_detect bus_state_detect;
@@ -78,11 +77,13 @@ struct aml_pm_type {
     atomic_t drv_suspend_cnt;
     atomic_t is_shut_down;
     atomic_t wifi_enable;
+    atomic_t bt_enable;
 };
 
 extern struct aml_pm_type g_wifi_pm;
 extern struct wakeup_source *aml_wifi_wakeup_source;
 extern unsigned int aml_partner_cust;
+extern unsigned int aml_usb_hotplug;
 
 typedef void (*bt_shutdown_func)(void);
 typedef void (*lp_shutdown_func)(void);

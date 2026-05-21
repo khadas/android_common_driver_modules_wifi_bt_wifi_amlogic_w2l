@@ -62,6 +62,7 @@
 #include "aml_rate.h"
 #include "aml_txq.h"
 #include "aml_roku_custom.h"
+#include "aml_mdns_offload.h"
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
 #include <linux/panic_notifier.h>
@@ -96,6 +97,7 @@ extern int customer_dbgfs_unregister(struct aml_hw *aml_hw);
 extern int aml_register_netdevice_sysfs(struct net_device *ndev, enum nl80211_iftype type);
 extern int aml_unregister_netdevice_sysfs(struct net_device *ndev, enum nl80211_iftype type);
 extern int customer_dbgfs_register(struct aml_hw *aml_hw, const char *name);
+extern int notify_bt_event(int event);
 
 enum aml_intf_type {
     AML_IFTYPE_STA,
@@ -732,7 +734,7 @@ TBL_FREQBLOCK_T rf_pa_vgcg0_cfg_normal_tbl_HP[] = {
 struct COUNTRY_PWR_LIMIT_CFG country_pwr_limit_cfg;
 rf_gain_setting_param_t g_rf_gain_setting_param;
 rf_cali_setting_param_t g_rf_cali_setting_param;
-
+struct aml_cmd_download_mgr aml_cmd_download_ctrl;
 
 char aml_drv_ver_str[200] = AML_VERS_BANNER"\n";
 
@@ -740,7 +742,6 @@ extern struct aml_bus_state_detect bus_state_detect;
 extern struct usb_device *g_udev;
 extern unsigned char g_wifi_in_insmod;
 extern unsigned int trace_flag;
-extern struct aml_trace_nl_info g_trace_nl_info;
 
 /*********************************************************************
  * helper
@@ -761,9 +762,11 @@ struct aml_sta *aml_get_sta(struct aml_hw *aml_hw, const u8 *mac_addr)
 
 void aml_enable_wapi(struct aml_hw *aml_hw)
 {
-    cipher_suites[aml_hw->wiphy->n_cipher_suites] = WLAN_CIPHER_SUITE_SMS4;
-    aml_hw->wiphy->n_cipher_suites ++;
-    aml_hw->wiphy->flags |= WIPHY_FLAG_CONTROL_PORT_PROTOCOL;
+    if (aml_hw->wiphy) {
+        cipher_suites[aml_hw->wiphy->n_cipher_suites] = WLAN_CIPHER_SUITE_SMS4;
+        aml_hw->wiphy->n_cipher_suites ++;
+        aml_hw->wiphy->flags |= WIPHY_FLAG_CONTROL_PORT_PROTOCOL;
+    }
 }
 
 void aml_enable_mfp(struct aml_hw *aml_hw)
@@ -884,8 +887,7 @@ void aml_chanctx_link(struct aml_vif *vif, u8 ch_idx, struct cfg80211_chan_def *
     ctxt->count++;
 
     // For now chandef is NULL for STATION interface
-    if (chandef) {
-
+    if (chandef && chandef->chan) {
         AML_INFO("band:%d, bw:%d cfreq:%d, cfreq1:%d, cfreq2:%d",
             chandef->chan->band, chandef->width, chandef->chan->center_freq,
             chandef->center_freq1, chandef->center_freq2);
@@ -967,6 +969,7 @@ bool aml_work_on_5g_band(struct aml_hw *aml_hw)
 {
     struct aml_vif *vif;
 
+    /* coverity[NULL_FIELD], aml_hw->vifs is init in other function */
     list_for_each_entry(vif, &aml_hw->vifs, list) {
         /* ignore down or vlan interface(s) */
         if (!vif->up || AML_VIF_TYPE(vif) == NL80211_IFTYPE_AP_VLAN)
@@ -1105,6 +1108,7 @@ void aml_update_mesh_power_mode(struct aml_vif *vif)
         mesh_pm = vif->ap.next_mesh_pm;
     } else {
         mesh_pm = NL80211_MESH_POWER_DEEP_SLEEP;
+        /* coverity[NULL_FIELD], vif->ap.sta_list is init in other function */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             if (sta->valid && (sta->mesh_pm < mesh_pm)) {
                 mesh_pm = sta->mesh_pm;
@@ -1158,9 +1162,11 @@ void aml_save_assoc_info_for_ft(struct aml_vif *vif,
     pos = vif->sta.ft_assoc_ies;
     *pos++ = WLAN_EID_SSID;
     *pos++ = sme->ssid_len;
-    memcpy(pos, sme->ssid, sme->ssid_len);
+    if (sme->ssid)
+        memcpy(pos, sme->ssid, sme->ssid_len);
     pos += sme->ssid_len;
-    memcpy(pos, sme->ie, sme->ie_len);
+    if (sme->ie)
+        memcpy(pos, sme->ie, sme->ie_len);
     vif->sta.ft_assoc_ies_len = ies_len;
 }
 
@@ -1260,7 +1266,7 @@ static int aml_open(struct net_device *dev)
     }
 
     if (aml_recy_check_aml_vif_exit(aml_hw, aml_vif)) {
-        AML_INFO("**********vif: %px, name: %s exist, return\n", aml_vif, aml_vif->ndev->name);
+        AML_INFO("**********vif: %px, name: %s exist, return\n", aml_vif, aml_vif->ndev? aml_vif->ndev->name: "error");
         return 0;
     }
     if (aml_recy != NULL && aml_recy_flags_chk(AML_RECY_STATE_ONGOING)) {
@@ -1277,20 +1283,22 @@ static int aml_open(struct net_device *dev)
     aml_recy_flags_set(AML_RECY_OPEN_VIF_PROC);
 #endif
 
-    // Check if it is the first opened VIF
-    if (strncmp(dev->name, AML_IFNAME_STA, 4) == 0) {
-        eth_hw_addr_set(dev, aml_hw->wiphy->addresses[0].addr);
-    } else if (strncmp(dev->name, AML_IFNAME_P2P, 3) == 0) {
-        eth_hw_addr_set(dev, aml_hw->wiphy->addresses[1].addr);
-    } else if (strncmp(dev->name, AML_IFNAME_SAP, 2) == 0) {
-        eth_hw_addr_set(dev, aml_hw->wiphy->addresses[2].addr);
+    if (aml_hw->wiphy != NULL && aml_hw->wiphy->addresses != NULL) {
+        // Check if it is the first opened VIF
+        if (strncmp(dev->name, AML_IFNAME_STA, 4) == 0) {
+            eth_hw_addr_set(dev, aml_hw->wiphy->addresses[0].addr);
+        } else if (strncmp(dev->name, AML_IFNAME_P2P, 3) == 0) {
+            eth_hw_addr_set(dev, aml_hw->wiphy->addresses[1].addr);
+        } else if (strncmp(dev->name, AML_IFNAME_SAP, 2) == 0) {
+            eth_hw_addr_set(dev, aml_hw->wiphy->addresses[2].addr);
 #ifdef CONFIG_AML_NAN_SUPPORT
-    } else if (strncmp(dev->name, AML_IFNAME_NAN, 3) == 0) {
-        eth_hw_addr_set(dev, aml_hw->wiphy->addresses[3].addr);
+        } else if (strncmp(dev->name, AML_IFNAME_NAN, 3) == 0) {
+            eth_hw_addr_set(dev, aml_hw->wiphy->addresses[3].addr);
 #endif
-    } else {
-        AML_INFO("open netdev name(%s) error\n", dev->name);
-        return -1;
+        } else {
+            AML_INFO("open netdev name(%s) error\n", dev->name);
+            return -1;
+        }
     }
 
     if (aml_hw->vif_started == 0) {
@@ -1308,7 +1316,7 @@ static int aml_open(struct net_device *dev)
     } else {
         struct aml_vif *vif = NULL;
         spin_lock_bh(&aml_hw->scan_req_lock);
-        if (aml_hw->scan_request) {
+        if (aml_hw->scan_request && aml_hw->scan_request->wdev) {
             vif = container_of(aml_hw->scan_request->wdev, struct aml_vif, wdev);
             spin_unlock_bh(&aml_hw->scan_req_lock);
             error = aml_cancel_scan(aml_hw, vif);
@@ -1362,6 +1370,7 @@ static int aml_open(struct net_device *dev)
     aml_hw->vif_table[add_if_cfm.inst_nbr] = aml_vif;
     aml_hw->show_switch_info = 0;
     spin_unlock_bh(&aml_hw->cb_lock);
+    aml_vif->eapol_flag = 0;
 
     if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_MONITOR) {
         aml_hw->monitor_vif = aml_vif->vif_index;
@@ -1496,22 +1505,26 @@ static int aml_close(struct net_device *dev)
     spin_lock_bh(&aml_hw->roc_lock);
     if (aml_hw->roc && (aml_hw->roc->vif == aml_vif)) {
         int count = 0;
-        aml_tx_cfm_wait_rsp(aml_hw, false, (u8 *)__func__, __LINE__);
         spin_unlock_bh(&aml_hw->roc_lock);
         if (aml_send_cancel_roc(aml_hw)) {
-            return -EBUSY;
+            if (!aml_recy_flags_chk(AML_RECY_USB_UNPLUG))
+                return -EBUSY;
         }
         spin_lock_bh(&aml_hw->roc_lock);
-        //wait for cancel roc suc
-        while (aml_hw->roc) {
-            spin_unlock_bh(&aml_hw->roc_lock);
-            msleep(10);
-            spin_lock_bh(&aml_hw->roc_lock);
-            if (count++ > 100) {
-                AML_INFO("wait cancel roc fail\n");
-                break;
+
+        if (!aml_recy_flags_chk(AML_RECY_USB_UNPLUG)) {
+            //wait for cancel roc suc
+            while (aml_hw->roc) {
+                spin_unlock_bh(&aml_hw->roc_lock);
+                msleep(10);
+                spin_lock_bh(&aml_hw->roc_lock);
+                if (count++ > 100) {
+                    AML_INFO("wait cancel roc fail\n");
+                    break;
+                }
             }
         }
+
         if (aml_hw->roc) {
             kfree(aml_hw->roc);
             aml_hw->roc = NULL;
@@ -1560,7 +1573,9 @@ static int aml_close(struct net_device *dev)
         /* This also lets both ipc sides remain in sync before resetting */
         if (aml_bus_type == PCIE_MODE) {
             aml_ipc_tx_drain(aml_hw);
-            aml_send_reset(aml_hw);
+            if (aml_send_reset(aml_hw)) {
+                AML_INFO("send reset msg failed, reload fw failed");
+            }
         }
 
         // Set parameters to firmware
@@ -2021,6 +2036,7 @@ static struct aml_sta *aml_retrieve_sta(struct aml_hw *aml_hw,
                 struct aml_sta *aml_sta, *tmp;
 
                 /* Go through list of STAs linked with the provided VIF */
+                /* coverity[NULL_FIELD], list is init in other function */
                 list_for_each_entry_safe(aml_sta, tmp, &aml_vif->ap.sta_list, list) {
                     if (aml_sta->valid &&
                         ether_addr_equal(aml_sta->mac_addr, addr)) {
@@ -2234,6 +2250,12 @@ static int aml_cfg80211_scan(struct wiphy *wiphy,
     }
 #endif
 
+    if ((aml_vif->eapol_flag > 0) && (aml_vif->eapol_flag <= 3)) {
+        aml_vif->eapol_flag++;
+        AML_ERR("4way handshaking is on, can't scan now!\n");
+        return -EBUSY;
+    }
+
     if (aml_vif->sta.scan_hang) {
         AML_ERR("scan_hang is on, can't scan now!\n");
         return -EAGAIN;
@@ -2258,14 +2280,26 @@ static int aml_cfg80211_scan(struct wiphy *wiphy,
     roc = aml_hw->roc;
     if (roc) {
         AML_INFO("roc onging :%d\n",AML_VIF_TYPE(roc->vif));
-        if (!roc->vif->is_sta_mode) {
+        if (roc->vif->is_sta_mode) {
+            int ret;
+            spin_unlock_bh(&aml_hw->roc_lock);
+            ret = aml_send_cancel_roc(aml_hw);
+            AML_INFO("sta mode in roc,cancel roc first,ret:%d\n", ret);
+            if (ret) {
+                return -EBUSY;
+            }
+        }
+        else if (roc->duration < AML_LONG_ROC_DUR_THRESH) {
             AML_INFO("avoid scan as roc,roc vif type:%d\n",AML_VIF_TYPE(roc->vif));
             spin_unlock_bh(&aml_hw->roc_lock);
             return -EBUSY;
         }
+        else {
+            spin_unlock_bh(&aml_hw->roc_lock);
+        }
+    } else {
+        spin_unlock_bh(&aml_hw->roc_lock);
     }
-    spin_unlock_bh(&aml_hw->roc_lock);
-
 
     spin_lock_bh(&aml_hw->scan_req_lock);
     aml_hw->scan_request = request;
@@ -2551,16 +2585,19 @@ static int aml_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
     int err = 0;
     unsigned char ofdm_power = 0;
     unsigned char dsss_power = 0;
+    u32 wpa_versions = 0;
 
     AML_INFO("<%s> vif:%d privacy=%d, key=%p, key_len=%d, key_idx=%d auth_type:%d wpa_versions:%d\n",
             dev->name, aml_vif->vif_index, sme->privacy, sme->key, sme->key_len, sme->key_idx,sme->auth_type,sme->crypto.wpa_versions);
 
-    /* For SHARED-KEY authentication, must install key first */
 #if LINUX_VERSION_CODE > KERNEL_VERSION(5,0,0)
-    if (!(sme->crypto.wpa_versions & (NL80211_WPA_VERSION_1 | NL80211_WPA_VERSION_2 | NL80211_WPA_VERSION_3)) &&  sme->key && sme->key_len
+    wpa_versions = (sme->crypto.wpa_versions & (NL80211_WPA_VERSION_1 | NL80211_WPA_VERSION_2 | NL80211_WPA_VERSION_3));
 #else
-    if (!(sme->crypto.wpa_versions & (NL80211_WPA_VERSION_1 | NL80211_WPA_VERSION_2)) &&  sme->key && sme->key_len
+    wpa_versions = (sme->crypto.wpa_versions & (NL80211_WPA_VERSION_1 | NL80211_WPA_VERSION_2));
 #endif
+
+    /* For SHARED-KEY authentication, must install key first */
+    if (!wpa_versions &&  sme->key && sme->key_len
         && ((sme->auth_type == NL80211_AUTHTYPE_SHARED_KEY) || (sme->auth_type == NL80211_AUTHTYPE_AUTOMATIC)
         || (sme->crypto.n_ciphers_pairwise & (WLAN_CIPHER_SUITE_WEP40 | WLAN_CIPHER_SUITE_WEP104))))
     {
@@ -2602,16 +2639,31 @@ static int aml_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
 
     if (regdom_en == 1) //LP mode
     {
-         aml_regdom_table_pwr_get(aml_ieee80211_freq_to_chan(sme->channel->center_freq, sme->channel->band), sme->channel->band, &ofdm_power, &dsss_power);
-              AML_INFO("aml_cfg80211_connect regdom_en 0x%08x,  ofdm_power 0x%08x\n", regdom_en, ofdm_power);
-         err = aml_set_phy_maskfilter_param_req(aml_hw, &country_pwr_limit_cfg, ofdm_power);
-         if (err) {
-         AML_INFO("set phy maskfilter param req failed");
-         }
+        if (sme->channel)
+            aml_regdom_table_pwr_get(aml_ieee80211_freq_to_chan(sme->channel->center_freq, sme->channel->band), sme->channel->band, &ofdm_power, &dsss_power);
+        AML_INFO("aml_cfg80211_connect regdom_en 0x%08x,  ofdm_power 0x%08x\n", regdom_en, ofdm_power);
+        err = aml_set_phy_maskfilter_param_req(aml_hw, &country_pwr_limit_cfg, ofdm_power);
+        if (err) {
+            AML_INFO("set phy maskfilter param req failed");
+        }
     }
+
+    aml_connect_flags_clr(aml_vif, AML_DISCONNECT);
+    aml_connect_flags_set(aml_vif, AML_CONNECTING);
+
+    spin_lock_bh(&aml_hw->roc_lock);
+    if (aml_hw->roc && (aml_hw->roc->duration >= AML_LONG_ROC_DUR_THRESH)) {
+        spin_unlock_bh(&aml_hw->roc_lock);
+        if (aml_send_cancel_roc(aml_hw)) {
+            AML_INFO("aml_send_cancel_roc failed");
+        }
+        spin_lock_bh(&aml_hw->roc_lock);
+    }
+    spin_unlock_bh(&aml_hw->roc_lock);
 
     /* Forward the information to the LMAC */
     if ((error = aml_send_sm_connect_req(aml_hw, aml_vif, sme, &sm_connect_cfm))) {
+        aml_connect_flags_clr(aml_vif, AML_CONNECTING);
         aml_set_scan_hang(aml_vif, 0, (u8 *)__func__, __LINE__);
         return error;
     }
@@ -2632,8 +2684,6 @@ static int aml_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
 #ifdef CONFIG_AML_RECOVERY
                 aml_recy_save_assoc_info(sme, aml_vif->vif_index);
 #endif
-                aml_connect_flags_clr(aml_vif, AML_DISCONNECT);
-                aml_connect_flags_set(aml_vif, AML_CONNECTING);
                 error = 0;
             }
             break;
@@ -2651,6 +2701,7 @@ static int aml_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
             break;
     }
     if (error != 0) {
+        aml_connect_flags_clr(aml_vif, AML_CONNECTING);
         aml_set_scan_hang(aml_vif, 0, (u8 *)__func__, __LINE__);
         if (aml_vif->sta.ft_assoc_ies) {
             kfree(aml_vif->sta.ft_assoc_ies);
@@ -2689,7 +2740,7 @@ static int aml_cfg80211_disconnect(struct wiphy *wiphy, struct net_device *dev,
     aml_connect_flags_clr(aml_vif, AML_CONNECTING);
     aml_connect_flags_clr(aml_vif, AML_GETTING_IP);
     aml_wake_source_relax(aml_hw);
-
+    aml_vif->eapol_flag = 0;
     error = aml_cancel_scan(aml_hw, aml_vif);
     if (error) {
         AML_ERR("cancel scan fail:error = %d\n",error);
@@ -2721,13 +2772,15 @@ static int aml_cfg80211_disconnect(struct wiphy *wiphy, struct net_device *dev,
         aml_connect_flags_clr(aml_vif, AML_DISCONNECTING);
     }
 #if defined(IEEE80211_MLD_MAX_NUM_LINKS)
-    else if (wdev->connected || wdev->u.client.ssid_len) {
+    else if (wdev->connected || wdev->u.client.ssid_len)
 #else
-    else if (wdev->current_bss || wdev->ssid_len) {
+    else if (wdev->current_bss || wdev->ssid_len)
 #endif
+    {
         AML_INFO("wifi is disconnect, and state mismatch with upper layer, need disconnect to kernel\n");
         cfg80211_disconnected(dev, 0, NULL, 0,false, GFP_KERNEL);
     }
+
     aml_set_scan_hang(aml_vif, 0, (u8 *)__func__, __LINE__);
     aml_connect_flags_set(aml_vif, AML_DISCONNECT);
     AML_INFO("vif_idx:%d \n", aml_vif->vif_index);
@@ -2804,6 +2857,11 @@ static int aml_cfg80211_add_station(struct wiphy *wiphy, struct net_device *dev,
             struct aml_sta *sta = aml_hw->sta_table + me_sta_add_cfm.sta_idx;
             struct station_info sta_info;
             int tid;
+
+            if (!sta) {
+                AML_INFO("sta is NULL");
+                return -EINVAL;
+            }
             sta->aid = params->aid;
 
             sta->sta_idx = me_sta_add_cfm.sta_idx;
@@ -2929,6 +2987,7 @@ int aml_cfg80211_del_station(struct wiphy *wiphy,
     if (params)
         mac = params->mac;
 
+    /* coverity[NULL_FIELD], list is init in other function */
     list_for_each_entry_safe(cur, tmp, &aml_vif->ap.sta_list, list) {
         if ((!mac) || (!memcmp(cur->mac_addr, mac, ETH_ALEN))) {
             if (params) {
@@ -2967,10 +3026,7 @@ int aml_cfg80211_del_station(struct wiphy *wiphy,
             }
 
             aml_sta_deinit(aml_hw, cur);
- #ifdef CONFIG_USB_HOTPLUG
-            if (!aml_recy_flags_chk(AML_RECY_USB_UNPLUG))
- #endif
-            {
+            if (!aml_recy_flags_chk(AML_RECY_USB_UNPLUG)) {
                 error = aml_send_me_sta_del(aml_hw, cur->sta_idx, false);
                 if ((error != 0) && (error != -EPIPE)) {
     #ifdef CONFIG_AML_RECOVERY
@@ -3045,6 +3101,10 @@ static int aml_cfg80211_change_station(struct wiphy *wiphy, struct net_device *d
                 {
                     int tid;
                     sta = aml_hw->sta_table + me_sta_add_cfm.sta_idx;
+                    if (!sta) {
+                        AML_INFO("sta is NULL");
+                        return -EINVAL;
+                    }
                     sta->aid = params->aid;
                     sta->sta_idx = me_sta_add_cfm.sta_idx;
                     sta->ch_idx = aml_vif->ch_index;
@@ -3128,6 +3188,7 @@ static int aml_cfg80211_change_station(struct wiphy *wiphy, struct net_device *d
                 sta->sta_idx);
         if (vif->is_sta_mode)
             aml_wake_source_relax(aml_hw);
+        vif->eapol_flag = 0;
     }
     if (AML_VIF_TYPE(vif) == NL80211_IFTYPE_MESH_POINT) {
         if (params->sta_modify_mask & STATION_PARAM_APPLY_PLINK_STATE) {
@@ -3231,7 +3292,8 @@ int aml_cfg80211_start_ap(struct wiphy *wiphy, struct net_device *dev,
     if (aml_hw->scan_request) {
         vif = container_of(aml_hw->scan_request->wdev, struct aml_vif, wdev);
         spin_unlock_bh(&aml_hw->scan_req_lock);
-        error = aml_cancel_scan(aml_hw, vif);
+        if (vif)
+            error = aml_cancel_scan(aml_hw, vif);
         if (error) {
             AML_ERR("cancel scan fail:error = %d\n",error);
         }
@@ -3252,6 +3314,10 @@ int aml_cfg80211_start_ap(struct wiphy *wiphy, struct net_device *dev,
             aml_vif->ap.flags = 0;
             aml_vif->ap.bcn_interval = settings->beacon_interval;
             sta = aml_hw->sta_table + apm_start_cfm.bcmc_idx;
+            if (!sta) {
+                AML_INFO("sta is NULL");
+                return -EINVAL;
+            }
             sta->valid = true;
             sta->aid = 0;
             sta->sta_idx = apm_start_cfm.bcmc_idx;
@@ -3510,7 +3576,7 @@ static int aml_cfg80211_stop_ap(struct wiphy *wiphy, struct net_device *dev)
 
     spin_lock_bh(&aml_hw->scan_req_lock);
     //struct aml_sta *sta;
-    if (aml_hw->scan_request) {
+    if (aml_hw->scan_request && aml_hw->scan_request->wdev) {
         vif = container_of(aml_hw->scan_request->wdev, struct aml_vif, wdev);
         spin_unlock_bh(&aml_hw->scan_req_lock);
         error = aml_cancel_scan(aml_hw, vif);
@@ -3690,6 +3756,7 @@ static int aml_cfg80211_set_tx_power(struct wiphy *wiphy, struct wireless_dev *w
         vif = container_of(wdev, struct aml_vif, wdev);
         res = aml_send_set_power(aml_hw, vif->vif_index, pwr, NULL);
     } else {
+        /* coverity[NULL_FIELD], aml_hw->vifs is init in other function */
         list_for_each_entry(vif, &aml_hw->vifs, list) {
             res = aml_send_set_power(aml_hw, vif->vif_index, pwr, NULL);
             if (res)
@@ -3727,8 +3794,10 @@ static int aml_cfg80211_set_power_mgmt(struct wiphy *wiphy,
         /* Exit Power Save */
         ps_mode = MM_PS_MODE_OFF;
     }
+
 #ifdef CONFIG_ACTIVE_PS
-    return aml_send_me_set_ps_mode(aml_hw, ps_mode, false);
+    aml_send_me_set_ps_mode(aml_hw, ps_mode, false);
+    return 0;
 #else
     /* TODO:
      * Enable power save mode which will cause STA
@@ -3797,6 +3866,7 @@ aml_cfg80211_remain_on_channel(struct wiphy *wiphy, struct wireless_dev *wdev,
 {
     struct aml_hw *aml_hw = wiphy_priv(wiphy);
     struct aml_vif *aml_vif = netdev_priv(wdev->netdev);
+    struct aml_vif *tmp_vif;
     struct aml_roc *roc;
     int error;
     bool dur_changed = false;
@@ -3808,7 +3878,7 @@ aml_cfg80211_remain_on_channel(struct wiphy *wiphy, struct wireless_dev *wdev,
     }
 
     spin_lock_bh(&aml_hw->scan_req_lock);
-    if (aml_hw->scan_request) {
+    if (aml_hw->scan_request && aml_hw->scan_request->wdev) {
         struct aml_vif *vif = container_of(aml_hw->scan_request->wdev, struct aml_vif, wdev);
         spin_unlock_bh(&aml_hw->scan_req_lock);
         AML_INFO("roc cancel scan,vif:%d\n",vif->vif_index);
@@ -3839,6 +3909,19 @@ aml_cfg80211_remain_on_channel(struct wiphy *wiphy, struct wireless_dev *wdev,
                     AML_INFO("wait cancel roc fail\n");
                     break;
                 }
+            }
+        }
+    }
+
+    if (duration >= AML_LONG_ROC_DUR_THRESH) {
+        /* coverity[NULL_FIELD], list is init in other function */
+        list_for_each_entry(tmp_vif, &aml_hw->vifs, list) {
+            if (!tmp_vif->up || tmp_vif->ndev == NULL) {
+                continue;
+            }
+            if (aml_connect_flags_chk(tmp_vif, AML_CONNECTING)) {
+                AML_INFO("firmware busy connecting\n");
+                return -EBUSY;
             }
         }
     }
@@ -4084,10 +4167,13 @@ static int aml_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
 
         // Offchannel transmission, need to start a RoC
         if (roc) {
+            uint32_t remain_duration = roc->duration - (jiffies_to_msecs(jiffies - roc->start_time));
             // Test if current RoC can be re-used
             if ((roc->vif != aml_vif) ||
-                (roc->chan->center_freq != params->chan->center_freq)) {
-                AML_INFO("roc chan=%d,params chan=%d\n", roc->chan->center_freq, params->chan->center_freq);
+                (roc->chan->center_freq != params->chan->center_freq)
+                || ((AML_VIF_TYPE(aml_vif) != NL80211_IFTYPE_STATION) && (params->wait) && (remain_duration < params->wait))) {
+                AML_INFO("roc chan=%d, params chan=%d, remain_duration=%d, wait=%d\n",
+                    roc->chan->center_freq, params->chan->center_freq, remain_duration, params->wait);
                 lunch_roc = true;
             }
         }
@@ -4284,20 +4370,23 @@ static int aml_cfg80211_update_ft_ies(struct wiphy *wiphy,
         vif->sta.ft_assoc_ies = kmalloc(ftie->ie_len, GFP_KERNEL);
         if (!vif->sta.ft_assoc_ies)
             return 0;
-        memcpy(vif->sta.ft_assoc_ies, ftie->ie, ftie->ie_len);
+        if (ftie->ie)
+            memcpy(vif->sta.ft_assoc_ies, ftie->ie, ftie->ie_len);
         vif->sta.ft_assoc_ies_len = ftie->ie_len;
         return 0;
     }
 
-    for_each_element(elem, ftie->ie, ftie->ie_len) {
-        if (elem->id == WLAN_EID_RSN)
-            rsne = elem;
-        else if (elem->id == WLAN_EID_MOBILITY_DOMAIN)
-            mde = elem;
-        else if (elem->id == WLAN_EID_FAST_BSS_TRANSITION)
-            fte = elem;
-        else
-            netdev_warn(dev, "Unexpected FT element %d\n", elem->id);
+    if (ftie->ie) {
+        for_each_element(elem, ftie->ie, ftie->ie_len) {
+            if (elem->id == WLAN_EID_RSN)
+                rsne = elem;
+            else if (elem->id == WLAN_EID_MOBILITY_DOMAIN)
+                mde = elem;
+            else if (elem->id == WLAN_EID_FAST_BSS_TRANSITION)
+                fte = elem;
+            else
+                netdev_warn(dev, "Unexpected FT element %d\n", elem->id);
+        }
     }
     if (!mde) {
         // maybe just test MDE for
@@ -4519,7 +4608,7 @@ static int aml_cfg80211_channel_switch(struct wiphy *wiphy,
     }
     memset(csa, 0, sizeof(struct aml_csa));
     bcn_after = &csa->bcn;
-    /* coverity[overwrite_var] */
+    /* coverity[RESOURCE_LEAK] */
     bcn_buf = aml_build_bcn(bcn_after, &params->beacon_after);
     if (!bcn_buf) {
         error = -ENOMEM;
@@ -4554,6 +4643,7 @@ static int aml_cfg80211_channel_switch(struct wiphy *wiphy,
 
         if (!list_empty(&vif->ap.sta_list)) {
             struct aml_sta *sta, *tmp;
+            /* coverity[NULL_FIELD], list is init in other function */
             list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
                 if (sta->valid) {
                     aml_csa_send_action(aml_hw, sta, csa);
@@ -5035,6 +5125,7 @@ static int aml_cfg80211_get_station(struct wiphy *wiphy, struct net_device *dev,
     else
     {
         struct aml_sta *sta_iter, *tmp;
+        /* coverity[NULL_FIELD], vif->ap.sta_list is init in other function */
         list_for_each_entry_safe(sta_iter, tmp, &vif->ap.sta_list, list) {
             if (sta_iter->valid && ether_addr_equal(sta_iter->mac_addr, mac)) {
                 sta = sta_iter;
@@ -5067,6 +5158,7 @@ static int aml_cfg80211_dump_station(struct wiphy *wiphy, struct net_device *dev
     } else {
         struct aml_sta *sta_iter, *tmp;
         int i = 0;
+        /* coverity[NULL_FIELD], vif->ap.sta_list is init in other function */
         list_for_each_entry_safe(sta_iter, tmp, &vif->ap.sta_list, list) {
             if (i == idx) {
                 sta = sta_iter;
@@ -5146,6 +5238,7 @@ static int aml_cfg80211_get_mpath(struct wiphy *wiphy, struct net_device *dev,
     if (AML_VIF_TYPE(aml_vif) != NL80211_IFTYPE_MESH_POINT)
         return -ENOTSUPP;
 
+    /* coverity[NULL_FIELD], aml_vif->ap.mpath_list is init in other function */
     list_for_each_entry(cur, &aml_vif->ap.mpath_list, list) {
         /* Compare the path target address and the provided destination address */
         if (memcmp(dst, &cur->tgt_mac_addr, ETH_ALEN)) {
@@ -5185,6 +5278,7 @@ static int aml_cfg80211_dump_mpath(struct wiphy *wiphy, struct net_device *dev,
     if (AML_VIF_TYPE(aml_vif) != NL80211_IFTYPE_MESH_POINT)
         return -ENOTSUPP;
 
+    /* coverity[NULL_FIELD], aml_vif->ap.mpath_list is init in other function */
     list_for_each_entry(cur, &aml_vif->ap.mpath_list, list) {
         if (i < idx) {
             i++;
@@ -5223,6 +5317,7 @@ static int aml_cfg80211_get_mpp(struct wiphy *wiphy, struct net_device *dev,
     if (AML_VIF_TYPE(aml_vif) != NL80211_IFTYPE_MESH_POINT)
         return -ENOTSUPP;
 
+    /* coverity[NULL_FIELD], aml_vif->ap.proxy_list is init in other function */
     list_for_each_entry(cur, &aml_vif->ap.proxy_list, list) {
         if (cur->local) {
             continue;
@@ -5263,6 +5358,7 @@ static int aml_cfg80211_dump_mpp(struct wiphy *wiphy, struct net_device *dev,
     if (AML_VIF_TYPE(aml_vif) != NL80211_IFTYPE_MESH_POINT)
         return -ENOTSUPP;
 
+    /* coverity[NULL_FIELD] -- list is init in other function*/
     list_for_each_entry(cur, &aml_vif->ap.proxy_list, list) {
         if (cur->local) {
             continue;
@@ -5377,6 +5473,10 @@ static int aml_cfg80211_join_mesh(struct wiphy *wiphy, struct net_device *dev,
                 aml_vif->ap.flags |= AML_AP_USER_MESH_PM;
 
             sta = aml_hw->sta_table + mesh_start_cfm.bcmc_idx;
+            if (!sta) {
+                AML_INFO("sta is NULL");
+                return -EINVAL;
+            }
             sta->valid = true;
             sta->aid = 0;
             sta->sta_idx = mesh_start_cfm.bcmc_idx;
@@ -5501,7 +5601,7 @@ int aml_pwrsave_wow_sta(struct aml_hw *aml_hw, struct aml_vif *aml_vif)
     pattern.mask = (u8 *)&mask;
     pattern.pattern_len = ETH_ALEN;
     pattern.pkt_offset = 0;
-    pattern.pattern = aml_vif->ndev->dev_addr;
+    pattern.pattern = aml_vif->ndev ? aml_vif->ndev->dev_addr : 0;
 
     if ((error = aml_send_wow_pattern(aml_hw, aml_vif, &pattern, 0)))
         return error;
@@ -5552,6 +5652,16 @@ int aml_cancel_scan(struct aml_hw *aml_hw, struct aml_vif *vif)
 {
     struct scanu_cancel_cfm scanu_cancel_cfm;
     int error = 0, cnt = 0;
+
+    spin_lock_bh(&aml_hw->roc_lock);
+    if (aml_hw->roc && (aml_hw->roc->duration >= AML_LONG_ROC_DUR_THRESH)) {
+        spin_unlock_bh(&aml_hw->roc_lock);
+        if (aml_send_cancel_roc(aml_hw)) {
+            AML_INFO("aml_send_cancel_roc failed");
+        }
+        spin_lock_bh(&aml_hw->roc_lock);
+    }
+    spin_unlock_bh(&aml_hw->roc_lock);
 
     aml_set_scan_hang(vif, 1, (u8 *)__func__, __LINE__);
     if ((error = aml_send_scanu_cancel_req(aml_hw, vif, &scanu_cancel_cfm))) {
@@ -5766,7 +5876,8 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
     } else if (msg_type == MM_SUB_SET_CFG_REQ) {
         return 4;
 
-    } else if (msg_type == MM_SUB_SET_MCC_RATIO) {
+    } else if ((msg_type == MDNS_SET_WAKE_PORTS) || (msg_type == MM_SUB_PHY_CFG_MASKFILTER_REQ)
+       || (msg_type == MM_SUB_REGDOM_EN)) {
         return 5;
 
     } else if ((msg_type == MM_SUB_CSI_SET) || (msg_type == MM_SUB_SET_WFA_INFO)
@@ -5812,6 +5923,11 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
     } else if ((msg_type == MDNS_REMOVE_PASS_LIST) || (msg_type == MM_SUB_OPEN_CLOSE)
         || (msg_type == MM_SUB_SET_SUSPEND_FW_TRACE) || (msg_type == MM_SUB_SET_CCA_TIMER)
         || (msg_type == MM_SUB_ADD_DEFAULT_KEY) || (msg_type == MM_SUB_SET_AGG_REQ)) {
+        return 15;
+
+    } else if ((msg_type == MM_SUB_SET_MCC_RATIO) || (msg_type == MM_SUB_SET_2G4_BANDWIDTH)
+        || (msg_type == MM_SUB_COEX_LEAD_TIME) || (msg_type == MM_SUB_COEX_RSSI_STEP)
+        || (msg_type == MM_SUB_COEX_SINK_MODE) || (msg_type == MM_SUB_SET_LINKLOSS_THRESHOLD)) {
         return HOST_CMD_COUNT - 1;
 
     } else {
@@ -5819,30 +5935,48 @@ unsigned char get_host_cmd_index(unsigned char msg_type)
     }
 }
 
-char g_cmd_index = (HOST_CMD_COUNT + 1);
+void aml_download_cmd_ctrl_init(void) {
+    /* coverity[MISSING_LOCK] - standard kernel interface */
+    aml_cmd_download_ctrl.g_cmd_download_ongoing = 0;
+    /* coverity[USELESS_CALL] - standard kernel interface */
+    spin_lock_init(&aml_cmd_download_ctrl.download_cmd_lock);
+}
+
 unsigned char aml_download_cmd_fw(struct aml_hw *aml_hw, unsigned char msg_type)
 {
     unsigned int cmd_fw_lock_status = 0;
-    unsigned char cmd_fw_download_timeout = 50;
+    unsigned char cmd_fw_download_timeout = 100;
     unsigned char cmd_index = get_host_cmd_index(msg_type);
 
-    if ((cmd_index == 255) || (cmd_index == g_cmd_index)) {
-        //AML_INFO("no need download host cmd msg_type:%d, cmd_index:%d, g_cmd_index:%d\n", msg_type, cmd_index, g_cmd_index);
+    if (cmd_index == 255) {
         return 0;
     }
-    g_cmd_index = cmd_index;
+
+    spin_lock_bh(&aml_cmd_download_ctrl.download_cmd_lock);
+    aml_cmd_download_ctrl.g_cmd_download_ongoing++;
+    while ((aml_cmd_download_ctrl.g_cmd_download_ongoing != 1) && (cmd_fw_download_timeout-- != 0)) {
+        AML_INFO("g_cmd_download_ongoing:%08x, cmd_fw_download_timeout:%d\n", aml_cmd_download_ctrl.g_cmd_download_ongoing, cmd_fw_download_timeout);
+        udelay(100);
+    }
+    spin_unlock_bh(&aml_cmd_download_ctrl.download_cmd_lock);
 
 #ifdef SDIO_MODE_ON
     if (aml_bus_type == SDIO_MODE) {
         cmd_fw_lock_status = aml_hw->plat->hif_sdio_ops->hi_random_word_read(CMD_FW_LOCK_SIGN);
     }
     else
- #endif
+#endif
     {
         cmd_fw_lock_status = aml_hw->plat->hif_ops->hi_read_word(CMD_FW_LOCK_SIGN, USB_EP4);
     }
 
+    cmd_fw_download_timeout = 50;
     while ((cmd_fw_lock_status != CMD_FW_UNLOCK) && (cmd_fw_download_timeout-- != 0)) {
+        if ((bus_state_detect.bus_err) || (bus_state_detect.usb_disconnect) || (bus_state_detect.bus_reset_ongoing)) {
+            AML_ERR("bus_err %d, usb_disconnect %d, bus_reset_ongoing %d\n",
+                bus_state_detect.bus_err, bus_state_detect.usb_disconnect, bus_state_detect.bus_reset_ongoing);
+            break;
+        }
  #ifdef SDIO_MODE_ON
         if (aml_bus_type == SDIO_MODE) {
             cmd_fw_lock_status = aml_hw->plat->hif_sdio_ops->hi_random_word_read(CMD_FW_LOCK_SIGN);
@@ -5859,13 +5993,14 @@ unsigned char aml_download_cmd_fw(struct aml_hw *aml_hw, unsigned char msg_type)
 
 #ifdef SDIO_MODE_ON
     if (aml_bus_type == SDIO_MODE) {
-        return aml_sdio_download_host_cmd_fw(cmd_index);
+        aml_sdio_download_host_cmd_fw(cmd_index);
     }
     else
 #endif
     {
-        return aml_usb_download_host_cmd_fw(cmd_index);
+        aml_usb_download_host_cmd_fw(cmd_index);
     }
+    aml_cmd_download_ctrl.g_cmd_download_ongoing--;
 
     return 0;
 }
@@ -5933,13 +6068,16 @@ void aml_check_usb_device_status(struct aml_hw *aml_hw)
     }
 
     if (urb->status != -EINPROGRESS) {
-       AML_INFO("need submit urb\n");
+       struct usb_ctrlrequest *req = (struct usb_ctrlrequest *)aml_hw->usb->urb.setup_packet;
+       AML_INFO("submit urb again %d\n", urb->status);
+
+       req->wIndex++;
        ret = usb_submit_urb(urb, GFP_ATOMIC);
        if (ret < 0) {
-            AML_INFO(" usb_submit_urb failed %d\n", ret);
+            AML_INFO(" submit urb failed %d\n", ret);
        }
     }
-    AML_INFO(" aml_hw->g_urb->status %d\n", urb->status);
+    AML_INFO("urb status %d\n", urb->status);
 }
 
 static bool aml_ps_wow_flush_tx(struct aml_hw *aml_hw)
@@ -5950,7 +6088,10 @@ static bool aml_ps_wow_flush_tx(struct aml_hw *aml_hw)
     u64 start_time_ns = 0;
     u64 elapsed_time_ns = 0;
     bool remain_packet = false;
+    bool read_flag = false;
+    int actual_length = 0;
 
+    /* coverity[NULL_FIELD] -- list is init in other function*/
     list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
         if (aml_vif->ndev == NULL) {
             continue;
@@ -6032,8 +6173,26 @@ static bool aml_ps_wow_flush_tx(struct aml_hw *aml_hw)
     {
         elapsed_time_ns = 0;
         start_time_ns = sched_clock();
+        read_flag = false;
         while (!list_empty(&aml_hw->ipc_env->tx_hostid_pushed) && (elapsed_time_ns < SUSPEND_TX_REQ_FLUSH_TO)) {
             elapsed_time_ns = sched_clock() - start_time_ns;
+            // workaround read cfm
+            if ((elapsed_time_ns >= SUSPEND_TX_REQ_FLUSH_READ) && (!read_flag)) {
+                AML_INFO("read tx cfm host_cfm_idx:%d, fw_cfm_idx:%d\n",
+                            aml_hw->ipc_env->txcfm_idx, AML_REG_READ(aml_hw->plat, 0, SRAM_SYNC_FW_CFM_IDX));
+                if (aml_bus_type == USB_MODE) {
+                     ret = aml_hw->plat->hif_ops->hi_read_tx_cfm((unsigned char *)(aml_hw->read_cfm), sizeof(struct w2l_tx_sdio_usb_cfm_tag) * SRAM_TXCFM_CNT, &actual_length);
+
+                    if (ret)
+                      AML_INFO("usb bulk failed actual len is %d\n", actual_length);
+                }
+                else {
+                     aml_hw->plat->hif_sdio_ops->hi_sram_read((unsigned char *)(aml_hw->read_cfm),
+                     (unsigned char *)SRAM_TXCFM_START_ADDR, sizeof(struct w2l_tx_sdio_usb_cfm_tag) * SRAM_TXCFM_CNT);
+                }
+                up(&aml_hw->aml_txcfm_sem);
+                read_flag = true;
+            }
             msleep(10);
         }
 
@@ -6048,7 +6207,8 @@ static bool aml_ps_wow_flush_tx(struct aml_hw *aml_hw)
             remain_packet = false;
     }
 
-    AML_INFO("tx_free_page_num:%d, remain_packet %d\n", aml_hw->g_tx_param.tx_page_free_num, remain_packet);
+     AML_INFO("tx_free_page_num:%d, remain_packet %d, host_cfm_idx:%d, fw_cfm_idx:%d\n",
+              aml_hw->g_tx_param.tx_page_free_num, remain_packet, aml_hw->ipc_env->txcfm_idx, AML_REG_READ(aml_hw->plat, 0, SRAM_SYNC_FW_CFM_IDX));
     return remain_packet;
 }
 
@@ -6268,9 +6428,7 @@ int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err)
 #ifdef SDIO_MODE_ON
     unsigned int reg_value;
 #endif
-#ifdef CONFIG_USB_HOTPLUG
     int count = 0;
-#endif
 
     AML_DBG(AML_FN_ENTRY_STR);
     aml_recy_flags_clr(AML_RECY_USB_SUSPEND);
@@ -6279,17 +6437,15 @@ int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err)
     }
 
     mod_timer(&aml_hw->txq_cleanup, jiffies + AML_TXQ_CLEANUP_INTERVAL);
-    aml_ipc_tx_drain(aml_hw);
+    //aml_ipc_tx_drain(aml_hw);
 
     if (aml_bus_type == USB_MODE) {
         while ((g_udev->state != USB_STATE_CONFIGURED || !g_usb_after_probe)) {
             udelay(100);
-        #ifdef CONFIG_USB_HOTPLUG
-            if (count++ > 100) {
+            if (aml_usb_hotplug && (count++ > 100)) {
                 aml_usb_set_bus_err(1);
                 return 0;
             }
-        #endif
         }
         AML_ERR("USB_BEGIN_LOCK \n");
         USB_BEGIN_LOCK();
@@ -6331,6 +6487,14 @@ int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err)
     error = aml_get_dbg_info(aml_hw);
 #ifdef CONFIG_AML_RECOVERY
     if (error) {
+
+        AML_INFO("notify bt disable %x\n", atomic_read(&g_wifi_pm.bt_enable));
+        notify_bt_event(1);
+        while (atomic_read(&g_wifi_pm.bt_enable)) {
+            notify_bt_event(1);
+        }
+        AML_INFO("bt disabled %x\n", atomic_read(&g_wifi_pm.bt_enable));
+
         aml_recy_trigger(aml_hw, RECY_REASON_CODE_SUSPEND_FW_CRASH);
         /*fw crash happen in suspend, need bus err level (pull down chipen) recovery*/
         bus_state_detect.bus_err = 1;
@@ -6435,7 +6599,6 @@ static int aml_ps_wow_suspend(struct aml_hw *aml_hw, struct cfg80211_wowlan *wow
     struct aml_vif *aml_vif;
     int error = 0;
     unsigned int filter = 0;
-    enum nl80211_iftype iftype;
     int ret = 0;
 
     AML_DBG(AML_FN_ENTRY_STR);
@@ -6446,15 +6609,16 @@ static int aml_ps_wow_suspend(struct aml_hw *aml_hw, struct cfg80211_wowlan *wow
     // reset suspend, flag for fw suspended
     aml_hw->suspend_ind = SUSPEND_IND_NONE;
 
-    if ((ret = aml_ps_flush_roc(aml_hw)) != 0)
+    if ((ret = aml_ps_flush_roc(aml_hw)) != 0) {
         goto err;
+    }
 
+    /* coverity[NULL_FIELD] -- list is init in other function*/
     list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
         if (!aml_vif->up || aml_vif->ndev == NULL) {
             continue;
         }
-        iftype = AML_VIF_TYPE(aml_vif);
-        if (iftype == NL80211_IFTYPE_STATION) {
+        if (aml_vif->is_sta_mode) {
             if ((ret = aml_ps_wow_suspend_sta(aml_hw, aml_vif, wow)) != 0)
                 goto err;
             filter = aml_vif->filter;
@@ -6864,9 +7028,13 @@ unsigned char aml_parse_cali_param(char *varbuf, int len, struct Cali_Param *cal
     //unsigned short platform_verid = 0; // default: 0
     unsigned short cali_config = 0;
     unsigned int version = 0;
+    unsigned char ret = 0;
 
     aml_get_s32_item(varbuf, len, "version", &version);
-    aml_get_s16_item(varbuf, len, "cali_config", &cali_config, 1);
+    ret = aml_get_s16_item(varbuf, len, "cali_config", &cali_config, 1);
+    if (ret == 0) {
+        AML_INFO("cali_config is not exist");
+    }
     aml_get_s8_item(varbuf, len, "freq_offset", &cali_param->freq_offset);
     aml_get_s8_item(varbuf, len, "htemp_freq_offset", &cali_param->htemp_freq_offset);
     aml_get_s8_item(varbuf, len, "tssi_2g_offset", &cali_param->tssi_2g_offset);
@@ -6875,7 +7043,10 @@ unsigned char aml_parse_cali_param(char *varbuf, int len, struct Cali_Param *cal
     aml_get_s8_item(varbuf, len, "tssi_5g_offset_5600", &cali_param->tssi_5g_offset[2]);
     aml_get_s8_item(varbuf, len, "tssi_5g_offset_5800", &cali_param->tssi_5g_offset[3]);
     aml_get_s8_item(varbuf, len, "wf2g_spur_rmen", &cali_param->wf2g_spur_rmen);
-    aml_get_s16_item(varbuf, len, "spur_freq", &cali_param->spur_freq, 1);
+    ret = aml_get_s16_item(varbuf, len, "spur_freq", &cali_param->spur_freq, 1);
+    if (ret == 0) {
+        AML_INFO("spur_freq is not exist");
+    }
     aml_get_s8_item(varbuf, len, "rf_count", &cali_param->rf_num);
 
     aml_get_s8_item(varbuf, len, "cw2mod", &cali_param->cw2mod[0]);
@@ -7269,12 +7440,16 @@ static int aml_parse_custom_param(struct aml_hw *aml_hw, char *varbuf, int len)
 {
     u8 sw_custom_enable = 0;
     u16 scan_duration;
+    u16 active_scan_enable;
     u16 linkloss_threshold;
     u8 band_2g20m_only;
     u8 mcc_ratio;
-    int ret;
+    int ret, ret2;
     u8 scan_abort_enable;
     u8 scan_interval_thr;
+    u8 coex_lead_time;
+    u8 coex_sink_mode;
+    struct Coex_rssi_param coex_rssi_param;
 
     aml_hw->scan_duration = 0;
     ret = aml_get_s8_item(varbuf, len, "sw_custom_enable", &sw_custom_enable);
@@ -7303,10 +7478,17 @@ static int aml_parse_custom_param(struct aml_hw *aml_hw, char *varbuf, int len)
         AML_INFO("CUSTOM PARAM scan_duration:%d", scan_duration);
     }
 
+    ret = aml_get_s16_item(varbuf, len, "active_scan_enable", &active_scan_enable, 1);
+    if (ret == 0) {
+        aml_hw->active_scan_enable = active_scan_enable;
+    }
+
     ret = aml_get_s8_item(varbuf, len, "enable_2g4_20m", &band_2g20m_only);
     if (ret == 0) {
-        aml_set_he_capa(aml_hw, aml_hw->wiphy, band_2g20m_only);
-        aml_set_ht_capa(aml_hw, aml_hw->wiphy, band_2g20m_only);
+        if (aml_hw->wiphy) {
+            aml_set_he_capa(aml_hw, aml_hw->wiphy, band_2g20m_only);
+            aml_set_ht_capa(aml_hw, aml_hw->wiphy, band_2g20m_only);
+        }
         ret = aml_set_2g4_bandwidth(aml_hw, band_2g20m_only);
         if (ret) {
             AML_ERR("aml_set_2g4_bandwidth fail:%d", ret);
@@ -7334,6 +7516,37 @@ static int aml_parse_custom_param(struct aml_hw *aml_hw, char *varbuf, int len)
     if (ret == 0) {
         aml_hw->scan_interval_thr = scan_interval_thr;
         AML_INFO("CUSTOM PARAM scan_interval_thr:%d", scan_interval_thr);
+    }
+
+    ret = aml_get_s8_item(varbuf, len, "coex_lead_time", &coex_lead_time);
+    if (ret == 0) {
+        ret = aml_set_coex_lead_time(aml_hw, coex_lead_time);
+        if (ret) {
+            AML_ERR("aml_set_coex_lead_time fail:%d", ret);
+            return ret;
+        }
+        AML_INFO("CUSTOM PARAM coex_lead_time:%d", coex_lead_time);
+    }
+
+    ret = aml_get_s8_item(varbuf, len, "coex_rssi_step1", &(coex_rssi_param.coex_rssi_step1));
+    ret2 = aml_get_s8_item(varbuf, len, "coex_rssi_step2", &(coex_rssi_param.coex_rssi_step2));
+    if (ret == 0 && ret2 == 0) {
+        ret = aml_set_coex_rssi_step(aml_hw, coex_rssi_param);
+        if (ret) {
+            AML_ERR("aml_set_coex_rssi_step fail:%d", ret);
+            return ret;
+        }
+        AML_INFO("CUSTOM PARAM coex_rssi_step:%d %d", coex_rssi_param.coex_rssi_step1, coex_rssi_param.coex_rssi_step2);
+    }
+
+    ret = aml_get_s8_item(varbuf, len, "coex_sink_mode", &coex_sink_mode);
+    if (ret == 0) {
+        ret = aml_set_coex_sink_mode(aml_hw, coex_sink_mode);
+        if (ret) {
+            AML_ERR("aml_set_coex_sink_mode fail:%d", ret);
+            return ret;
+        }
+        AML_INFO("CUSTOM PARAM coex_sink_mode:%d", coex_sink_mode);
     }
 
     return 0;
@@ -7522,18 +7735,23 @@ int aml_set_rf_target_power_update(char *varbuf_target, int len, char *varbuf_li
 
 int aml_config_cali_param(struct aml_hw *aml_hw)
 {
-    struct Cali_Param cali_param;
+    struct Cali_Param *cali_param;
     int err = 0;
     unsigned char custom_type[64];
 
     if (g_cali_cfg_done)
         return 0;
 
-    memset((void *)&cali_param, 0, sizeof(struct Cali_Param));
+    cali_param = kzalloc(sizeof(struct Cali_Param), GFP_KERNEL);
+    if (!cali_param) {
+        AML_ERR("kzalloc failed\n");
+        return -ENOMEM;
+    }
 
-    err = aml_get_cali_param(aml_hw, &cali_param);
+    err = aml_get_cali_param(aml_hw, cali_param);
     if (err) {
         AML_INFO("get cali param failed");
+        kfree(cali_param);
         return err;
     }
 
@@ -7541,6 +7759,7 @@ int aml_config_cali_param(struct aml_hw *aml_hw)
     err = aml_get_country_pwr_limit(aml_hw, &country_pwr_limit_cfg);
     if (err) {
         AML_INFO("get country pwr limit failed");
+        //kfree(cali_param);
         //return err;
     }
 
@@ -7548,8 +7767,9 @@ int aml_config_cali_param(struct aml_hw *aml_hw)
     {
         //aml_set_rf_target_power_update((unsigned char *)(cali_param.wf2g_11b_tpwr), 160, (unsigned char *)(country_pwr_limit_cfg.wf2g_11b_limit));
     }
-    memcpy(&aml_hw->customer_priv.cali_param, &cali_param, sizeof(struct Cali_Param));
-    err = aml_set_cali_param_req(aml_hw, &cali_param);
+    memcpy(&aml_hw->customer_priv.cali_param, cali_param, sizeof(struct Cali_Param));
+    err = aml_set_cali_param_req(aml_hw, cali_param);
+    kfree(cali_param);
     if (err) {
         AML_INFO("set cali param req failed");
         return err;
@@ -7659,7 +7879,6 @@ static int aml_cfg80211_sched_scan_start(struct wiphy *wiphy,
     if (aml_hw->scan_request) {
         spin_unlock_bh(&aml_hw->scan_req_lock);
 
-        /* coverity[value_overwrite] - ignore coverity warnings */
         error = aml_cancel_scan(aml_hw, aml_vif);
         if (error) {
             AML_ERR("cancel scan fail:error = %d\n", error);
@@ -7867,6 +8086,7 @@ static void aml_wdev_unregister(struct aml_hw *aml_hw)
     struct aml_vif *aml_vif, *tmp;
 
     rtnl_lock();
+    /* coverity[NULL_FIELD] -- list is init in other function*/
     list_for_each_entry_safe(aml_vif, tmp, &aml_hw->vifs, list) {
         aml_cfg80211_del_iface(aml_hw->wiphy, &aml_vif->wdev);
     }
@@ -7876,8 +8096,6 @@ static void aml_wdev_unregister(struct aml_hw *aml_hw)
 static void aml_set_vers(struct aml_hw *aml_hw)
 {
     u32 vers = aml_hw->version_cfm.version_lmac;
-
-    AML_DBG(AML_FN_ENTRY_STR);
 
     snprintf(aml_hw->wiphy->fw_version,
              sizeof(aml_hw->wiphy->fw_version), "%d.%d.%d.%d",
@@ -8121,14 +8339,6 @@ static int aml_hwctx_buf_init(struct aml_hw *aml_hw)
     if (!aml_hw)
         return -1;
 
-    buf_size = sizeof(struct aml_sta) * (NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX);
-    aml_hw->sta_table = kmalloc(buf_size, GFP_ATOMIC);
-    if (!aml_hw->sta_table) {
-        AML_INFO("Failed to alloc sta table");
-        return -1;
-    }
-    memset(aml_hw->sta_table, 0, buf_size);
-
 #ifdef CONFIG_AML_PREALLOC_BUF_STATIC
     if (aml_bus_type == PCIE_MODE) {
         aml_hw->rxbufs = aml_prealloc_get(PREALLOC_BUF_TYPE_RXBUF,
@@ -8138,43 +8348,52 @@ static int aml_hwctx_buf_init(struct aml_hw *aml_hw)
     }
     aml_hw->txq = aml_prealloc_get(PREALLOC_BUF_TYPE_TXQ, sizeof(struct aml_txq) * NX_NB_TXQ);
 #endif
+
+    buf_size = sizeof(struct aml_sta) * (NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX);
+    aml_hw->sta_table = kzalloc(buf_size, GFP_ATOMIC);
+    if (!aml_hw->sta_table) {
+        AML_INFO("Failed to alloc sta table");
+        return -1;
+    }
+
     buf_size = sizeof(struct aml_stats);
     aml_hw->stats = kzalloc(buf_size, GFP_ATOMIC);
     if (!aml_hw->stats) {
-        AML_INFO("Failed to alloc stats buf");
-        kfree(aml_hw->sta_table);
-        return -1;
+        goto malloc_fail;
     }
 
     if (aml_bus_type != PCIE_MODE) {
         buf_size = sizeof(struct scan_results) * (SCAN_RESULTS_MAX_CNT);
         aml_hw->scan_results = kmalloc(buf_size, GFP_ATOMIC);
         if (!aml_hw->scan_results) {
-            AML_INFO("Failed to alloc scan results buf");
-            kfree(aml_hw->sta_table);
-            kfree(aml_hw->stats);
-            return -1;
+            goto malloc_fail;
         }
 
         aml_hw->scanres_payload_buf = kmalloc(SCAN_RESULTS_MAX_CNT*500, GFP_ATOMIC);
         if (!aml_hw->scanres_payload_buf) {
-            AML_INFO("Failed to alloc scans payload buffer");
-            kfree(aml_hw->sta_table);
-            kfree(aml_hw->stats);
-            kfree(aml_hw->scan_results);
-            return -1;
+            goto malloc_fail;
         }
 
         if (aml_sdio_usb_rx_init(&aml_hw->rx)) {
-            AML_INFO("Failed to alloc rx.buf\n");
-            kfree(aml_hw->sta_table);
-            kfree(aml_hw->stats);
-            kfree(aml_hw->scan_results);
-            kfree(aml_hw->scanres_payload_buf);
-          return -1;
+            goto malloc_fail;
         }
     }
     return 0;
+malloc_fail:
+    AML_ERR("Failed to alloc mem\n");
+    if (aml_hw->sta_table)
+        kfree(aml_hw->sta_table);
+    if (aml_hw->stats)
+        kfree(aml_hw->stats);
+    if (aml_hw->scan_results)
+        kfree(aml_hw->scan_results);
+    if (aml_hw->scanres_payload_buf)
+        kfree(aml_hw->scanres_payload_buf);
+    aml_hw->sta_table = NULL;
+    aml_hw->stats = NULL;
+    aml_hw->scan_results = NULL;
+    aml_hw->scanres_payload_buf = NULL;
+    return -ENOMEM;
 }
 
 static void aml_hwctx_buf_deinit(struct aml_hw *aml_hw)
@@ -8193,6 +8412,10 @@ static void aml_hwctx_buf_deinit(struct aml_hw *aml_hw)
             kfree(aml_hw->scanres_payload_buf);
         aml_sdio_usb_rx_deinit(&aml_hw->rx);
     }
+    aml_hw->sta_table = NULL;
+    aml_hw->stats = NULL;
+    aml_hw->scan_results = NULL;
+    aml_hw->scanres_payload_buf = NULL;
 }
 
 #ifdef CONFIG_AML_NAPI
@@ -8380,10 +8603,8 @@ unsigned int aml_init_hw_mode(void)
         mode = AML_HW_MODE_AN_AC;
     } else if (strncmp(hw_mode, "mixed", 6) == 0) {
         mode = AML_HW_MODE_MIXED;
-    } else {
-        AML_INFO("unset hw_mode\n");
     }
-    AML_INFO("current hw_mode %d \n", mode);
+
     return mode;
 }
 
@@ -8425,8 +8646,9 @@ extern struct agg_req_t g_agg_parse;
 int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
 {
 #define STR_MAX_BUF_LEN 4096
+#define BUF_MAX_BUF_LEN 200
     struct aml_chanctx *ctxt;
-    char buf[200] ={0};
+    char *buf;
     static struct aml_sta_stats last_stat_sta  = {0};
     static struct aml_sta_stats last_stat_gc  = {0};
     struct aml_sta_stats last_stat = {0};
@@ -8440,7 +8662,7 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
     uint16_t idx;
     u32 str_len = 0;
     char *str_buf = kzalloc(STR_MAX_BUF_LEN, GFP_KERNEL);
-    struct wifi_info wifi_info_cfm = {0};
+    struct wifi_info *wifi_info_cfm;
     u8 fw_state = 0;
     struct aml_tcp_sess_mgr *ack_mgr = NULL;
     u8 sta_idx = 0;
@@ -8451,6 +8673,20 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
     if (((atomic_read(&g_wifi_pm.drv_suspend_cnt)) == 1)) {
         kfree(str_buf);
         return 0;
+    }
+
+    buf = vzalloc(BUF_MAX_BUF_LEN);
+    if (!buf) {
+        AML_ERR("buf malloc fail!\n");
+        kfree(str_buf);
+        return -ENOMEM;
+    }
+    wifi_info_cfm = vzalloc(sizeof(struct wifi_info));
+    if (!wifi_info_cfm) {
+        AML_ERR("wifi_info_cfm malloc fail!\n");
+        kfree(str_buf);
+        vfree(buf);
+        return -ENOMEM;
     }
 
     list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
@@ -8467,20 +8703,20 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
         if ((AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION
             || AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_P2P_CLIENT)) {
 
-            aml_get_wifi_info_req(aml_hw, aml_vif->vif_index, &wifi_info_cfm);
+            aml_get_wifi_info_req(aml_hw, aml_vif->vif_index, wifi_info_cfm);
             str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
-                        "cur_temp:%d machw_sm:0x%x ", wifi_info_cfm.temp,
-                        wifi_info_cfm.mac_hw_state);
+                        "cur_temp:%d machw_sm:0x%x ", wifi_info_cfm->temp,
+                        wifi_info_cfm->mac_hw_state);
             str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
-                        "init_gain:0x%x cur_gain:0x%x bfmee:0x%x\n", wifi_info_cfm.initial_gain,
-                        wifi_info_cfm.gain, wifi_info_cfm.bfmee_state);
+                        "init_gain:0x%x cur_gain:0x%x bfmee:0x%x\n", wifi_info_cfm->initial_gain,
+                        wifi_info_cfm->gain, wifi_info_cfm->bfmee_state);
             str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
-                        "bt work:0x%x bt coex:0x%x\n", wifi_info_cfm.bt_state, wifi_info_cfm.bt_coex_state);
+                        "bt work:0x%x bt coex:0x%x\n", wifi_info_cfm->bt_state, wifi_info_cfm->bt_coex_state);
             str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
-                        "rx: end:%d ok:%d bad:%d err:%d\n", wifi_info_cfm.frame_fcs_rx_end, wifi_info_cfm.frame_fcs_rx_ok,
-                         wifi_info_cfm.frame_fcs_rx_bad, wifi_info_cfm.frame_rx_err);
+                        "rx: end:%d ok:%d bad:%d err:%d\n", wifi_info_cfm->frame_fcs_rx_end, wifi_info_cfm->frame_fcs_rx_ok,
+                         wifi_info_cfm->frame_fcs_rx_bad, wifi_info_cfm->frame_rx_err);
             str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
-                        "phy_err:0x%x rx_buf:0x%x\n", wifi_info_cfm.phy_error, wifi_info_cfm.rx_buf_state);
+                        "phy_err:0x%x rx_buf:0x%x\n", wifi_info_cfm->phy_error, wifi_info_cfm->rx_buf_state);
 
             ack_mgr = &aml_hw->ack_mgr;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
@@ -8492,11 +8728,11 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
 #endif
 
             str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
-                        "be:0x%x bk:0x%x vi:0x%x vo:0x%x\n", wifi_info_cfm.queue_be_info,
-                        wifi_info_cfm.queue_bk_info, wifi_info_cfm.queue_vi_info, wifi_info_cfm.queue_vo_info);
+                        "be:0x%x bk:0x%x vi:0x%x vo:0x%x\n", wifi_info_cfm->queue_be_info,
+                        wifi_info_cfm->queue_bk_info, wifi_info_cfm->queue_vi_info, wifi_info_cfm->queue_vo_info);
             str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
                         "CCA Check[%d],CCA BUSY:Prim20:%d,Sec20:%d,Sec40:%d\n",
-                       wifi_info_cfm.cca_check, wifi_info_cfm.cca_prim_20, wifi_info_cfm.cca_sec_prim_20, wifi_info_cfm.cca_sec_prim_40);
+                       wifi_info_cfm->cca_check, wifi_info_cfm->cca_prim_20, wifi_info_cfm->cca_sec_prim_20, wifi_info_cfm->cca_sec_prim_40);
 
             if (g_agg_parse.ampdu_tx) {
                 g_agg_parse.ampdu_tx = MIN(g_agg_parse.ampdu_tx, g_agg_parse.def_ampdu_tx);
@@ -8519,7 +8755,7 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
                 AML_ERR("err: rx.fw.state[%x]\n", fw_state);
             }
 
-            memset(buf, 0, sizeof(buf));
+            memset(buf, 0, BUF_MAX_BUF_LEN);
             if (aml_vif->sta.ap != NULL) {
                 spin_lock_bh(&aml_vif->vif_lock);
                 sta = aml_vif->sta.ap;
@@ -8527,11 +8763,13 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
                     spin_unlock_bh(&aml_vif->vif_lock);
                     AML_ERR("disconnected sta.ap is NULL\n");
                     kfree(str_buf);
+                    vfree(buf);
+                    vfree(wifi_info_cfm);
                     return 0;
                 }
                 last_rx = &aml_vif->sta.ap->stats.last_rx.rx_vect1;
                 rate_idx_of_rx_vector(last_rx, &info);
-                print_rate(&buf[0], 200 - 1, info.format, info.nss, info.mcs,
+                print_rate(&buf[0], BUF_MAX_BUF_LEN - 1, info.format, info.nss, info.mcs,
                             info.bw, info.sgi, last_rx->pre_type, last_rx->he.dcm, NULL);
 
                 if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) {
@@ -8539,21 +8777,21 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
                 } else {
                     last_stat = last_stat_gc;
                 }
-                sta->stats.rx_fails = wifi_info_cfm.hw_rx_fail_cnt;
+                sta->stats.rx_fails = wifi_info_cfm->hw_rx_fail_cnt;
                 memcpy(&sta_tmp, sta, sizeof(struct aml_sta));
                 spin_unlock_bh(&aml_vif->vif_lock);
 
                 str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len, "rx_rate:%s \n", buf);
                 str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
                                     "bcn_rssi:%d,dat_rssi:%d,snr:%d\n",
-                                    (int)wifi_info_cfm.bcn_rssi - 256, sta_tmp.stats.data_rssi.data_avg_rssi, wifi_info_cfm.snr);
+                                    (int)wifi_info_cfm->bcn_rssi - 256, sta_tmp.stats.data_rssi.data_avg_rssi, wifi_info_cfm->snr);
 
                 sta_idx = sta_tmp.sta_idx;
-                memset(buf, 0, sizeof(buf));
-                if (wifi_info_cfm.wifi_info_rc_cfm.valid) {
-                     idx = wifi_info_cfm.wifi_info_rc_cfm.retry_step_idx[wifi_info_cfm.wifi_info_rc_cfm.sw_retry_step];
-                     print_rate_from_cfg(&buf[0], 200 - 1,
-                                    wifi_info_cfm.wifi_info_rc_cfm.rate_stats[idx].rate_config, NULL, 0);
+                memset(buf, 0, BUF_MAX_BUF_LEN);
+                if (wifi_info_cfm->wifi_info_rc_cfm.valid) {
+                     idx = wifi_info_cfm->wifi_info_rc_cfm.retry_step_idx[wifi_info_cfm->wifi_info_rc_cfm.sw_retry_step];
+                     print_rate_from_cfg(&buf[0], BUF_MAX_BUF_LEN - 1,
+                                    wifi_info_cfm->wifi_info_rc_cfm.rate_stats[idx].rate_config, NULL, 0);
                      str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len, "tx_rate:%s \n", buf);
                 }
 
@@ -8574,23 +8812,23 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
             list_for_each_entry_safe(sta, tmp, &aml_vif->ap.sta_list, list) {
                 stats = &(sta->stats);
                 last_rx = &(stats->last_rx.rx_vect1);
-                memset(buf, 0, sizeof(buf));
+                memset(buf, 0, BUF_MAX_BUF_LEN);
                 str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
                     "device:%02x:%02x:%02x:%02x:%02x:%02x\n",
                                    sta->mac_addr[0], sta->mac_addr[1], sta->mac_addr[2],
                                    sta->mac_addr[3], sta->mac_addr[4], sta->mac_addr[5]);
 
                 rate_idx_of_rx_vector(last_rx, &info);
-                print_rate(&buf[0], 200 - 1, info.format, info.nss, info.mcs,
+                print_rate(&buf[0], BUF_MAX_BUF_LEN - 1, info.format, info.nss, info.mcs,
                            info.bw, info.sgi, last_rx->pre_type, last_rx->he.dcm, NULL);
                 str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len, "rx_rate:%s\n", buf);
 
 #if 0
                 // get txrate
-                memset(buf, 0, sizeof(buf));
+                memset(buf, 0, BUF_MAX_BUF_LEN);
                 if (0 == aml_send_me_rc_stats(aml_hw, sta->sta_idx, &me_rc_stats_cfm)) {
                     idx = me_rc_stats_cfm.retry_step_idx[me_rc_stats_cfm.sw_retry_step];
-                    print_rate_from_cfg(&buf[0], 200 - 1, me_rc_stats_cfm.rate_stats[idx].rate_config, NULL, 0);
+                    print_rate_from_cfg(&buf[0], BUF_MAX_BUF_LEN - 1, me_rc_stats_cfm.rate_stats[idx].rate_config, NULL, 0);
                     str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len, "tx_rate:%s\n", buf);
                 }
                 str_len += snprintf(&str_buf[str_len], STR_MAX_BUF_LEN - str_len,
@@ -8603,12 +8841,16 @@ int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len)
     }
 
     //str_len += aml_get_band_info(aml_hw, &str_buf[str_len]);
+#ifdef AML_RX_DEBUG
     str_len += sprintf(&str_buf[str_len], "rx irq:%llu, rx cfm:%llu, fw[%x, %x], rx.state:%lu\n",
-                    aml_hw->rx.read_stamp, aml_hw->rx.confirm_stamp, aml_hw->rx.fw.head, aml_hw->rx.fw.tail, aml_hw->rx.state);
+            ktime_to_us(aml_hw->rx.ts.indicate), ktime_to_us(aml_hw->rx.ts.confirm), aml_hw->rx.fw.head, aml_hw->rx.fw.tail, aml_hw->rx.state);
+#endif
 
     if (str_len)
        print_long_string(str_buf);
     kfree(str_buf);
+    vfree(buf);
+    vfree(wifi_info_cfm);
     return 0;
 }
 
@@ -8631,7 +8873,6 @@ void aml_monitor_wifi_info_deinit(struct aml_hw *aml_hw)
     del_timer_sync(&aml_hw->wifi_info_tmr);
 }
 
-#ifdef CONFIG_USB_HOTPLUG
 void aml_sta_reset(struct aml_hw *aml_hw)
 {
     int i;
@@ -8673,7 +8914,8 @@ void aml_usb_disconnect_wifi_process(void)
     aml_recy_disable();
 
     aml_wdev_unregister(aml_hw);
-    set_wiphy_dev(aml_hw->wiphy, NULL);
+    if (aml_hw->wiphy)
+        set_wiphy_dev(aml_hw->wiphy, NULL);
 
     aml_platform_off(aml_hw, NULL);
 
@@ -8760,17 +9002,29 @@ void aml_usb_probe_wifi_process(void)
      * should be call after aml_interface_add_all.aml_interface_add.register_netdevice,
      * or if interface device remove, system can not found nodes when system close wifi.
      */
-    set_wiphy_dev(aml_hw->wiphy, aml_hw->dev);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
-    if (g_udev) {
-        struct device_link * dev_link = device_link_add(&aml_hw->wiphy->dev, &g_udev->dev, DL_FLAG_PM_RUNTIME);
-        if (!dev_link) {
-            AML_INFO("device_link_add fail\n");
-        }
-    }
-#endif
+    if (aml_hw->wiphy) {
+        set_wiphy_dev(aml_hw->wiphy, aml_hw->dev);
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
+        if (g_udev) {
+            struct device_link * dev_link = device_link_add(&aml_hw->wiphy->dev, &g_udev->dev, DL_FLAG_PM_RUNTIME);
+            if (!dev_link) {
+                AML_INFO("device_link_add fail\n");
+            }
+        }
+#endif
+    }
     aml_recy_enable(aml_hw);
+
+    if (aml_bus_type != PCIE_MODE && trace_log_file_info.log_buf && trace_log_file_info.ptr && trace_log_file_info.fail_buf) {
+        AML_INFO("after recovery trace_flag:%d", trace_flag);
+        aml_send_fwlog_cmd(aml_hw, trace_flag);
+        if (trace_flag == 1) {
+            aml_hw->trace_bit_flag |= TRACE_ENABLE_BIT_FLAG;
+            aml_detection_trace_init(aml_hw);
+        }
+        aml_send_sync_trace(aml_hw);
+    }
 
     if (aml_wifi_wakeup_source && aml_wifi_wakeup_source->active) {
         __pm_relax(aml_wifi_wakeup_source);
@@ -8805,7 +9059,23 @@ err:
 
     return;
 }
-#endif
+
+static void aml_init_5g_chan_info(struct aml_hw *aml_hw)
+{
+    u16 chan[MAC_DOMAINCHANNEL_5G_MAX] = {5180, 5200, 5220, 5240, 5260, 5280, 5300, 5320, 5500, 5520,
+                                          5540, 5560, 5580, 5600, 5620, 5640, 5660, 5680, 5700, 5720,
+                                          5745, 5765, 5785, 5805, 5825, 5845, 5865, 5885};
+    int i = 0;
+
+    if (aml_hw == NULL)
+        return;
+
+    for (i = 0; i < MAC_DOMAINCHANNEL_5G_MAX; i++) {
+        aml_hw->scan_5g_channels[i].freq = chan[i];
+        aml_hw->scan_5g_channels[i].flags = AML_CHAN_NO_AWARE;
+    }
+    return;
+}
 
 extern struct aml_bus_state_detect bus_state_detect;
 int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
@@ -8816,8 +9086,6 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
     char alpha2[3] = {'0', '0', '\0'};
     int ret = 0;
     int i;
-
-    AML_DBG(AML_FN_ENTRY_STR);
 
     /* create a new wiphy for use with cfg80211 */
     wiphy = wiphy_new(&aml_cfg80211_ops, sizeof(struct aml_hw));
@@ -8839,11 +9107,13 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
     aml_hw->hw_mode = aml_init_hw_mode();
     aml_hw->scan_abort_enable = 1;
     aml_hw->scan_interval_thr = AML_SCAN_INTERNAL_THR;
+    aml_hw->active_scan_enable = 1;
+    aml_init_5g_chan_info(aml_hw);
 
-#ifndef CONFIG_USB_HOTPLUG
-    /* set device pointer for wiphy */
-    set_wiphy_dev(wiphy, aml_hw->dev);
-#endif
+    if (!aml_usb_hotplug) {
+        /* set device pointer for wiphy */
+        set_wiphy_dev(wiphy, aml_hw->dev);
+    }
 
 #ifdef CONFIG_AML_APF
     aml_hw->wifi_early_suspend.level = EARLY_SUSPEND_LEVEL_DISABLE_FB;
@@ -8942,6 +9212,11 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
 #ifdef CONFIG_ND_RANDOM_MAC_ADDR
     wiphy->features |= NL80211_FEATURE_ND_RANDOM_MAC_ADDR;
 #endif
+#ifdef CONFIG_SCAN_RANDOM_MAC_ADDR
+#if (CFG80211_VERSION_CODE >= KERNEL_VERSION(3, 19, 0))
+        wiphy->features |= NL80211_FEATURE_SCAN_RANDOM_MAC_ADDR;
+#endif
+#endif
 
     wiphy->iface_combinations   = aml_combinations;
     /* -1 not to include combination with radar detection, will be re-added in
@@ -8953,7 +9228,6 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
 
 #ifdef CONFIG_CUSTOMER_11D_FORBIDDEN
     wiphy->regulatory_flags |= REGULATORY_COUNTRY_IE_IGNORE;
-    AML_INFO("REGULATORY_COUNTRY_IE_IGNORE\n");
 #endif
 
     wiphy->signal_type = CFG80211_SIGNAL_TYPE_MBM;
@@ -9068,9 +9342,6 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
 
     aml_set_custom_ver_req(aml_hw, aml_partner_cust);
 
-    if ((aml_partner_cust == ROKU_DONGLE_VER) || (aml_partner_cust == ROKU_TV_VER))
-        aml_send_scan_param_req(aml_hw, ROKU_SCAN_ACTIVE_DURATION, ROKU_SCAN_PASSIVE_DURATION, ROKU_PROBE_NUM_EACH_SCAN);
-
     *platform_data = aml_hw;
 
 #ifndef CONFIG_PT_MODE
@@ -9101,24 +9372,24 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
         goto err_add_interface;
     }
 
-#ifdef CONFIG_USB_HOTPLUG
-    /*
-     * Function@set_wiphy_dev make a relationship between interface (pcie,usb,sdio)
-     * and wiphy, system suspend or resume every dev by the relationship
-     * In order to avoid create many nodes in interface dev directory, the function
-     * should be call after aml_interface_add_all.aml_interface_add.register_netdevice,
-     * or if interface device remove, system can not found nodes when system close wifi.
-     */
-    set_wiphy_dev(wiphy, aml_hw->dev);
+    if (aml_usb_hotplug) {
+        /*
+         * Function@set_wiphy_dev make a relationship between interface (pcie,usb,sdio)
+         * and wiphy, system suspend or resume every dev by the relationship
+         * In order to avoid create many nodes in interface dev directory, the function
+         * should be call after aml_interface_add_all.aml_interface_add.register_netdevice,
+         * or if interface device remove, system can not found nodes when system close wifi.
+         */
+        set_wiphy_dev(wiphy, aml_hw->dev);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
-    if ((aml_bus_type == USB_MODE) && g_udev) {
-        struct device_link * dev_link = device_link_add(&aml_hw->wiphy->dev, &g_udev->dev, DL_FLAG_PM_RUNTIME);
-        if (!dev_link) {
-            AML_INFO("device_link_add fail\n");
+        if ((aml_bus_type == USB_MODE) && g_udev) {
+            struct device_link * dev_link = device_link_add(&aml_hw->wiphy->dev, &g_udev->dev, DL_FLAG_PM_RUNTIME);
+            if (!dev_link) {
+                AML_INFO("device_link_add fail\n");
+            }
         }
+#endif
     }
-#endif
-#endif
 
     /* register ipv4 addr notifier cb */
     ret = register_inetaddr_notifier(&aml_ipv4_cb);
@@ -9156,11 +9427,11 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
     aml_interface_shutdown_init(aml_hw);
     atomic_set(&g_wifi_pm.wifi_enable, 1);
 
-#ifdef CONFIG_USB_HOTPLUG
+    if (aml_usb_hotplug) {
         // usb may be unplug, driver register callbacks, This function be called in auc_probe
         bus_state_detect.auc_wifi_enable_func = aml_usb_probe_wifi_process;
         bus_state_detect.auc_wifi_disable_func = aml_usb_disconnect_wifi_process;
-#endif
+    }
 
     return 0;
 
@@ -9216,9 +9487,8 @@ void aml_cfg80211_deinit(struct aml_hw *aml_hw)
 #endif
     aml_dynamic_snr_deinit(aml_hw);
     aml_wdev_unregister(aml_hw);
-#ifdef CONFIG_USB_HOTPLUG
-    set_wiphy_dev(aml_hw->wiphy, NULL);
-#endif
+    if (aml_usb_hotplug)
+        set_wiphy_dev(aml_hw->wiphy, NULL);
     wiphy_unregister(aml_hw->wiphy);
     aml_radar_detection_deinit(&aml_hw->radar);
     del_timer_sync(&aml_hw->txq_cleanup);
@@ -9248,12 +9518,12 @@ void aml_cfg80211_deinit(struct aml_hw *aml_hw)
     kmem_cache_destroy(aml_hw->sw_txhdr_cache);
     aml_wiphy_addresses_free(aml_hw->wiphy);
     wiphy_free(aml_hw->wiphy);
+    kfree(aml_hw->csi_param.csi_buf);
+    aml_hw->csi_param.csi_buf = NULL;
     g_cali_cfg_done = 0;
     g_lp_wifi_shutdown_func = NULL;
-#ifdef CONFIG_USB_HOTPLUG
     bus_state_detect.auc_wifi_enable_func = NULL;
     bus_state_detect.auc_wifi_disable_func = NULL;
-#endif
     atomic_set(&g_wifi_pm.wifi_enable, 0);
     aml_cpufreq_boost_remove(aml_hw);
 }
@@ -9318,10 +9588,8 @@ char *aml_get_version(void)
 static int aml_mod_init(void)
 {
     int ret = 0;
-    AML_DBG(AML_FN_ENTRY_STR);
 
     AML_INFO("%s", aml_get_drv_version());
-    AML_INFO("aml_bus_type = %d.\n", aml_bus_type);
 
     if (aml_bus_type == USB_MODE) {
         ret = aml_platform_register_usb_drv();

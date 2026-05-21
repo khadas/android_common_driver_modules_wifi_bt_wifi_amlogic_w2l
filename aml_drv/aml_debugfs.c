@@ -40,6 +40,9 @@ static ssize_t aml_dbgfs_stats_read(struct file *file,
     ssize_t read;
     int bufsz = (10 + NX_TX_PAYLOAD_MAX + NX_TXQ_CNT + IEEE80211_MAX_AMPDU_BUF) * 50;
 
+    if (!priv)
+        return 0;
+
     buf = kmalloc(bufsz, GFP_ATOMIC);
     if (buf == NULL)
         return 0;
@@ -148,16 +151,22 @@ static ssize_t aml_dbgfs_stats_read(struct file *file,
     struct aml_hw *priv = file->private_data;
     char *buf;
     int ret;
+    int bufsz;
     int i, skipped;
 #ifdef CONFIG_AML_SPLIT_TX_BUF
     int per;
 #endif
     ssize_t read;
-    int bufsz = (NX_TXQ_CNT) * 20 + (ARRAY_SIZE(priv->stats->amsdus_rx) + 1) * 40
-        + (ARRAY_SIZE(priv->stats->ampdus_tx) * 30);
+
+    if (!priv)
+        return 0;
 
     if (*ppos)
         return 0;
+
+    bufsz = (NX_TXQ_CNT) * 20 + (ARRAY_SIZE(priv->stats->amsdus_rx) + 1) * 40
+        + (ARRAY_SIZE(priv->stats->ampdus_tx) * 30);
+
 
     buf = kmalloc(bufsz, GFP_ATOMIC);
     if (buf == NULL)
@@ -266,6 +275,8 @@ static ssize_t aml_dbgfs_stats_write(struct file *file,
                                       size_t count, loff_t *ppos)
 {
     struct aml_hw *priv = file->private_data;
+    if (!priv)
+        return 0;
 
     /* Prevent from interrupt preemption as these statistics are updated under
      * interrupt */
@@ -428,15 +439,21 @@ int aml_dbgfs_txq_vif(char *buf, size_t size, struct aml_vif *aml_vif,
         idx += res;
         size -= res;
         txq = aml_txq_vif_get(aml_vif, NX_UNK_TXQ_TYPE);
+        if (!txq)
+            return 0;
+
         res = aml_dbgfs_txq(&buf[idx], size, txq, VIF_TXQ, 0, "UNK");
         idx += res;
         size -= res;
         txq = aml_txq_vif_get(aml_vif, NX_BCMC_TXQ_TYPE);
+        if (!txq)
+            return 0;
+
         res = aml_dbgfs_txq(&buf[idx], size, txq, VIF_TXQ, 0, "BCMC");
         idx += res;
         size -= res;
         aml_sta = aml_hw->sta_table + aml_vif->ap.bcmc_index;
-        if (aml_sta->ps.active) {
+        if (aml_sta && aml_sta->ps.active) {
             res = scnprintf(&buf[idx], size, PS_HDR_LEGACY "\n",
                             aml_sta->ps.sp_cnt[LEGACY_PS_ID],
                             aml_sta->ps.sp_cnt[LEGACY_PS_ID]);
@@ -449,6 +466,7 @@ int aml_dbgfs_txq_vif(char *buf, size_t size, struct aml_vif *aml_vif,
         }
         spin_lock_bh(&aml_vif->vif_lock);
         if (aml_vif->ap.sta_list.next) {
+            /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
             list_for_each_entry_safe(aml_sta, tmp, &aml_vif->ap.sta_list, list) {
                 res = aml_dbgfs_txq_sta(&buf[idx], size, aml_sta, aml_hw);
                 idx += res;
@@ -477,6 +495,7 @@ int aml_dbgfs_txq_vif(char *buf, size_t size, struct aml_vif *aml_vif,
         size -= res;
     }
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(aml_sta, &aml_vif->stations, list) {
         res = aml_dbgfs_txq_sta(&buf[idx], size, aml_sta, aml_hw);
         idx += res;
@@ -501,6 +520,9 @@ static ssize_t aml_dbgfs_txq_read(struct file *file ,
                     ((NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX + NX_NB_TXQ) *
                      TXQ_HDR_MAX_LEN) + CAPTION_LEN);
 
+    if (!aml_hw)
+        return 0;
+
     /* everything is read in one go */
     if (*ppos)
         return 0;
@@ -518,6 +540,7 @@ static ssize_t aml_dbgfs_txq_read(struct file *file ,
     bufsz -= res;
 
     //spin_lock_bh(&aml_hw->tx_lock);
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(vif, &aml_hw->vifs, list) {
         res = scnprintf(&buf[idx], bufsz, "\n"VIF_SEP);
         idx += res;
@@ -543,19 +566,24 @@ static ssize_t aml_dbgfs_acsinfo_read(struct file *file,
                                            size_t count, loff_t *ppos)
 {
     struct aml_hw *priv = file->private_data;
-    #ifdef CONFIG_AML_SOFTMAC
-    struct wiphy *wiphy = priv->hw->wiphy;
-    #else //CONFIG_AML_SOFTMAC
-    struct wiphy *wiphy = priv->wiphy;
-    #endif //CONFIG_AML_SOFTMAC
+    struct wiphy *wiphy = NULL;
     char *buf = NULL;
     int buf_size = (SCAN_CHANNEL_MAX + 1) * 43;
     int survey_cnt = 0;
     int len = 0, ret = 0;
     int band, chan_cnt;
 
+    if (!priv)
+        return 0;
+
     if ((buf = vmalloc(buf_size)) == NULL)
         return -1;
+
+    #ifdef CONFIG_AML_SOFTMAC
+    wiphy = priv->hw->wiphy;
+    #else //CONFIG_AML_SOFTMAC
+    wiphy = priv->wiphy;
+    #endif //CONFIG_AML_SOFTMAC
 
     mutex_lock(&priv->dbgdump.mutex);
 
@@ -613,6 +641,9 @@ static ssize_t aml_dbgfs_fw_dbg_write(struct file *file,
     int idx = 0;
     u32 mod = 0;
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
+
+    if (!priv)
+        return 0;
 
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
@@ -693,6 +724,9 @@ static ssize_t aml_dbgfs_sys_stats_read(struct file *file,
 
     AML_DBG(AML_FN_ENTRY_STR);
 
+    if (!priv)
+        return 0;
+
     /* Get the information from the FW */
     if ((error = aml_send_dbg_get_sys_stat_req(priv, &cfm)))
         return error;
@@ -731,6 +765,9 @@ static ssize_t aml_dbgfs_mu_group_read(struct file *file,
     char *buf;
     int j, res, idx = 0;
 
+    if (!aml_hw)
+        return 0;
+
     if (*ppos)
         return 0;
 
@@ -743,6 +780,7 @@ static ssize_t aml_dbgfs_mu_group_read(struct file *file,
     idx += res;
     bufsz -= res;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(group, &mu->active_groups, list) {
         if (group->user_cnt) {
             res = scnprintf(&buf[idx], bufsz, "%2d = (", group->group_id);
@@ -790,6 +828,9 @@ static ssize_t aml_dbgfs_oppps_write(struct file *file,
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
     int ctw;
 
+    if (!rw_hw)
+        return 0;
+
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
     buf[len] = '\0';
@@ -797,6 +838,7 @@ static ssize_t aml_dbgfs_oppps_write(struct file *file,
     /* Read the written CT Window (provided in ms) value */
     if (sscanf(buf, "ctw=%d", &ctw) > 0) {
         /* Check if at least one VIF is configured as P2P GO */
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry(rw_vif, &rw_hw->vifs, list) {
 #ifdef CONFIG_AML_SOFTMAC
             if ((AML_VIF_TYPE(rw_vif) == NL80211_IFTYPE_AP) && rw_vif->vif->p2p) {
@@ -828,6 +870,9 @@ static ssize_t aml_dbgfs_noa_write(struct file *file,
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
     int noa_count, interval, duration, dyn_noa;
 
+    if (!rw_hw)
+        return -EFAULT;
+
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
     buf[len] = '\0';
@@ -836,6 +881,7 @@ static ssize_t aml_dbgfs_noa_write(struct file *file,
     if (sscanf(buf, "count=%d interval=%d duration=%d dyn=%d",
                &noa_count, &interval, &duration, &dyn_noa) > 0) {
         /* Check if at least one VIF is configured as P2P GO */
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry(rw_vif, &rw_hw->vifs, list) {
 #ifdef CONFIG_AML_SOFTMAC
             if ((AML_VIF_TYPE(rw_vif) == NL80211_IFTYPE_AP) && rw_vif->vif->p2p) {
@@ -900,8 +946,13 @@ static ssize_t aml_dbgfs_fw_trace_read(struct file *file,
                                         char __user *user_buf,
                                         size_t count, loff_t *ppos)
 {
+    bool dont_wait = false;
     struct aml_dbgfs_fw_trace *ltrace = file->private_data;
-    bool dont_wait = ((file->f_flags & O_NONBLOCK) ||
+
+    if (!ltrace)
+        return 0;
+
+    dont_wait = ((file->f_flags & O_NONBLOCK) ||
                       ltrace->aml_hw->debugfs.unregistering);
 
     if (aml_bus_type != PCIE_MODE) {
@@ -918,8 +969,11 @@ static ssize_t aml_dbgfs_fw_trace_write(struct file *file,
                                          const char __user *user_buf,
                                          size_t count, loff_t *ppos)
 {
-    struct aml_dbgfs_fw_trace *ltrace = file->private_data;
     int ret;
+    struct aml_dbgfs_fw_trace *ltrace = file->private_data;
+
+    if (!ltrace)
+        return 0;
 
     ret = _aml_fw_trace_reset(ltrace->trace, true);
     if (ret)
@@ -935,6 +989,10 @@ static ssize_t aml_dbgfs_fw_trace_level_read(struct file *file,
                                               size_t count, loff_t *ppos)
 {
     struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
+
     return aml_fw_trace_level_read(&priv->debugfs.fw_trace, user_buf,
                                     count, ppos);
 }
@@ -944,6 +1002,10 @@ static ssize_t aml_dbgfs_fw_trace_level_write(struct file *file,
                                                size_t count, loff_t *ppos)
 {
     struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
+
     return aml_fw_trace_level_write(&priv->debugfs.fw_trace, user_buf, count);
 }
 DEBUGFS_READ_WRITE_FILE_OPS(fw_trace_level);
@@ -955,17 +1017,19 @@ static ssize_t aml_dbgfs_pulses_read(struct file *file,
                                       size_t count, loff_t *ppos,
                                       int rd_idx)
 {
-    struct aml_hw *priv = file->private_data;
     char *buf;
     int len = 0;
     int bufsz;
     int i;
     int index;
-    struct aml_radar_pulses *p = &priv->radar.pulses[rd_idx];
     ssize_t read;
+    struct aml_radar_pulses *p = NULL;
+    struct aml_hw *priv = file->private_data;
 
-    if (*ppos != 0)
+    if ((*ppos != 0) || (!priv))
         return 0;
+
+    p = &priv->radar.pulses[rd_idx];
 
     /* Prevent from interrupt preemption */
     spin_lock_bh(&priv->radar.lock);
@@ -1036,7 +1100,7 @@ static ssize_t aml_dbgfs_detected_read(struct file *file,
     int bufsz,len = 0;
     ssize_t read;
 
-    if (*ppos != 0)
+    if ((*ppos != 0) || (!priv))
         return 0;
 
     bufsz = 5; // RIU:\n
@@ -1082,6 +1146,9 @@ static ssize_t aml_dbgfs_enable_read(struct file *file,
     int ret;
     ssize_t read;
 
+    if (!priv)
+        return 0;
+
     spin_lock_bh(&priv->radar.lock);
     ret = scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
                     "RIU=%d FCU=%d\n", priv->radar.dpd[AML_RADAR_RIU]->enabled,
@@ -1101,6 +1168,9 @@ static ssize_t aml_dbgfs_enable_write(struct file *file,
     char buf[32] = {};
     int val;
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
+
+    if (!priv)
+        return 0;
 
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
@@ -1127,6 +1197,9 @@ static ssize_t aml_dbgfs_band_read(struct file *file,
     int ret;
     ssize_t read;
 
+    if (!priv)
+        return 0;
+
     ret = scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
                     "BAND=%d\n", priv->phy.sec_chan.band);
 
@@ -1143,6 +1216,9 @@ static ssize_t aml_dbgfs_band_write(struct file *file,
     char buf[32] = {};
     int val;
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
+
+    if (!priv)
+        return 0;
 
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
@@ -1166,6 +1242,9 @@ static ssize_t aml_dbgfs_type_read(struct file *file,
     int ret;
     ssize_t read;
 
+    if (!priv)
+        return 0;
+
     ret = scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
                     "TYPE=%d\n", priv->phy.sec_chan.type);
 
@@ -1182,6 +1261,9 @@ static ssize_t aml_dbgfs_type_write(struct file *file,
     char buf[32] = {};
     int val;
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
+
+    if (!priv)
+        return 0;
 
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
@@ -1206,6 +1288,9 @@ static ssize_t aml_dbgfs_prim20_read(struct file *file,
     int ret;
     ssize_t read;
 
+    if (!priv)
+        return 0;
+
     ret = scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
                     "PRIM20=%dMHz\n", priv->phy.sec_chan.prim20_freq);
 
@@ -1222,6 +1307,9 @@ static ssize_t aml_dbgfs_prim20_write(struct file *file,
     char buf[32] = {};
     int val;
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
+
+    if (!priv)
+        return 0;
 
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
@@ -1245,6 +1333,9 @@ static ssize_t aml_dbgfs_center1_read(struct file *file,
     int ret;
     ssize_t read;
 
+    if (!priv)
+        return 0;
+
     ret = scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
                     "CENTER1=%dMHz\n", priv->phy.sec_chan.center1_freq);
 
@@ -1261,6 +1352,9 @@ static ssize_t aml_dbgfs_center1_write(struct file *file,
     char buf[32] = {};
     int val;
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
+
+    if (!priv)
+        return 0;
 
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
@@ -1284,6 +1378,9 @@ static ssize_t aml_dbgfs_center2_read(struct file *file,
     int ret;
     ssize_t read;
 
+    if (!priv)
+        return 0;
+
     ret = scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
                     "CENTER2=%dMHz\n", priv->phy.sec_chan.center2_freq);
 
@@ -1300,6 +1397,9 @@ static ssize_t aml_dbgfs_center2_write(struct file *file,
     char buf[32] = {};
     int val;
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
+
+    if (!priv)
+        return 0;
 
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
@@ -1327,6 +1427,9 @@ static ssize_t aml_dbgfs_set_write(struct file *file,
                                     size_t count, loff_t *ppos)
 {
     struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
 
     aml_send_set_channel(priv, 1, NULL);
     aml_radar_detection_enable(&priv->radar, AML_RADAR_DETECT_ENABLE,
@@ -1356,33 +1459,42 @@ static ssize_t aml_dbgfs_twt_request_read(struct file *file,
                                            size_t count,
                                            loff_t *ppos)
 {
-    char buf[750];
+    char *buf;
     ssize_t read;
     struct aml_hw *priv = file->private_data;
     struct aml_sta *sta = NULL;
-    int len;
+    int len = 0;
+
+    if (!priv)
+        return 0;
 
     /* Get the station index from MAC address */
     sta = aml_dbgfs_get_sta(priv, (char *)file->f_path.dentry->d_parent->d_parent->d_iname);
     if (sta == NULL)
         return -EINVAL;
+
+    buf = vzalloc(750);
+    if (!buf) {
+        return -1;
+    }
+
     if (sta->twt_ind.sta_idx != AML_STA_ID_UNKNOWN)
     {
         struct twt_conf_tag *conf = &sta->twt_ind.conf;
         if (sta->twt_ind.resp_type == MAC_TWT_SETUP_ACCEPT)
-            len = scnprintf(buf, sizeof(buf) - 1, "Accepted configuration");
+            len = scnprintf(buf, 750 - 1, "Accepted configuration");
         else if (sta->twt_ind.resp_type == MAC_TWT_SETUP_ALTERNATE)
-            len = scnprintf(buf, sizeof(buf) - 1, "Alternate configuration proposed by AP");
+            len = scnprintf(buf, 750 - 1, "Alternate configuration proposed by AP");
         else if (sta->twt_ind.resp_type == MAC_TWT_SETUP_DICTATE)
-            len = scnprintf(buf, sizeof(buf) - 1, "AP dictates the following configuration");
+            len = scnprintf(buf, 750 - 1, "AP dictates the following configuration");
         else if (sta->twt_ind.resp_type == MAC_TWT_SETUP_REJECT)
-            len = scnprintf(buf, sizeof(buf) - 1, "AP rejects the following configuration");
+            len = scnprintf(buf, 750 - 1, "AP rejects the following configuration");
         else
         {
-            len = scnprintf(buf, sizeof(buf) - 1, "Invalid response from the peer");
+            len = scnprintf(buf, 750 - 1, "Invalid response from the peer");
             goto end;
         }
-        len += scnprintf(&buf[len], sizeof(buf) - 1 - len,":\n"
+        len += scnprintf(&buf[len], 750 - 1 - len,":\n"
                          "flow_type = %d\n"
                          "wake interval mantissa = %d\n"
                          "wake interval exponent = %d\n"
@@ -1397,7 +1509,7 @@ static ssize_t aml_dbgfs_twt_request_read(struct file *file,
     }
     else
     {
-        len = scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
+        len = scnprintf(buf, min_t(size_t, 750 - 1, count),
                         "setup_command = <0: request, 1: suggest, 2: demand>,"
                         "flow_type = <0: announced, 1: unannounced>,"
                         "wake_interval_mantissa = <0 if setup request and no constraints>,"
@@ -1407,6 +1519,7 @@ static ssize_t aml_dbgfs_twt_request_read(struct file *file,
     }
   end:
     read = simple_read_from_buffer(user_buf, count, ppos, buf, len);
+    vfree(buf);
     return read;
 }
 
@@ -1436,6 +1549,9 @@ static ssize_t aml_dbgfs_twt_request_write(struct file *file,
     size_t len = buf_len - 1;
 
     AML_DBG(AML_FN_ENTRY_STR);
+
+    if (!priv)
+        return 0;
 
     buf = kzalloc(buf_len, GFP_KERNEL);
     if (!buf) {
@@ -1542,7 +1658,7 @@ static ssize_t aml_dbgfs_twt_teardown_read(struct file *file,
                                             size_t count,
                                             loff_t *ppos)
 {
-    char buf[512];
+    char buf[256];
     int ret;
     ssize_t read;
 
@@ -1570,6 +1686,10 @@ static ssize_t aml_dbgfs_twt_teardown_write(struct file *file,
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
 
     AML_DBG(AML_FN_ENTRY_STR);
+
+    if (!priv)
+        return 0;
+
     /* Get the station index from MAC address */
     sta = aml_dbgfs_get_sta(priv, (char *)file->f_path.dentry->d_parent->d_parent->d_iname);
     if (sta == NULL)
@@ -1618,6 +1738,9 @@ static ssize_t aml_dbgfs_rc_stats_read(struct file *file,
 
     AML_DBG(AML_FN_ENTRY_STR);
 
+    if (!priv)
+        return 0;
+
     /* everything should fit in one call */
     if (*ppos)
         return 0;
@@ -1653,6 +1776,9 @@ static ssize_t aml_dbgfs_rc_fixed_rate_idx_write(struct file *file,
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
 
     AML_DBG(AML_FN_ENTRY_STR);
+
+    if (!priv)
+        return 0;
 
     /* Get the station index from MAC address */
     sta = aml_dbgfs_get_sta(priv, (char *)file->f_path.dentry->d_parent->d_parent->d_iname);
@@ -1704,6 +1830,9 @@ static ssize_t aml_dbgfs_last_rx_read(struct file *file,
 
     AML_DBG(AML_FN_ENTRY_STR);
 
+    if (!priv)
+        return 0;
+
     /* everything should fit in one call */
     if (*ppos)
         return 0;
@@ -1731,6 +1860,9 @@ static ssize_t aml_dbgfs_last_rx_write(struct file *file,
     struct aml_sta *sta = NULL;
     struct aml_hw *priv = file->private_data;
 
+    if (!priv)
+        return 0;
+
     /* Get the station index from MAC address */
     sta = aml_dbgfs_get_sta(priv, (char *)file->f_path.dentry->d_parent->d_parent->d_iname);
     if (sta == NULL)
@@ -1740,8 +1872,10 @@ static ssize_t aml_dbgfs_last_rx_write(struct file *file,
      * interrupt */
 #ifdef CONFIG_AML_DEBUGFS
     spin_lock_bh(&priv->tx_lock);
-    memset(sta->stats.rx_rate.table, 0,
-           sta->stats.rx_rate.size * sizeof(sta->stats.rx_rate.table[0]));
+    if (sta->stats.rx_rate.table) {
+        memset(sta->stats.rx_rate.table, 0,
+               sta->stats.rx_rate.size * sizeof(sta->stats.rx_rate.table[0]));
+    }
     sta->stats.rx_rate.cpt = 0;
     sta->stats.rx_rate.rate_cnt = 0;
     spin_unlock_bh(&priv->tx_lock);
@@ -1759,13 +1893,14 @@ DEBUGFS_READ_WRITE_FILE_OPS(last_rx);
 #ifdef CONFIG_AML_DEBUGFS
 void aml_fw_trace_dump(struct aml_hw *aml_hw)
 {
+    struct aml_fw_trace_ipc_desc *ptr = aml_ipc_fw_trace_desc_get(aml_hw);
+    if (!ptr)
+        return;
+
     /* may be called before aml_dbgfs_register */
     if (aml_hw->plat->enabled && !aml_hw->debugfs.fw_trace.buf.data) {
-        if (aml_fw_trace_buf_init(&aml_hw->debugfs.fw_trace.buf,
-                               aml_ipc_fw_trace_desc_get(aml_hw))) {
+        if (aml_fw_trace_buf_init(&aml_hw->debugfs.fw_trace.buf, ptr))
             return;
-        }
-
     }
 
     if (!aml_hw->debugfs.fw_trace.buf.data)
@@ -1828,6 +1963,7 @@ static void _aml_dbgfs_register_sta(struct aml_debugfs *aml_debugfs, struct aml_
     aml_debugfs->rc_config[sta->sta_idx] = -1;
 
     /* Unless we already fix the rate for this station */
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry_safe(rc_cfg, next, &aml_debugfs->rc_config_save, list) {
         if (jiffies_to_msecs(jiffies - rc_cfg->timestamp) > RC_CONFIG_DUR) {
             list_del(&rc_cfg->list);
@@ -1967,12 +2103,16 @@ static ssize_t aml_dbgfs_tko_config_write(struct file *file,
     size_t len = min_t(size_t, count, sizeof(buf) - 1);
     int interval, retry_interval, retry_count;
 
+    if (!priv)
+        return 0;
+
     if (copy_from_user(buf, user_buf, len))
         return -EFAULT;
     buf[len] = '\0';
 
     if (sscanf(buf, "interval=%d retry_interval=%d retry_count=%d",
                 &interval, &retry_interval, &retry_count) > 0) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry(rw_vif, &rw_hw->vifs, list) {
             if (AML_VIF_TYPE(rw_vif) == NL80211_IFTYPE_STATION) {
 
@@ -1996,6 +2136,10 @@ int aml_dbgfs_register(struct aml_hw *aml_hw, const char *name)
 #endif /* CONFIG_AML_SOFTMAC */
     struct aml_debugfs *aml_debugfs = &aml_hw->debugfs;
     struct dentry *dir_drv, *dir_diags, *dir_stas;
+    struct aml_fw_trace_ipc_desc *ptr = aml_ipc_fw_trace_desc_get(aml_hw);
+
+    if (!ptr)
+        return -ENOMEM;
 
     if (!(dir_drv = debugfs_create_dir(name, phyd)))
         return -ENOMEM;
@@ -2048,8 +2192,7 @@ int aml_dbgfs_register(struct aml_hw *aml_hw, const char *name)
         goto err;
     DEBUGFS_ADD_FILE(fw_dbg, dir_diags, S_IWUSR | S_IRUSR);
 
-    if (!aml_fw_trace_init(&aml_hw->debugfs.fw_trace,
-                            aml_ipc_fw_trace_desc_get(aml_hw))) {
+    if (!aml_fw_trace_init(&aml_hw->debugfs.fw_trace, ptr)) {
         DEBUGFS_ADD_FILE(fw_trace, dir_diags, S_IWUSR | S_IRUSR);
         if (aml_hw->debugfs.fw_trace.buf.nb_compo)
             DEBUGFS_ADD_FILE(fw_trace_level, dir_diags, S_IWUSR | S_IRUSR);
@@ -2095,6 +2238,7 @@ void aml_dbgfs_unregister(struct aml_hw *aml_hw)
 
 #ifdef CONFIG_AML_FULLMAC
     struct aml_rc_config_save *cfg, *next;
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry_safe(cfg, next, &aml_debugfs->rc_config_save, list) {
         list_del(&cfg->list);
         kfree(cfg);

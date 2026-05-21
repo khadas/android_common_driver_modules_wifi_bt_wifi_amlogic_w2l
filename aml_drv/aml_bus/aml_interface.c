@@ -27,8 +27,9 @@ char *bus_type = "pci";
 unsigned int aml_bus_type;
 char *partner_cust = "default";
 unsigned int aml_partner_cust = DEFAULT_VER;
+unsigned int aml_usb_hotplug = 0;
 unsigned char wifi_drv_rmmod_ongoing = 0;
-struct aml_bus_state_detect bus_state_detect;
+struct aml_bus_state_detect bus_state_detect = {0};
 struct aml_pm_type g_wifi_pm = {0};
 unsigned char g_wifi_in_insmod;
 unsigned char aml_wifi_detect_bt_status = 0;
@@ -109,6 +110,7 @@ EXPORT_SYMBOL(g_wifi_pm);
 EXPORT_SYMBOL(g_wifi_in_insmod);
 EXPORT_SYMBOL(aml_partner_cust);
 EXPORT_SYMBOL(aml_wifi_detect_bt_status);
+EXPORT_SYMBOL(aml_usb_hotplug);
 
 extern int aml_sdio_insmod(void);
 extern int aml_sdio_rmmod(void);
@@ -181,15 +183,19 @@ void init_custom_ver(void)
     } else if (strncmp(partner_cust, "tcl", 3) == 0)
     {
         aml_partner_cust = TCL_TV_VER;
+    } else if (strncmp(partner_cust, "fenda", 5) == 0)
+    {
+        aml_partner_cust = FENDA_VER;
     }
-    AML_NOTICE("partner_cust:%d\n", aml_partner_cust);
+    if ((aml_partner_cust == ROKU_DONGLE_VER)
+        || (aml_partner_cust == ROKU_TV_VER)
+        || (aml_partner_cust == TCL_TV_VER))
+        aml_usb_hotplug = 1;
 }
 
 int aml_bus_intf_insmod(void)
 {
     int ret;
-
-    AML_NOTICE("CONFIG_AML_LOG_BUILD_LEVEL=%s\n", aml_log_level_names[CONFIG_AML_LOG_BUILD_LEVEL]);
 
     if (aml_init_wlan_mem()) {
         AML_ERR("aml_init_wlan_mem fail\n");

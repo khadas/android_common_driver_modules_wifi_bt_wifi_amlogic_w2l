@@ -111,6 +111,8 @@ enum mac_chan_flags
     CHAN_DISABLED = BIT(1),
     /// Radar detection required on this channel
     CHAN_RADAR = BIT(2),
+    /// use random mac address for scan
+    CHAN_RANDOM_ADDR_SCAN = BIT(3),
 };
 
 /// Primary Channel definition

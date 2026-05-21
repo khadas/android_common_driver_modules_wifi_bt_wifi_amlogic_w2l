@@ -14,6 +14,7 @@
 #include "aml_rate.h"
 #include "aml_regdom.h"
 #include <linux/ctype.h>
+#include <linux/vmalloc.h>
 #include "aml_roku_custom.h"
 
 static struct BAND_INFO {
@@ -126,14 +127,19 @@ static ssize_t aml_proc_driver_read(struct file *file,
     struct aml_hw *aml_hw = g_aml_hw;   //file->private_data;
     struct wiphy *wiphy = aml_hw->wiphy;
     int i;
-    char buf[1000];
+    char *buf;
     char dfs_buf[200] = {0};
-    int max_len = min_t(size_t, sizeof(buf) - 1, count);
+    int max_len = min_t(size_t, 1000 - 1, count);
     int len = 0;
     int dfs_buf_len = 0;
     ssize_t read;
     int bw;
 
+    buf = vzalloc(1000);
+    if (!buf) {
+        AML_ERR("kzalloc failed\n");
+        return -ENOMEM;
+    }
     len += scnprintf(&buf[len], max_len - len,
                      "drv_version:%s\n", aml_hw->customer_priv.drv_ver);
 
@@ -205,7 +211,7 @@ static ssize_t aml_proc_driver_read(struct file *file,
     }
 
     read = simple_read_from_buffer(user_buf, count, ppos, buf, len);
-
+    vfree(buf);
     return read;
 }
 
@@ -559,6 +565,12 @@ static ssize_t aml_proc_scan_param_read(struct file *file,
                          "no_sched_scan_ch_ms|%d\n", aml_hw->custom_scan_duration.no_sched_scan_ch_ms);
         len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
                          "other_scan_ch_ms|%d\n", aml_hw->custom_scan_duration.other_scan_ch_ms);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "wfd_conn_scan_delay|%d\n", aml_hw->custom_scan_duration.wfd_conn_scan_delay);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "p2p_conn_scan_delay|%d\n", aml_hw->custom_scan_duration.p2p_conn_scan_delay);
+        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+                         "sta_conn_scan_delay|%d\n", aml_hw->custom_scan_duration.sta_conn_scan_delay);
     }
 
     read = simple_read_from_buffer(user_buf, count, ppos, buf, len);
@@ -737,6 +749,54 @@ static ssize_t aml_proc_scan_param_write(struct file *file,
                 pos += add_len;
                 len -= (offset + add_len);
             }
+            else if (strncmp(pos, "wfd_conn_scan_delay", strlen("wfd_conn_scan_delay")) == 0) {
+                u16 wfd_conn_scan_delay = 0;
+                int offset = strlen("wfd_conn_scan_delay");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &wfd_conn_scan_delay);
+                if (wfd_conn_scan_delay > 10 && wfd_conn_scan_delay < 200) {
+                    aml_hw->custom_scan_duration.wfd_conn_scan_delay = wfd_conn_scan_delay;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
+            else if (strncmp(pos, "p2p_conn_scan_delay", strlen("p2p_conn_scan_delay")) == 0) {
+                u16 p2p_conn_scan_delay = 0;
+                int offset = strlen("p2p_conn_scan_delay");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &p2p_conn_scan_delay);
+                if (p2p_conn_scan_delay > 10 && p2p_conn_scan_delay < 200) {
+                    aml_hw->custom_scan_duration.p2p_conn_scan_delay = p2p_conn_scan_delay;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
+            else if (strncmp(pos, "sta_conn_scan_delay", strlen("sta_conn_scan_delay")) == 0) {
+                u16 sta_conn_scan_delay = 0;
+                int offset = strlen("sta_conn_scan_delay");
+                size_t add_len;
+                pos += offset;
+                add_len = aml_get_value_from_str(pos, endptr - pos, 10, &sta_conn_scan_delay);
+                if (sta_conn_scan_delay > 10 && sta_conn_scan_delay < 200) {
+                    aml_hw->custom_scan_duration.sta_conn_scan_delay = sta_conn_scan_delay;
+                }
+                else {
+                    AML_ERR("error param %d : %s, expect: (10, 200)\n", __LINE__, pos);
+                    return -EINVAL;
+                }
+                pos += add_len;
+                len -= (offset + add_len);
+            }
             else {
                 AML_ERR("error param : %s\n", pos);
                 return -EINVAL;
@@ -802,6 +862,7 @@ static ssize_t aml_proc_rvrinfo_read(struct file *file, char __user *user_buf,
     uint32_t reg_data;
     struct aml_rate_info info;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
         if (aml_vif->up && (aml_vif->ndev != NULL) && (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION)) {
             if (aml_vif->sta.ap != NULL) {
@@ -858,7 +919,7 @@ static ssize_t aml_proc_power_table_read(struct file *file, char __user *user_bu
                                            size_t count, loff_t *ppos)
 {
     unsigned int len = 0;
-    char buf[1000];
+    char *buf;
     ssize_t read;
     struct aml_hw *aml_hw = g_aml_hw;
     unsigned char sep = '\0';
@@ -872,11 +933,17 @@ static ssize_t aml_proc_power_table_read(struct file *file, char __user *user_bu
     int idx = 0;
     int item_idx = 0;
 
+    buf = vzalloc(1000);
+    if (!buf) {
+        AML_ERR("kzalloc failed\n");
+        return -ENOMEM;
+    }
+
     for (idx = 0; idx < 17; idx ++) {
-        len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+        len += scnprintf(&buf[len], min_t(size_t, 1000 - len - 1, count),
                              "%s", pwr_idx_name[idx]);
         for (item_idx = 0; item_idx < power_count_all[idx]; item_idx ++) {
-            len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+            len += scnprintf(&buf[len], min_t(size_t, 1000 - len - 1, count),
                                  "%d", *((unsigned char *)customer_priv->cali_param.wf2g_11b_tpwr  + offset + item_idx));
 
             if (item_idx < power_count_all[idx] - 1) {
@@ -884,14 +951,14 @@ static ssize_t aml_proc_power_table_read(struct file *file, char __user *user_bu
             } else {
                 sep = '\n';
             }
-            len += scnprintf(&buf[len], min_t(size_t, sizeof(buf) - 1, count),
+            len += scnprintf(&buf[len], min_t(size_t, 1000 - len - 1, count),
                              "%c", sep);
 
         }
         offset += power_count_all[idx];
     }
     read = simple_read_from_buffer(user_buf, count, ppos, buf, len);
-
+    vfree(buf);
     return read;
 }
 
@@ -923,8 +990,10 @@ static int aml_drv_proc_open(struct inode *inode, struct file *file)
     if (hdl->type == AML_PROC_HDL_TYPE_SEQ) {
         int res = seq_open(file, hdl->u.seq_op);
 
-        if (res == 0)
-            ((struct seq_file *)file->private_data)->private = private;
+        if (res == 0) {
+            if (file->private_data)
+                ((struct seq_file *)file->private_data)->private = private;
+        }
 
         return res;
     } else if (hdl->type == AML_PROC_HDL_TYPE_SSEQ) {
@@ -1255,11 +1324,11 @@ static ssize_t aml_sysfs_cur_channel_read(struct device *dev, struct device_attr
     struct aml_vif *vif = netdev_priv(ndev);
     int len = 0;
 
-    if (vif->up && (vif->ch_index != AML_CH_NOT_SET) && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION))
+    if (vif->up && vif->sta.ap && (vif->ch_index != AML_CH_NOT_SET) && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_STATION))
         len += sprintf(&buf[len], "cur_channel:%d\n",
                      ieee80211_frequency_to_channel(vif->sta.ap->center_freq)); // prim20
     else
-        len += snprintf(&buf[len], 25, "dev:%s channel:error\n", vif->ndev->name);
+        len += snprintf(&buf[len], 25, "dev:%s channel:error\n", vif->ndev? vif->ndev->name: "error");
 
     return len;
 }
@@ -1712,6 +1781,7 @@ static ssize_t aml_sysfs_p2p_channel_read(struct device *dev, struct device_attr
     struct aml_hw *aml_hw = vif->aml_hw;
     int len = 0;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(vif, &aml_hw->vifs, list) {
         if (!vif->up || (vif->ch_index == AML_CH_NOT_SET))
             continue;
@@ -1735,6 +1805,7 @@ static ssize_t aml_sysfs_p2p_DevNum_read(struct device *dev, struct device_attri
     int devnum = 0;
 
     if (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             devnum++;
         }
@@ -1756,6 +1827,7 @@ static ssize_t aml_sysfs_p2p_bandwidth_read(struct device *dev, struct device_at
     const char bw_info[3][4] = {"20", "40", "80"};
 
     if (vif->up && (vif->ch_index != AML_CH_NOT_SET) && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             len += snprintf(&buf[len], sizeof(bw_info) + 6, "p2p%d: %s\n", count,
                        bw_info[sta->width - NL80211_CHAN_WIDTH_20]);
@@ -1776,6 +1848,7 @@ static ssize_t aml_sysfs_p2p_rRssi_read(struct device *dev, struct device_attrib
     int count = 0;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             len += sprintf(&buf[len], "p2p%d:%d\n", count,
                    sta->stats.data_rssi.data_avg_rssi);
@@ -1810,6 +1883,7 @@ static ssize_t aml_sysfs_p2p_iNoise_read(struct device *dev, struct device_attri
     noise2 = (agc2 >> 21) - 2048;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO )) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             len += sprintf(&buf[len], "p2p%d:%d\n", count, (noise1 + noise2) / 2);
             count++;
@@ -1830,6 +1904,7 @@ static ssize_t aml_sysfs_p2p_iSnr_read(struct device *dev, struct device_attribu
     int count = 0;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             len += sprintf(&buf[len],  "p2p%d:%d\n", count,
                            AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, REG_OF_SYNC_SNR) >> 16);
@@ -1911,6 +1986,7 @@ static ssize_t aml_sysfs_p2p_TxPkt_read(struct device *dev, struct device_attrib
 
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             len += sprintf(&buf[len],  "p2p%d:%d\n", count,
                            sta->stats.tx_pkts);
@@ -1931,6 +2007,7 @@ static ssize_t aml_sysfs_p2p_TxFailPkt_read(struct device *dev, struct device_at
     int count = 0;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             len += sprintf(&buf[len],  "p2p%d:%d\n", count,
                            sta->stats.tx_fails);
@@ -1951,6 +2028,7 @@ static ssize_t aml_sysfs_p2p_RxPkt_read(struct device *dev, struct device_attrib
     int count = 0;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             len += sprintf(&buf[len],  "p2p%d:%d\n", count,
                            sta->stats.rx_pkts);
@@ -1974,6 +2052,7 @@ static ssize_t aml_sysfs_p2p_RxFail_read(struct device *dev, struct device_attri
     uint32_t rxfailnum = aml_send_get_rxfail_cnt(aml_hw, vif->vif_index);
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             len += sprintf(&buf[len],  "p2p%d:%d\n", count,
                            rxfailnum);
@@ -2004,6 +2083,7 @@ static ssize_t aml_sysfs_p2p_Mac_read(struct device *dev, struct device_attribut
     int count = 0;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             len += sprintf(&buf[len], "p2p%d: %02x:%02x:%02x:%02x:%02x:%02x\n", count,
                            sta->mac_addr[0], sta->mac_addr[1], sta->mac_addr[2],
@@ -2027,6 +2107,7 @@ static ssize_t aml_sysfs_p2p_RxRate_read(struct device *dev, struct device_attri
     struct aml_rate_info info;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             last_rx_sta = sta;
             if (last_rx_sta == NULL)
@@ -2063,6 +2144,7 @@ static ssize_t aml_sysfs_p2p_TxRate_read(struct device *dev, struct device_attri
     struct aml_sta_stats *stats = NULL;
 
     if (vif->up && (AML_VIF_TYPE(vif) == NL80211_IFTYPE_P2P_GO)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(sta, tmp, &vif->ap.sta_list, list) {
             sta = vif->sta.ap;
             stats = &sta->stats;

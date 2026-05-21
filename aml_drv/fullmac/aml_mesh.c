@@ -26,6 +26,7 @@ struct aml_mesh_proxy *aml_get_mesh_proxy_info(struct aml_vif *p_aml_vif, u8 *p_
     struct aml_mesh_proxy *p_cur_proxy;
 
     /* Look for proxied devices with provided address */
+    /* coverity[NULL_FIELD], list is init in other function */
     list_for_each_entry(p_cur_proxy, &p_aml_vif->ap.proxy_list, list) {
         if (p_cur_proxy->local != local) {
             continue;

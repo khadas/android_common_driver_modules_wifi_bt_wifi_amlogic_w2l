@@ -205,9 +205,13 @@ void aml_change_p2p_chanlist(struct aml_vif *vif, u8 *buf, u32 frame_len, u32* f
         u16 chan_list_len_after;
         u16 chan_list_len_before;
         u16 len_diff;
-        u8 target_chan_no = aml_ieee80211_freq_to_chan(chan_def.chan->center_freq, chan_def.chan->band);
+        u8 target_chan_no = 0;
         bool is_found = false;
 
+        if (!chan_def.chan)
+            return;
+
+        target_chan_no = aml_ieee80211_freq_to_chan(chan_def.chan->center_freq, chan_def.chan->band);
         p2p_ie_len_p = &buf[offset + 1];
         offset += P2P_ELEMENT_HDR_LEN;
         while (offset < frame_len) {
@@ -269,8 +273,12 @@ void aml_change_p2p_operchan(struct aml_vif *vif, u8 *buf, u32 frame_len, struct
     u32 offset;
     u8 id;
     u16 len;
-    u8 chan_no = aml_ieee80211_freq_to_chan(chan_def.chan->center_freq, chan_def.chan->band);
+    u8 chan_no = 0;
 
+    if (!chan_def.chan)
+        return;
+
+    chan_no = aml_ieee80211_freq_to_chan(chan_def.chan->center_freq, chan_def.chan->band);
     offset = aml_get_p2p_ie_offset(buf, frame_len, MAC_SHORT_MAC_HDR_LEN + P2P_ACTION_HDR_LEN);
     //idx pointer to wifi-direct ie
     if (offset != 0) {

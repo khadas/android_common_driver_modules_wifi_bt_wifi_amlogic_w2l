@@ -198,7 +198,8 @@ static void copy_connect_ies(struct aml_vif *vif, struct sm_connect_req *req,
     }
     else
     {
-        memcpy(req->ie_buf, sme->ie, sme->ie_len);
+        if (sme->ie)
+            memcpy(req->ie_buf, sme->ie, sme->ie_len);
         req->ie_len = sme->ie_len;
     }
 }
@@ -280,13 +281,15 @@ static inline s8_l chan_to_fw_pwr(int power)
 
 void cfg80211_to_aml_chan(const struct cfg80211_chan_def *chandef, struct mac_chan_op *chan)
 {
-    chan->band = chandef->chan->band;
-    chan->type = bw2chnl[chandef->width];
-    chan->prim20_freq = chandef->chan->center_freq;
-    chan->center1_freq = chandef->center_freq1;
-    chan->center2_freq = chandef->center_freq2;
-    chan->flags = get_chan_flags(chandef->chan->flags);
-    chan->tx_power = chan_to_fw_pwr(chandef->chan->max_power);
+    if (chandef->chan) {
+        chan->band = chandef->chan->band;
+        chan->type = bw2chnl[chandef->width];
+        chan->prim20_freq = chandef->chan->center_freq;
+        chan->center1_freq = chandef->center_freq1;
+        chan->center2_freq = chandef->center_freq2;
+        chan->flags = get_chan_flags(chandef->chan->flags);
+        chan->tx_power = chan_to_fw_pwr(chandef->chan->max_power);
+    }
 }
 
 static inline void limit_chan_bw(u8_l *bw, u16_l primary, u16_l *center1)
@@ -552,7 +555,7 @@ static int aml_send_msg(struct aml_hw *aml_hw, const void *msg_params,
         reqid != MM_MSG_BYPASS_ID &&
         reqid != ME_CONFIG_CFM && reqid != ME_SET_PS_MODE_CFM &&
         reqid != ME_CHAN_CONFIG_CFM && reqid != PRIV_EFUSE_READ_RESULT) {
-        AML_ERR(" bypassing (AML_DEV_RESTARTING set) 0x%02x\n", reqid);
+        //AML_ERR(" bypassing (AML_DEV_RESTARTING set) 0x%02x\n", reqid);
         kfree(msg);
         return -EBUSY;
     } else if (!aml_hw->ipc_env) {
@@ -572,7 +575,7 @@ static int aml_send_msg(struct aml_hw *aml_hw, const void *msg_params,
     }
     memset(cmd, 0, sizeof(struct aml_cmd));
 
-    cmd->result  = -EINTR;
+    cmd->result  = 0;
     cmd->id      = msg->id;
     cmd->reqid   = reqid;
     cmd->a2e_msg = msg;
@@ -595,6 +598,9 @@ static int aml_send_msg(struct aml_hw *aml_hw, const void *msg_params,
             ret = 0;
         } else {
             ret = (int)cmd->result;
+
+            if (ret == -EINTR)
+                ret = -ETIMEDOUT;
         }
     }
 
@@ -639,8 +645,6 @@ int aml_send_reset(struct aml_hw *aml_hw)
 {
     void *void_param;
 
-    AML_FN_ENTRY();
-
     /* RESET REQ has no parameter */
     void_param = aml_msg_zalloc(MM_RESET_REQ, TASK_MM, DRV_TASK_ID, 0);
     if (!void_param)
@@ -675,7 +679,7 @@ int aml_send_start(struct aml_hw *aml_hw)
     start_req_param->tx_timeout[AC_BE] = (u16_l)aml_hw->mod_params->tx_to_be;
     start_req_param->tx_timeout[AC_VI] = (u16_l)aml_hw->mod_params->tx_to_vi;
     start_req_param->tx_timeout[AC_VO] = (u16_l)aml_hw->mod_params->tx_to_vo;
-    start_req_param->rx_hostbuf_size = (u16_l)aml_hw->ipc_env->rxbuf_sz;
+    start_req_param->rx_hostbuf_size = aml_hw->ipc_env ? (u16_l)aml_hw->ipc_env->rxbuf_sz : 0;
 
     /* Send the START REQ message to LMAC FW */
     /* coverity[leaked_storage] - start_req_param will be freed later */
@@ -685,8 +689,6 @@ int aml_send_start(struct aml_hw *aml_hw)
 int aml_send_version_req(struct aml_hw *aml_hw, struct mm_version_cfm *cfm)
 {
     void *void_param;
-
-    AML_DBG(AML_FN_ENTRY_STR);
 
     /* VERSION REQ has no parameter */
     void_param = aml_msg_zalloc(MM_VERSION_REQ, TASK_MM, DRV_TASK_ID, 0);
@@ -973,14 +975,18 @@ int aml_send_roc(struct aml_hw *aml_hw, struct aml_vif *vif,
 int aml_send_cancel_roc(struct aml_hw *aml_hw)
 {
     struct mm_remain_on_channel_req *req;
-    struct aml_roc *roc = aml_hw->roc;
-
-    if (roc)
-        aml_hw->roc_is_canceling = true;
+    struct aml_roc *roc = NULL;
 
     AML_DBG(AML_FN_ENTRY_STR);
 
+    spin_lock_bh(&aml_hw->roc_lock);
+    roc = aml_hw->roc;
+    if (roc)
+        aml_hw->roc_is_canceling = true;
+
     aml_tx_cfm_wait_rsp(aml_hw, false, (u8 *)__func__, __LINE__);
+    spin_unlock_bh(&aml_hw->roc_lock);
+
     /* Build the MM_REMAIN_ON_CHANNEL_REQ message */
     req = aml_msg_zalloc(MM_REMAIN_ON_CHANNEL_REQ, TASK_MM, DRV_TASK_ID,
                           sizeof(struct mm_remain_on_channel_req));
@@ -1894,8 +1900,6 @@ int aml_send_me_chan_config_req(struct aml_hw *aml_hw)
     unsigned char dsss_power = 80;
     int i;
 
-    AML_DBG(AML_FN_ENTRY_STR);
-
     /* Build the ME_CHAN_CONFIG_REQ message */
     req = aml_msg_zalloc(ME_CHAN_CONFIG_REQ, TASK_ME, DRV_TASK_ID,
                                             sizeof(struct me_chan_config_req));
@@ -1986,7 +1990,7 @@ int aml_send_me_sta_add(struct aml_hw *aml_hw, struct station_parameters *params
                          const u8 *mac, u8 inst_nbr, struct me_sta_add_cfm *cfm)
 {
     struct me_sta_add_req *req;
-    u8 *ht_mcs = (u8 *)&(P_LINK_STA_PARAMS(params, ht_capa->mcs));
+    u8 *ht_mcs = NULL;
     int i;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,19,0) || (defined CONFIG_KERNEL_AX_PATCH)
     AML_INFO("sta params has ht=%d, vht=%d he=%d capabilities",
@@ -2020,6 +2024,8 @@ int aml_send_me_sta_add(struct aml_hw *aml_hw, struct station_parameters *params
         const struct ieee80211_ht_cap *ht_capa = P_LINK_STA_PARAMS(params, ht_capa);
         req->flags |= STA_HT_CAPA;
         req->ht_cap.ht_capa_info = cpu_to_le16(ht_capa->cap_info);
+        ht_mcs = (u8 *)&(P_LINK_STA_PARAMS(params, ht_capa->mcs));
+
         if (!memcmp(mac, aml_hw->rx_assoc_info.addr, ETH_ALEN)) {
             req->ht_cap.ht_capa_info &= ~(IEEE80211_HT_CAP_SGI_20 | IEEE80211_HT_CAP_SGI_40);
             req->ht_cap.ht_capa_info |= (aml_hw->mod_params->sgi
@@ -2199,6 +2205,7 @@ int aml_send_twt_request(struct aml_hw *aml_hw,
     memcpy(&req->conf, conf, sizeof(req->conf));
     req->setup_type = setup_type;
     req->vif_idx = vif_idx;
+    aml_hw->twt_en = true;
 
     /* Send the TWT_SETUP_REQ message to LMAC FW */
     /* coverity[leaked_storage] - req will be freed later */
@@ -2220,6 +2227,7 @@ int _aml_send_twt_teardown(struct aml_hw *aml_hw,
         return -ENOMEM;
 
     memcpy(req, twt_teardown, sizeof(struct twt_teardown_req));
+    aml_hw->twt_en = false;
 
     /* Send the TWT_TEARDOWN_REQ message to LMAC FW */
     /* coverity[leaked_storage] - req will be freed later */
@@ -2331,6 +2339,10 @@ int aml_send_sm_connect_req(struct aml_hw *aml_hw,
     const struct element *mde = NULL;
 
     AML_DBG(AML_FN_ENTRY_STR);
+
+    if (!sme->ssid) {
+        return -EINVAL;
+    }
 
     ie_len = update_connect_req(aml_vif, sme);
     mde = aml_get_md_ie(aml_vif, sme);
@@ -2515,6 +2527,7 @@ int aml_send_apm_start_req(struct aml_hw *aml_hw, struct aml_vif *vif,
     struct apm_start_req *req;
     struct aml_bcn *bcn = &vif->ap.bcn;
     struct aml_ipc_buf buf = {0};
+    struct aml_vif *aml_vif;
     u8 *bcn_buf;
     u32 flags = 0;
     const u8 *rate_ie;
@@ -2523,10 +2536,26 @@ int aml_send_apm_start_req(struct aml_hw *aml_hw, struct aml_vif *vif,
     int var_offset = offsetof(struct ieee80211_mgmt, u.beacon.variable);
     u8 *var_pos;
     int len, i, error;
-    unsigned int addr;
+    unsigned int addr, cnt = 0;
     enum nl80211_band band;
 
     AML_DBG(AML_FN_ENTRY_STR);
+
+    /* coverity[NULL_FIELD], aml_hw->vifs is init in other function */
+    list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
+        if (!aml_vif->up || aml_vif->ndev == NULL) {
+            continue;
+        }
+        if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_STATION) {
+            while (aml_connect_flags_chk(aml_vif, AML_CONNECTING)) {
+                msleep(20);
+                if (cnt++ > 100) {
+                    AML_INFO("sta is connecting ap, sleep %d connect_flags: %x\n", 20 * cnt, aml_vif->sta.connect_flags);
+                    break;
+                }
+            }
+        }
+    }
 
     /* Build the APM_START_REQ message */
     req = aml_msg_zalloc(APM_START_REQ, TASK_APM, DRV_TASK_ID,
@@ -2557,7 +2586,7 @@ int aml_send_apm_start_req(struct aml_hw *aml_hw, struct aml_vif *vif,
             return -ENOMEM;
         }
         aml_save_bcn_buf(bcn_buf, bcn->len);
-        band = settings->chandef.chan->band;
+        band = settings->chandef.chan ? settings->chandef.chan->band : NL80211_BAND_2GHZ;
     }
 
     // Retrieve the basic rate set from the beacon buffer
@@ -2742,14 +2771,18 @@ int aml_send_extra_ssid_param(struct aml_hw *aml_hw, struct cfg80211_scan_reques
     return aml_priv_send_msg(aml_hw, ssid_param, 0, 0, NULL);
 }
 
+#define AML_CHAN_AWARE_CNT (10)
+extern int aml_find_channel_index(struct scan_5gchan_info *chan_set, u16 freq);
 int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
                         struct cfg80211_scan_request *param)
 {
     struct scanu_start_req *req;
-    int i;
+    int i,j;
     uint8_t chan_flags = 0;
     unsigned char dsss_power;
     unsigned char ofdm_power;
+    static uint8_t dfs_chan_aware = 0;
+
     AML_INFO("vif:%d ssid num %d\n", aml_vif->vif_index, param->n_ssids);
 
     /* Build the SCANU_START_REQ message */
@@ -2783,10 +2816,16 @@ int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
         req->duration = ieee80211_tu_to_usec(param->duration);
 #endif
 
-    if (req->ssid_cnt == 0)
+    if ((req->ssid_cnt == 0) || (aml_hw->active_scan_enable == 0))
         chan_flags |= CHAN_NO_IR;
+
+    if (dfs_chan_aware > AML_CHAN_AWARE_CNT) {
+        for (j = 0; j < MAC_DOMAINCHANNEL_5G_MAX; j++) {
+            aml_hw->scan_5g_channels[j].flags = AML_CHAN_NO_AWARE;
+        }
+        dfs_chan_aware = 0;
+    }
     for (i = 0; i < req->ssid_cnt; i++) {
-        int j;
         for (j = 0; j < param->ssids[i].ssid_len; j++)
             req->ssid[i].array[j] = param->ssids[i].ssid[j];
         req->ssid[i].length = param->ssids[i].ssid_len;
@@ -2839,6 +2878,19 @@ int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
         req->chan[i].band = chan->band;
         req->chan[i].freq = chan->center_freq;
         req->chan[i].flags = chan_flags | get_chan_flags(chan->flags);
+        if ((chan_flags == 0) && (req->chan[i].flags & (CHAN_NO_IR | CHAN_RADAR))) {
+            int chan_idx = aml_find_channel_index(aml_hw->scan_5g_channels, req->chan[i].freq);
+                 if ((chan_idx != -1) && ((aml_hw->scan_5g_channels[chan_idx].flags == AML_CHAN_AWARE))) {
+                    req->chan[i].flags = 0;
+                 }
+        }
+#ifdef CONFIG_SCAN_RANDOM_MAC_ADDR
+#if (CFG80211_VERSION_CODE >= KERNEL_VERSION(3, 19, 0))
+        if (param->flags & NL80211_SCAN_FLAG_RANDOM_ADDR) {
+            req->chan[i].flags |= CHAN_RANDOM_ADDR_SCAN;
+        }
+#endif
+#endif
         //used for scan country limit setting
         if (regdom_en != 1)
         {
@@ -2861,7 +2913,7 @@ int aml_send_scanu_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
         }
 
     }
-
+    dfs_chan_aware++;
     /* Send the SCANU_START_REQ message to LMAC FW */
     /* coverity[leaked_storage] - req will be freed later */
     return aml_send_msg(aml_hw, req, 0, 0, NULL);
@@ -3406,7 +3458,7 @@ void aml_send_bfmer_enable(struct aml_hw *aml_hw, struct aml_sta *aml_sta,
     }
 
     /* Provide DMA address to the MAC */
-    bfmer_en_req->host_bfr_addr = aml_sta->bfm_report->dma_addr;
+    bfmer_en_req->host_bfr_addr = aml_sta->bfm_report ? aml_sta->bfm_report->dma_addr : 0;
     bfmer_en_req->host_bfr_size = AML_BFMER_REPORT_SPACE_SIZE;
     bfmer_en_req->sta_idx = aml_sta->sta_idx;
 #ifdef CONFIG_AML_SOFTMAC
@@ -3813,7 +3865,8 @@ int aml_set_suspend_tx_flush(struct aml_hw *aml_hw, int tx_flush_enable)
     fw_tx_flush_enable = aml_priv_msg_zalloc(MM_SUB_TX_FLUSH, sizeof(int));
     if (fw_tx_flush_enable == NULL)
         return -ENOMEM;
-    AML_INFO("suspend notify fw tx flush \n");
+    AML_INFO("suspend notify fw tx flush host_cfm_idx:%d, fw_cfm_idx:%d\n",
+        aml_hw->ipc_env ? aml_hw->ipc_env->txcfm_idx : 123456, AML_REG_READ(aml_hw->plat, 0, SRAM_SYNC_FW_CFM_IDX));
     *fw_tx_flush_enable = tx_flush_enable;
     /* coverity[leaked_storage] - fw_tx_flush_enable will be freed later */
     return aml_priv_send_msg(aml_hw, fw_tx_flush_enable, 0, MM_MSG_BYPASS_ID, NULL);
@@ -4368,6 +4421,7 @@ int aml_send_sched_scan_req(struct aml_vif *aml_vif,
 
 int aml_send_sched_scan_stop_req(struct aml_vif *aml_vif, u64 reqid)
 {
+    struct sched_scan_stop_cfm cfm;
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     struct scanu_sched_scan_stop_req *sched_scan_stop_req;
 
@@ -4380,7 +4434,7 @@ int aml_send_sched_scan_stop_req(struct aml_vif *aml_vif, u64 reqid)
     sched_scan_stop_req->reqid = reqid;
 
     /* coverity[leaked_storage] - sched_start_req will be freed later */
-    return aml_priv_send_msg(aml_hw, sched_scan_stop_req, 0, 0, NULL);
+    return aml_priv_send_msg(aml_hw, sched_scan_stop_req, 1, PRIV_SCANU_SCHED_STOP_CFM, &cfm);
 }
 int _aml_set_amsdu_tx(struct aml_hw *aml_hw, u8 amsdu_tx)
 {
@@ -4754,6 +4808,30 @@ int aml_mdns_remove_passthrough_list(struct aml_hw *aml_hw, uint8_t *qname, int 
     return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
 }
 
+int aml_mdns_set_wake_ports(struct aml_hw *aml_hw, wakePort_set *ports)
+{
+    int i;
+    struct mm_mdns_set_wake_ports *req;
+
+    if (!ports)
+        return -ENOMEM;
+
+    req = aml_priv_msg_zalloc(MDNS_SET_WAKE_PORTS, sizeof(struct mm_mdns_set_wake_ports));
+    if (!req)
+        return -ENOMEM;
+
+    req->num = ports->num;
+    for (i = 0; i < req->num; i++) {
+        req->list_wake_port[i].protocol = ports->port[i].protocol;
+        req->list_wake_port[i].matcher = ports->port[i].matcher;
+        req->list_wake_port[i].port = ports->port[i].portNumber;
+    }
+
+    AML_INFO("set mdns wake port ok:\n");
+    /* coverity[leaked_storage] - req will be freed later */
+    return aml_priv_send_msg(aml_hw, req, 0, 0, NULL);
+}
+
 #ifdef TEST_MODE
 int aml_pcie_dl_malloc_test(struct aml_hw *aml_hw, int start_addr, int len, u32_l payload)
 {
@@ -4832,6 +4910,73 @@ int aml_set_coex_mode_cmd(struct net_device *dev, u32_l coex_cmd)
     AML_INFO("set coex mode cmd: %d", coex_cmd);
     /* coverity[leaked_storage] - coex_cmd_param will be freed later */
     return aml_priv_send_msg(aml_hw, coex_cmd_param, 0, 0, NULL);
+}
+
+int aml_set_coex_lead_time(struct aml_hw *aml_hw, u8 lead_time)
+{
+    struct coex_lead_time *coex_lead_time_param = NULL;
+
+    if (lead_time < 1 || lead_time > 7)
+    {
+        AML_INFO("set coex_lead_time err: %d", lead_time);
+        lead_time = 4;
+    }
+
+    coex_lead_time_param = aml_priv_msg_zalloc(MM_SUB_COEX_LEAD_TIME, sizeof(struct coex_cmd_req));
+
+    if (!coex_lead_time_param)
+        return -ENOMEM;
+
+    coex_lead_time_param->lead_time = lead_time;
+
+    AML_INFO("set coex_lead_time: %d", lead_time);
+    /* coverity[leaked_storage] - coex_lead_time_param will be freed later */
+    return aml_priv_send_msg(aml_hw, coex_lead_time_param, 0, 0, NULL);
+}
+
+int aml_set_coex_rssi_step(struct aml_hw *aml_hw, struct Coex_rssi_param coex_rssi_para)
+{
+    struct Coex_rssi_step *rssi_step_param = NULL;
+
+    rssi_step_param = aml_priv_msg_zalloc(MM_SUB_COEX_RSSI_STEP, sizeof(struct Coex_rssi_step));
+
+    if (!rssi_step_param)
+        return -ENOMEM;
+
+    if (coex_rssi_para.coex_rssi_step1 > 40 || coex_rssi_para.coex_rssi_step1 < -40)
+    {
+        AML_INFO("set coex_rssi_step1 err: %d",coex_rssi_para.coex_rssi_step1);
+        coex_rssi_para.coex_rssi_step1 = 0;
+    }
+
+    if (coex_rssi_para.coex_rssi_step2 > 60 || coex_rssi_para.coex_rssi_step2 < -60)
+    {
+        AML_INFO("set coex_rssi_step2 err: %d",coex_rssi_para.coex_rssi_step2);
+        coex_rssi_para.coex_rssi_step2 = 0;
+    }
+
+    rssi_step_param->rssi_step1 = coex_rssi_para.coex_rssi_step1;
+    rssi_step_param->rssi_step2 = coex_rssi_para.coex_rssi_step2;
+
+    AML_INFO("set coex_rssi_step: %d %d",rssi_step_param->rssi_step1, rssi_step_param->rssi_step2);
+    /* coverity[leaked_storage] - rssi_step_param will be freed later */
+    return aml_priv_send_msg(aml_hw, rssi_step_param, 0, 0, NULL);
+}
+
+int aml_set_coex_sink_mode(struct aml_hw *aml_hw, u8 sink_mode)
+{
+    struct coex_sink_mode *coex_sink_param = NULL;
+
+    coex_sink_param = aml_priv_msg_zalloc(MM_SUB_COEX_SINK_MODE, sizeof(struct coex_sink_mode));
+
+    if (!coex_sink_param)
+        return -ENOMEM;
+
+    coex_sink_param->coex_sink_mode = sink_mode;
+
+    AML_INFO("set coex_sink_mode: %d", sink_mode);
+    /* coverity[leaked_storage] - coex_sink_param will be freed later */
+    return aml_priv_send_msg(aml_hw, coex_sink_param, 0, 0, NULL);
 }
 
 #ifdef CONFIG_AML_APF
@@ -4995,8 +5140,6 @@ int aml_send_dhcp_req(struct aml_hw *aml_hw, struct aml_vif *aml_vif, uint8_t wo
 int aml_send_extcapab_req(struct aml_hw *aml_hw)
 {
     struct extcapab_req *req;
-
-    AML_DBG(AML_FN_ENTRY_STR);
 
     req = aml_priv_msg_zalloc(MM_EXT_CAPAB, sizeof(struct extcapab_req));
     if (!req)
@@ -5460,6 +5603,10 @@ int aml_send_scan_param_req(struct aml_hw *aml_hw, u16 non_dfs_chan_scan_ms, u16
         req->specified_scan_ch_ms = aml_hw->custom_scan_duration.specified_scan_ch_ms;
         req->no_sched_scan_ch_ms = aml_hw->custom_scan_duration.no_sched_scan_ch_ms;
         req->other_scan_ch_ms = aml_hw->custom_scan_duration.other_scan_ch_ms;
+
+        req->wfd_conn_scan_delay = aml_hw->custom_scan_duration.wfd_conn_scan_delay;
+        req->p2p_conn_scan_delay = aml_hw->custom_scan_duration.p2p_conn_scan_delay;
+        req->sta_conn_scan_delay = aml_hw->custom_scan_duration.sta_conn_scan_delay;
     }
     /* coverity[leaked_storage] - req will be freed later */
     return aml_priv_send_msg(aml_hw, req, 0, MM_MSG_BYPASS_ID, NULL);
@@ -5742,6 +5889,11 @@ int aml_apf_set_mode(struct aml_hw *aml_hw, bool apf_mode)
 
     // Set the APF mode in the request structure
     apf_set_mode_req->apf_mode = apf_mode;
+#ifdef    CONFIG_AML_WOW_BROADCAST_MAGIC_PACKET_EN
+    apf_set_mode_req->broad_magic_wake_bypass = true;
+#else
+    apf_set_mode_req->broad_magic_wake_bypass = false;
+#endif
 
     return aml_priv_send_msg(aml_hw, apf_set_mode_req, 0, 0, NULL);
 }

@@ -10,6 +10,23 @@
 #ifndef _AML_PKT_FILTER_H_
 #define _AML_PKT_FILTER_H_
 
+#define MAC_ADDR_ZERO(addr1_ptr)                                              \
+    ((*(((uint16_t*)(addr1_ptr)) + 0) == 0) &&            \
+     (*(((uint16_t*)(addr1_ptr)) + 1) == 0) &&            \
+     (*(((uint16_t*)(addr1_ptr)) + 2) == 0))
+
+typedef enum dhcp_msg_type
+{
+    DHCP_DISCOVER = 1,
+    DHCP_OFFER,
+    DHCP_REQUEST,
+    DHCP_DECLINE,
+    DHCP_ACK,
+    DHCP_NAK,
+    DHCP_RELEASE,
+    DHCP_INFORM
+} DHCP_MSG_TYPE;
+
 #define DHCP_SP_V4      0x0043
 #define DHCP_CP_V4      0x0044
 #define DHCP_SP_V6      0x0223
@@ -69,7 +86,8 @@
 #define AML_PKT_SP_TX   (BIT(AML_PKT_EAPOL) | \
                          BIT(AML_PKT_ARP) | \
                          BIT(AML_PKT_DHCP) | BIT(AML_PKT_DHCP_V6) | \
-                         BIT(AML_PKT_RTSP))
+                         BIT(AML_PKT_RTSP) | \
+                         BIT(AML_PKT_ICMP))
 
 #define AML_PKT_SP_RX   (AML_PKT_SP_TX | BIT(AML_PKT_ICMP))
 

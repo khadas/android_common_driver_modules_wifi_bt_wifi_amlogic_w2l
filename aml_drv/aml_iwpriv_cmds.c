@@ -36,9 +36,10 @@
 #include <linux/wireless.h>
 #include "aml_regdom.h"
 #include "aml_msg_tx.h"
+#include <linux/inet.h>
 
 #define RC_AUTO_RATE_INDEX -1
-#define MAX_CHAR_SIZE 60
+#define MAX_CHAR_SIZE 120
 #define PRINT_BUF_SIZE 512
 #define LA_BUF_SIZE 2048
 #define LA_MEMORY_BASE_ADDRESS 0x60830000
@@ -50,8 +51,6 @@ bool pt_mode = 0;
 bool rf_cali_type = 0; // 0: typical type, 1: special type
 static unsigned char offset_times = 0;
 
-
-extern struct aml_trace_nl_info g_trace_nl_info;
 extern unsigned int g_rf_cfg_type;
 
 //hx add
@@ -697,7 +696,12 @@ static int aml_get_rf_reg(struct net_device *dev,
     return 0;
 }
 
-/**cmd format："sample_time_interval-time_total-ping_time_interval-gateway_ip"**/
+/* csi_runtime parameters:
+ * "<sample time_interval>-<time total>-<sta/sap>-<ping time interval>-<des ip>-<src ip>-<des addr>-<src addr>-<des hw addr>"
+ * example:
+ * as sta: iwpriv wlan0 set_csi_runtime 50-600000-0-50-192.168.50.1-192.168.50.23-c8:7f:54:11:bc:94-10:a5:62:6b:9f:5e-c8:7f:54:11:bc:90
+ * as sap: iwpriv wlan0 set_csi_runtime 50-100000-2-50-192.168.6.135-192.168.6.157-6e:6b:fd:f0:f0:d1-12:a5:62:6b:9f:5f-6e:6b:fd:f0:f0:d1
+ */
 int aml_set_csi_runtime(struct net_device *dev, char* arg_iw)
 {
     struct csi_set_runtime_req req = {0};
@@ -706,7 +710,6 @@ int aml_set_csi_runtime(struct net_device *dev, char* arg_iw)
     char sep = '-';
     int i = 0;
     int count = 0;
-    u32_l gateway_ip;
 
     for (i = 0; i < strlen(arg_iw); i++)
     {
@@ -715,9 +718,10 @@ int aml_set_csi_runtime(struct net_device *dev, char* arg_iw)
         }
     }
 
-    if ((count != 1) && (count != 3))
+    if (count != 8)
     {
         AML_ERR("cmd format failed!, count: %d \n", count);
+        AML_ERR("<interval>-<time>-<sta/sap>-<ping interval>-<des_ip>-<src_ip>-<d_addr>-<s_addr>-<d_hw_addr> \n");
         return 0;
     }
 
@@ -729,21 +733,54 @@ int aml_set_csi_runtime(struct net_device *dev, char* arg_iw)
         return 0;
     }
 
+    //para0:
     req.sample_time_interval = simple_strtol(arg[0], NULL, 0);
+    //para1:
     req.time_total = simple_strtol(arg[1], NULL, 0);
-
-    if (count == 3)
-    {
-        req.ping_time_interval = simple_strtol(arg[2], NULL, 0);
-        gateway_ip = simple_strtol(arg[3], NULL, 16);
-        req.gateway_ip = ((gateway_ip & 0xFF) << 24) | (((gateway_ip >> 8) & 0xFF) << 16) | \
-                        (((gateway_ip >> 16) & 0xFF) << 8) | ((gateway_ip >> 24) & 0xFF);
+    //para2:
+    req.sta_or_sap = simple_strtol(arg[2], NULL, 0);
+    //para3:
+    req.ping_time_interval = simple_strtol(arg[3], NULL, 0);
+    //para4:
+    if (!in4_pton(arg[4], -1, req.dest_ip, -1, NULL)) {
+        kfree(arg);
+        AML_ERR("csi ipv4 format wrong\n");
+        return 0;
+    }
+    //para5:
+    if (!in4_pton(arg[5], -1, req.source_ip, -1, NULL)) {
+        kfree(arg);
+        AML_ERR("csi ipv4 format wrong\n");
+        return 0;
+    }
+    //para6:
+    if (sscanf(arg[6], "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
+        &req.addr1[0], &req.addr1[1], &req.addr1[2], &req.addr1[3], &req.addr1[4], &req.addr1[5]) != ETH_ALEN) {
+        kfree(arg);
+        AML_ERR("csi csi addr1 format wrong\n");
+        return 0;
+    }
+    //para7:
+    if (sscanf(arg[7], "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
+        &req.addr2[0], &req.addr2[1], &req.addr2[2], &req.addr2[3], &req.addr2[4], &req.addr2[5]) != ETH_ALEN) {
+        kfree(arg);
+        AML_ERR("csi csi addr2 format wrong\n");
+        return 0;
+    }
+    //para8:
+    if (sscanf(arg[8], "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
+        &req.addr3[0], &req.addr3[1], &req.addr3[2], &req.addr3[3], &req.addr3[4], &req.addr3[5]) != ETH_ALEN) {
+        kfree(arg);
+        AML_ERR("csi csi addr3 format wrong\n");
+        return 0;
     }
 
     if (req.time_total == 0)
         aml_send_csi_data_to_user((char *)&(req.time_total), sizeof(req.time_total), AML_CSI_FUNC_STOP);
 
-    AML_INFO("csi set sample_time_interval:%d time_total:%d ping_time_interval:%d gateway_ip:0x%x", req.sample_time_interval, req.time_total, req.ping_time_interval, req.gateway_ip);
+    AML_INFO("csi interval:%d total:%d sta/sap:%d ping:%d ip:%pI4 %pI4 addr:%pM %pM %pM",
+        req.sample_time_interval, req.time_total, req.sta_or_sap, req.ping_time_interval,
+        req.dest_ip, req.source_ip, req.addr1, req.addr2, req.addr3);
     aml_csi_runtime_set(dev, &req);
     for (i = 0; i < count + 1; i++) {
         kfree(arg[i]);
@@ -778,8 +815,8 @@ int aml_set_csi(struct net_device *dev, char* arg_iw)
         }
     }
 
-    g_csi_upload_num = 0;
-    g_abnormal_csi_num = 0;
+    g_aml_hw->csi_param.csi_upload_num = 0;
+    g_aml_hw->csi_param.abnormal_csi_num = 0;
 
     /**cmd format："mask-nss-protocol mode-bw-frame type-addr1-addr2"
     #arg0-mask filter meaning：
@@ -827,7 +864,7 @@ int aml_set_csi(struct net_device *dev, char* arg_iw)
 
     if ((req.mask & BIT(4)) == 0) {
         if (strlen(arg[arg_index]) != strlen("00:00:00:00:00:00")) {
-            AML_ERR("mac size error!\n");
+            AML_ERR("tx mac size error!\n");
             kfree(arg);
             return 0;
         }
@@ -854,7 +891,7 @@ int aml_set_csi(struct net_device *dev, char* arg_iw)
 
     if ((req.mask & BIT(5)) == 0) {
         if (strlen(arg[arg_index]) != strlen("00:00:00:00:00:00")) {
-            AML_ERR("mac size error!\n");
+            AML_ERR("rx mac size error!\n");
             kfree(arg);
             return 0;
         }
@@ -1478,7 +1515,6 @@ print_ampdu:
                          "[%2d] %9d %9d\n", i ? i + 1 : i,
                          stats->ampdus_tx[i], stats->ampdus_rx[i]);
     }
-    /* coverity[assigned_value] - len is used */
     ret += scnprintf(&buf[ret], bufsz - ret,
                      "#mpdu missed   %9d\n",
                      stats->ampdus_rx_miss);
@@ -1675,8 +1711,10 @@ static int aml_clear_last_rx(struct net_device *dev)
             /* Prevent from interrupt preemption as these statistics are updated under
              * interrupt */
             spin_lock_bh(&aml_hw->tx_lock);
-            memset(sta->stats.rx_rate.table, 0,
-                   sta->stats.rx_rate.size * sizeof(sta->stats.rx_rate.table[0]));
+            if (sta->stats.rx_rate.table) {
+                memset(sta->stats.rx_rate.table, 0,
+                       sta->stats.rx_rate.size * sizeof(sta->stats.rx_rate.table[0]));
+            }
             sta->stats.rx_rate.cpt = 0;
             sta->stats.rx_rate.rate_cnt = 0;
             spin_unlock_bh(&aml_hw->tx_lock);
@@ -1857,6 +1895,7 @@ int aml_get_txq(struct net_device *dev)
     bufsz -= res;
 
     //spin_lock_bh(&aml_hw->tx_lock);
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(vif, &aml_hw->vifs, list) {
         res = scnprintf(&buf[idx], bufsz, "\n"VIF_SEP);
         idx += res;
@@ -5020,7 +5059,6 @@ static int aml_pcie_lp_switch(struct net_device *dev, int status)
     return ret;
 }
 
-extern struct log_file_info trace_log_file_info;
 int aml_set_fwlog_cmd(struct net_device *dev, int mode)
 {
     struct aml_vif *aml_vif = netdev_priv(dev);
@@ -5029,15 +5067,19 @@ int aml_set_fwlog_cmd(struct net_device *dev, int mode)
 
     if (aml_bus_type != PCIE_MODE) {
         trace_flag = mode;
-        if (mode == 0) {
+        if (mode == 0) { //open gpio16 uart
             aml_hw->trace_bit_flag &= ~TRACE_ENABLE_BIT_FLAG;
             aml_detection_trace_deinit(aml_hw);
             ret = aml_traceind(aml_hw);
             if (ret < 0)
                 return -1;
-        } else if (mode == 1) {
+        } else if (mode == 1) { //close pgio16 uart
             aml_hw->trace_bit_flag |= TRACE_ENABLE_BIT_FLAG;
             aml_detection_trace_init(aml_hw);
+        } else if (mode == 2) { //switch to gpio17
+            AML_INFO("close uart16, print fw log use gpio17\n");
+        } else if (mode == 3) { //close gpio17 uart
+            AML_INFO("close gpio17 uart\n");
         }
         aml_send_fwlog_cmd(aml_hw, mode);
     } else {
@@ -5752,6 +5794,13 @@ static int aml_iwpriv_send_para1(struct net_device *dev,
                 aml_set_linkloss_threshold(aml_hw, set1);
             }
             break;
+        case AML_IWP_SET_COEX_LEAD_TIME:
+        {
+            struct aml_vif *aml_vif = netdev_priv(dev);
+            struct aml_hw *aml_hw = aml_vif->aml_hw;
+            aml_set_coex_lead_time(aml_hw, set1);
+            break;
+        }
         default:
             AML_ERR(" param err\n");
             break;
@@ -5769,7 +5818,7 @@ static int aml_iwpriv_send_para2(struct net_device *dev,
     int sub_cmd = param[0];
     int set1 = param[1];
     int set2 = param[2];
-    uint8_t buf[1024] = {0};
+    int ret = 0;
 
     AML_INFO(" cmd:%d set1:%d set2:%d\n", sub_cmd, set1, set2);
 
@@ -5779,26 +5828,26 @@ static int aml_iwpriv_send_para2(struct net_device *dev,
             break;
         case AML_IWP_SET_RF_REG:
             if ((set1 == 0x7fffffff) || (set2 == 0x7fffffff)) {
-                scnprintf(buf, 1024,
+                AML_ERR(
                     "*************************************************************************************************************\n"
                     "* You are using a legacy iwpriv tool, strongly suggest using a latest iwpriv tool                           *\n"
                     "* You also can using the legacy tool as below:                                                              *\n"
                     "* iwpriv wlan0 set_reg 0xff000c80 0xff000c80 -> iwpriv wlan0 set_rf_reg_leg \"0xff00 0x0c80 0xff00 0x0c80\"   *\n"
                     "*************************************************************************************************************\n");
-                AML_INFO("\n%s\n", buf);
+                ret = -EINVAL;
                 break;
             }
             aml_rf_reg_write(dev, set1, set2);
             break;
         case AML_IWP_SET_REG:
             if ((set1 == 0x7fffffff) || (set2 == 0x7fffffff)) {
-                scnprintf(buf, 1024,
+                AML_ERR(
                     "*************************************************************************************************************\n"
                     "* You are using a legacy iwpriv tool, strongly suggest using a latest iwpriv tool                           *\n"
                     "* You also can using the legacy tool as below:                                                              *\n"
                     "* iwpriv wlan0 set_reg 0xff000c80 0xff000c80 -> iwpriv wlan0 set_reg_legacy \"0xff00 0x0c80 0xff00 0x0c80\"   *\n"
                     "*************************************************************************************************************\n");
-                AML_INFO("\n%s\n", buf);
+                ret = -EINVAL;
                 break;
             }
             aml_set_reg(dev, set1, set2);
@@ -5852,7 +5901,7 @@ static int aml_iwpriv_send_para2(struct net_device *dev,
             break;
     }
 
-    return 0;
+    return ret;
 }
 
 static int aml_iwpriv_send_para3(struct net_device *dev,
@@ -6243,6 +6292,7 @@ int iw_standard_get_name(struct net_device *dev, struct iw_request_info *info,
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     enum nl80211_iftype iftype;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
         if (!aml_vif->up || aml_vif->ndev == NULL) {
             continue;
@@ -6303,6 +6353,7 @@ int iw_standard_get_ap(struct net_device *dev, struct iw_request_info *info,
     enum nl80211_iftype iftype;
 
     struct sockaddr * addr = &(wrqu->ap_addr);
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
          if (!aml_vif->up || aml_vif->ndev == NULL) {
              continue;
@@ -6327,6 +6378,7 @@ int iw_standard_get_essid(struct net_device *dev, struct iw_request_info *info,
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     enum nl80211_iftype iftype;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
          if (!aml_vif->up || aml_vif->ndev == NULL) {
              continue;
@@ -6359,6 +6411,7 @@ static struct iw_statistics *aml_get_wireless_stats(struct net_device *dev)
     struct aml_survey_info * aml_survey;
     enum nl80211_iftype iftype;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
          if (!aml_vif->up || aml_vif->ndev == NULL) {
              continue;
@@ -6394,6 +6447,7 @@ int iw_standard_get_freq(struct net_device *dev, struct iw_request_info *info,
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     enum nl80211_iftype iftype;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
         if (!aml_vif->up || aml_vif->ndev == NULL) {
             continue;
@@ -6694,7 +6748,10 @@ static const struct iw_priv_args aml_iwpriv_private_args[] = {
 #endif
     {
         AML_IWP_SET_COEX_MODE,
-            IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "coex_mode"},
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "coex_mode"},
+    {
+        AML_IWP_SET_COEX_LEAD_TIME,
+        IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "coex_lead_time"},
     {
         AML_IWP_SET_2G4_BANDWIDTH,
         IW_PRIV_TYPE_INT | IW_PRIV_SIZE_FIXED | 1, 0, "set_2g4_20m"},

@@ -339,6 +339,9 @@ static void aml_rx_assoc_req(struct aml_hw *aml_hw, struct sk_buff *skb)
     const struct ieee_types_extcap *extcap;
     u8 *ies;
 
+    if (!mgmt)
+        return;
+
     if (ieee80211_is_assoc_req(mgmt->frame_control)) {
         ies = mgmt->u.assoc_req.variable;
         var_offset = offsetof(struct ieee80211_mgmt, u.assoc_req.variable);
@@ -420,10 +423,14 @@ static void aml_rx_mgmt(struct aml_hw *aml_hw, struct aml_vif *aml_vif,
     struct rx_vector_1 *rxvect = &hw_rxhdr->hwvect.rx_vect1;
     uint32_t sp_ret = 0;
 
+    if (!skb->data)
+        return;
     sp_ret = aml_filter_sp_mgmt_frame(aml_vif, skb->data, SP_STATUS_RX, skb->len, NULL, 0);
 
     if (sp_ret & AML_GAS_INIT_RSP_FRAME) {
+        spin_lock_bh(&aml_hw->roc_lock);
         aml_tx_cfm_wait_rsp(aml_hw, true, (u8 *)__func__, __LINE__);
+        spin_unlock_bh(&aml_hw->roc_lock);
     }
 
     if (((sp_ret & AML_GAS_ACTION_FRAME) && (aml_vif->vif_index != AML_STA_VIF_IDX))
@@ -546,12 +553,15 @@ void aml_rx_mgmt_any(struct aml_hw *aml_hw, struct sk_buff *skb, struct hw_rxhdr
     struct aml_vif *aml_vif;
     int vif_idx = hw_rxhdr->flags_vif_idx;
 
+    if (!skb->data)
+        return;
     trace_mgmt_rx(hw_rxhdr->phy_info.phy_prim20_freq, vif_idx,
                   hw_rxhdr->flags_sta_idx, (struct ieee80211_mgmt *)skb->data);
 
     if (vif_idx == AML_INVALID_VIF) {
+        /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->vifs) is done in driver init */
         list_for_each_entry(aml_vif, &aml_hw->vifs, list) {
-            if (! aml_vif->up)
+            if (!aml_vif->up)
                 continue;
             /* coverity[tainted_data]*/
             aml_rx_mgmt(aml_hw, aml_vif, skb, hw_rxhdr);
@@ -686,7 +696,6 @@ static void aml_rx_add_rtap_hdr(struct aml_hw* aml_hw,
     rtap->it_pad = 0;
     rtap->it_len = cpu_to_le16(rtap_len + vend_rtap_len);
 
-    /*coverity[singleton] - ignore coverity warnings */
     it_present = &rtap->it_present;
 
     if (phy_info->phy_band >= NUM_NL80211_BANDS)
@@ -717,7 +726,6 @@ static void aml_rx_add_rtap_hdr(struct aml_hw* aml_hw,
         it_present_val = vend_it_present;
     }
 
-    /* coverity[overrun-local] - will not overrunning it_present */
     put_unaligned_le32(it_present_val, it_present);
     pos = it_present + sizeof(__le32);
 
@@ -1211,7 +1219,7 @@ u8 aml_unsup_rx_vec_ind(void *pthis, void *arg) {
     aml_ipc_buf_e2a_sync(aml_hw, ipc_buf, sizeof(struct rx_vector_desc));
 
     skb = ipc_buf->addr;
-    if (((struct rx_vector_desc *)(skb->data))->pattern == 0) {
+    if (!skb || !skb->data || (((struct rx_vector_desc *)(skb->data))->pattern == 0)) {
         aml_ipc_buf_e2a_sync_back(aml_hw, ipc_buf, sizeof(struct rx_vector_desc));
         return -1;
     }
@@ -1652,7 +1660,6 @@ check_len_update:
         if (hw_rxhdr->flags_sta_idx != AML_STA_ID_UNKNOWN) {
             sta = aml_sta_get(aml_hw, hw_rxhdr->flags_sta_idx);
             if (sta) {
-                /* coverity[remediation] -  hwvect won't cross the line */
                 aml_rx_sta_stats(aml_hw, sta, &hw_rxhdr->hwvect);
             }
         }
@@ -1734,7 +1741,6 @@ end:
     /*if suspend,repush when resume*/
     if (g_pcie_suspend == 1) {
         struct rxdesc_tag *rxdesc = ipc_desc->addr;
-        /* coverity[LOCK_EVASION] - ignore coverity warning */
         rxdesc->status = 0;
         dma_sync_single_for_device(aml_hw->dev, ipc_desc->dma_addr,
             sizeof(struct rxdesc_tag), DMA_BIDIRECTIONAL);
@@ -1767,13 +1773,15 @@ void aml_rx_deferred(struct work_struct *ws)
         struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)skb->data;
         struct aml_defer_rx_cb *rx_cb = (struct aml_defer_rx_cb *)skb->cb;
 
+        if (!mgmt)
+            return;
+
         if (ieee80211_is_action(mgmt->frame_control) &&
             (mgmt->u.action.category == 6)) {
             struct cfg80211_ft_event_params ft_event;
             struct aml_vif *vif = rx_cb->vif;
             u8 *action_frame = (u8 *)&mgmt->u.action;
             u8 action_code = action_frame[1];
-            /* coverity[overrun-local] - compute status code from ft action frame */
             u16 status_code = *((u16 *)&action_frame[2 + 2 * ETH_ALEN]);
 
             if ((action_code == 2) && (status_code == 0)) {

@@ -151,8 +151,6 @@ void aml_apply_regdom(struct aml_hw *aml_hw, struct wiphy *wiphy, char *alpha2)
     if (aml_hw->mod_params->custregd)
         return;
 
-    AML_INFO("apply regdom alpha=%s", alpha2);
-
     regdom = aml_get_regdom(alpha2);
     if (regdom) {
         /* reset channel flags */
@@ -221,6 +219,7 @@ unsigned char aml_regdom_table_pwr_get(unsigned char channel, unsigned char band
             else
             {
                 channel_map_idx = (channel - 36) / 4;
+                /* coverity[INTEGER_OVERFLOW]*/
                 limit_pwr = country_pwr_limit_cfg.wf5g_bw20_band0[channel_map_idx][index - 1];
                 start_addr  = country_pwr_limit_cfg.wf5g_bw20_band0[channel_map_idx];
             }

@@ -288,6 +288,7 @@ int aml_dini_platform_init(struct pci_dev *pci_dev, struct aml_plat **aml_plat)
   out_request:
     pci_disable_device(pci_dev);
   out_enable:
+    /* coverity[USE_AFTER_FREE], not use anymore */
     kfree(*aml_plat);
     return ret;
 }

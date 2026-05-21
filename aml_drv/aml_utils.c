@@ -31,10 +31,8 @@
 #define DGB_INFO_OFFSET (16) //for sdio and usb, sizeof(struct dma_desc)
 #define USB_AMSDU_BUF_LEN (4624)
 
-extern struct log_file_info trace_log_file_info;
 extern struct aml_pm_type g_wifi_pm;
 extern struct aml_bus_state_detect bus_state_detect;
-extern struct aml_trace_nl_info g_trace_nl_info;
 extern unsigned int trace_flag;
 
 /**
@@ -127,6 +125,8 @@ static void aml_ipc_buf_pool_dealloc(struct aml_ipc_buf_pool *pool)
     int i;
 
     for (i = 0, buf = pool->buffers; i < (pool->nb + 1) ; buf++, i++) {
+        if (!buf)
+            break;
         if (buf->addr) {
             dma_pool_free(pool->pool, buf->addr, buf->dma_addr);
         }
@@ -161,9 +161,16 @@ static void aml_ipc_buf_pool_dealloc(struct aml_ipc_buf_pool *pool)
 int aml_ipc_buf_alloc(struct aml_hw *aml_hw, struct aml_ipc_buf *buf, void *pre,
                        size_t buf_size, enum dma_data_direction dir, const void *init)
 {
-    buf->addr = pre ? pre : kmalloc(buf_size, GFP_KERNEL);
-    if (!buf->addr)
-        return -ENOMEM;
+    bool is_internal_alloc = false;
+
+    if (pre) {
+        buf->addr = pre;
+    } else {
+        buf->addr = kmalloc(buf_size, GFP_KERNEL);
+        if (!buf->addr)
+            return -ENOMEM;
+        is_internal_alloc = true;
+    }
 
     buf->size = buf_size;
 
@@ -174,7 +181,8 @@ int aml_ipc_buf_alloc(struct aml_hw *aml_hw, struct aml_ipc_buf *buf, void *pre,
     if (aml_bus_type == PCIE_MODE) {
         buf->dma_addr = dma_map_single(aml_hw->dev, buf->addr, buf_size, dir);
         if (dma_mapping_error(aml_hw->dev, buf->dma_addr)) {
-            kfree(buf->addr);
+            if (is_internal_alloc)
+                kfree(buf->addr);
             buf->addr = NULL;
             return -EIO;
         }
@@ -375,8 +383,10 @@ static void aml_ipc_rxskb_reset_pattern(struct aml_hw *aml_hw,
                                          size_t pattern_offset)
 {
     struct sk_buff *skb = buf->addr;
-    u32 *pattern = (u32 *)(skb->data + pattern_offset);
-
+    u32 *pattern = NULL;
+    if (!skb || !skb->data)
+        return;
+    pattern = (u32 *)(skb->data + pattern_offset);
     *pattern = 0;
     dma_sync_single_for_device(aml_hw->dev, buf->dma_addr + pattern_offset,
                                sizeof(u32), DMA_FROM_DEVICE);
@@ -412,6 +422,8 @@ static void aml_ipc_rxskb_dealloc(struct aml_hw *aml_hw,
 int aml_ipc_unsuprxvec_alloc(struct aml_hw *aml_hw, struct aml_ipc_buf *buf)
 {
     int err;
+    if (!aml_hw->ipc_env)
+        return -1;
 
     err = aml_ipc_rxskb_alloc(aml_hw, buf, aml_hw->ipc_env->unsuprxvec_sz);
     if (err)
@@ -434,7 +446,8 @@ void aml_ipc_unsuprxvec_repush(struct aml_hw *aml_hw, struct aml_ipc_buf *buf)
 {
     aml_ipc_rxskb_reset_pattern(aml_hw, buf,
                                  offsetof(struct rx_vector_desc, pattern));
-    ipc_host_unsuprxvec_push(aml_hw->ipc_env, buf);
+    if (aml_hw->ipc_env)
+        ipc_host_unsuprxvec_push(aml_hw->ipc_env, buf);
 }
 
 /**
@@ -512,9 +525,11 @@ int aml_ipc_rxbuf_alloc(struct aml_hw *aml_hw
     /* Save idx so that on next push the free slot will be found quicker */
     aml_hw->rxbuf_idx = ( idx + 1 ) % AML_RXBUFF_MAX;
 #endif
+    if (!aml_hw->ipc_env)
+        return -ENOMEM;
 
     err = aml_ipc_rxskb_alloc(aml_hw, buf, aml_hw->ipc_env->rxbuf_sz);
-    if (err)
+    if (err || !buf->addr)
         return err;
 
     aml_ipc_rxskb_reset_pattern(aml_hw, buf, offsetof(struct hw_rxhdr, pattern));
@@ -559,8 +574,11 @@ void aml_ipc_rxbuf_repush(struct aml_hw *aml_hw, struct aml_ipc_buf *buf)
  */
 static int aml_ipc_rxbufs_alloc(struct aml_hw *aml_hw)
 {
-    int i, nb = aml_hw->ipc_env->rxbuf_nb;
+    int i, nb = 0;
+    if (!aml_hw->ipc_env)
+        return -ENOMEM;
 
+    nb = aml_hw->ipc_env->rxbuf_nb;
     memset(aml_hw->rxbufs, 0, sizeof(struct aml_ipc_buf) * AML_RXBUFF_MAX);
     for (i = 0; i < nb; i++) {
         if (aml_ipc_rxbuf_alloc(aml_hw
@@ -605,11 +623,16 @@ static void aml_ipc_rxbufs_dealloc(struct aml_hw *aml_hw)
 void aml_ipc_rxdesc_repush(struct aml_hw *aml_hw,
                             struct aml_ipc_buf *buf)
 {
-    struct rxdesc_tag *rxdesc = buf->addr;
+    struct rxdesc_tag *rxdesc = NULL;
+    if (!buf->addr)
+        return;
+
+    rxdesc = buf->addr;
     rxdesc->status = 0;
     dma_sync_single_for_device(aml_hw->dev, buf->dma_addr,
                                sizeof(struct rxdesc_tag), DMA_BIDIRECTIONAL);
-    ipc_host_rxdesc_push(aml_hw->ipc_env, buf);
+    if (aml_hw->ipc_env)
+        ipc_host_rxdesc_push(aml_hw->ipc_env, buf);
 }
 
 /**
@@ -796,7 +819,8 @@ static int aml_elems_allocs(struct aml_hw *aml_hw)
 #endif
 
     if (aml_bus_type == PCIE_MODE) {
-        ipc_host_dbginfo_push(aml_hw->ipc_env, &aml_hw->dbgdump.buf);
+        if (aml_hw->ipc_env)
+            ipc_host_dbginfo_push(aml_hw->ipc_env, &aml_hw->dbgdump.buf);
     }
 
     return 0;
@@ -879,9 +903,11 @@ void aml_amsdu_buf_list_deinit(struct aml_hw *aml_hw)
     struct tx_amsdu_param *txamsdu_tmp = NULL;
 
     spin_lock_bh(&aml_hw->tx_buf_lock);
+    /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->tx_amsdu_buf_free_list) is done in driver init */
     list_for_each_entry_safe(txamsdu, txamsdu_tmp, &aml_hw->tx_amsdu_buf_free_list, list) {
         kfree(txamsdu);
     }
+    /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->tx_amsdu_buf_used_list) is done in driver init */
     list_for_each_entry_safe(txamsdu, txamsdu_tmp, &aml_hw->tx_amsdu_buf_used_list, list) {
         kfree(txamsdu);
     }
@@ -894,6 +920,7 @@ struct tx_amsdu_param *aml_get_free_tx_amsdu_buf(struct aml_hw *aml_hw)
 
     spin_lock_bh(&aml_hw->tx_buf_lock);
     if (!list_empty(&aml_hw->tx_amsdu_buf_free_list)) {
+        /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->tx_amsdu_buf_free_list) is done in driver init */
         txamsdu = list_first_entry(&aml_hw->tx_amsdu_buf_free_list, struct tx_amsdu_param, list);
         list_del(&txamsdu->list);
         list_add_tail(&txamsdu->list, &aml_hw->tx_amsdu_buf_used_list);
@@ -912,6 +939,7 @@ void aml_set_free_tx_amsdu_buf(struct aml_hw *aml_hw)
     struct tx_amsdu_param *txamsdu_tmp = NULL;
 
     spin_lock_bh(&aml_hw->tx_buf_lock);
+    /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->tx_amsdu_buf_used_list) is done in driver init */
     list_for_each_entry_safe(txamsdu, txamsdu_tmp, &aml_hw->tx_amsdu_buf_used_list, list) {
         list_del(&txamsdu->list);
         list_add_tail(&txamsdu->list, &aml_hw->tx_amsdu_buf_free_list);
@@ -927,9 +955,9 @@ void aml_txbuf_list_init(struct aml_hw *aml_hw)
     struct aml_txbuf *txbuf = NULL;
     int i = 0;
 
-    /* coverity[side_effect_free] - standard kernel interface */
+    /* coverity[USELESS_CALL] - standard kernel interface */
     spin_lock_init(&aml_hw->tx_buf_lock);
-    /* coverity[side_effect_free] - standard kernel interface */
+    /* coverity[USELESS_CALL] - standard kernel interface */
     spin_lock_init(&aml_hw->tx_desc_lock);
 
     INIT_LIST_HEAD(&aml_hw->tx_buf_free_list);
@@ -937,7 +965,7 @@ void aml_txbuf_list_init(struct aml_hw *aml_hw)
     INIT_LIST_HEAD(&aml_hw->tx_desc_save);
 
     for (i = 1; i < TX_BUF_CNT + 1; i++) {
-        /* coverity[overwrite_var] */
+        /* coverity[RESOURCE_LEAK] */
         txbuf = kmalloc(sizeof(struct aml_txbuf), GFP_ATOMIC);
         if (!txbuf) {
             ASSERT_ERR(0);
@@ -973,7 +1001,7 @@ void aml_scan_results_list_init(struct aml_hw *aml_hw)
     struct scan_results *scan_results;
 
     memset(aml_hw->scan_results, 0, sizeof(struct scan_results) * SCAN_RESULTS_MAX_CNT);
-    /* coverity[side_effect_free] - standard kernel interface */
+    /* coverity[USELESS_CALL] - standard kernel interface */
     spin_lock_init(&aml_hw->scan_lock);
     INIT_LIST_HEAD(&aml_hw->scan_res_list);
     INIT_LIST_HEAD(&aml_hw->scan_res_available_list);
@@ -991,7 +1019,6 @@ struct scan_results *aml_scan_get_scan_res_node(struct aml_hw *aml_hw)
 {
     struct scan_results *scan_res;
     spin_lock_bh(&aml_hw->scan_lock);
-    /* coverity[overrun-local] --ignore */
     scan_res = list_first_entry_or_null(&aml_hw->scan_res_available_list,
                                          struct scan_results, list);
     if (!scan_res) {
@@ -1010,6 +1037,7 @@ struct aml_txbuf *aml_get_from_free_txbuf(struct aml_hw *aml_hw)
 
     spin_lock_bh(&aml_hw->tx_buf_lock);
     if (!list_empty(&aml_hw->tx_buf_free_list)) {
+        /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->tx_buf_free_list) is done in driver init */
         txbuf = list_first_entry(&aml_hw->tx_buf_free_list, struct aml_txbuf, list);
         list_del(&txbuf->list);
         list_add_tail(&txbuf->list, &aml_hw->tx_buf_used_list);
@@ -1029,6 +1057,7 @@ struct sk_buff *aml_get_skb_from_used_txbuf(struct aml_hw *aml_hw, u32_l hostid)
     u8 find_sign = 0;
 
     spin_lock_bh(&aml_hw->tx_buf_lock);
+    /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->tx_buf_used_list) is done in driver init */
     list_for_each_entry_safe(txbuf, txbuf_tmp, &aml_hw->tx_buf_used_list, list) {
         if (hostid == txbuf->index) {
             list_del(&txbuf->list);
@@ -1054,9 +1083,11 @@ void aml_txbuf_list_deinit(struct aml_hw *aml_hw)
     struct aml_txbuf *txbuf_tmp = NULL;
 
     spin_lock_bh(&aml_hw->tx_buf_lock);
+    /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->tx_buf_free_list) is done in driver init */
     list_for_each_entry_safe(txbuf, txbuf_tmp, &aml_hw->tx_buf_free_list, list) {
         kfree(txbuf);
     }
+    /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->tx_buf_used_list) is done in driver init */
     list_for_each_entry_safe(txbuf, txbuf_tmp, &aml_hw->tx_buf_used_list, list) {
         kfree(txbuf);
     }
@@ -1183,8 +1214,6 @@ int aml_tx_task(void *data)
                     AML_INFO(" stop tx, free_page_num=%d\n" , aml_hw->g_tx_param.tx_page_free_num);
                     aml_hw->send_tx_stop_to_fw = 0;
                     aml_host_send_stop_tx_to_fw(aml_hw);
-                } else {
-                    up(&aml_hw->aml_tx_sem);
                 }
             }
             continue;
@@ -1217,6 +1246,7 @@ int aml_tx_task(void *data)
 
         AML_PROF_HI(tx_task);
         spin_lock_bh(&aml_hw->tx_desc_lock);
+        /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->tx_desc_save) is done in driver init */
         list_for_each_entry_safe(sw_txhdr, next, &aml_hw->tx_desc_save, list) {
             txdesc_host = &sw_txhdr->desc;
             if (aml_bus_type == USB_MODE) {
@@ -1237,7 +1267,7 @@ int aml_tx_task(void *data)
                     frame_tot_len += txdesc_host->api.host.packet_len[i];
                 }
                 sdio_txhdr = (struct aml_sdio_txhdr *)sw_txhdr->skb->data;
-                if (sdio_txhdr->cksum_flag & SDIO_TX_CKSUM_DATA_FLAG) {
+                if (sdio_txhdr && sdio_txhdr->cksum_flag & SDIO_TX_CKSUM_DATA_FLAG) {
                     if (txdesc_host->api.host.packet_cnt > 1) {
                         frame_tot_len += AMSDU_LLC_LEN;
                     } else {
@@ -1280,6 +1310,9 @@ int aml_tx_task(void *data)
 
                     if (sw_txhdr->desc.api.host.flags & TXU_CNTRL_AMSDU) {
                         struct aml_amsdu_txhdr *amsdu_txhdr, *tmp;
+                        if (!sw_txhdr->skb->data) {
+                             break;
+                        }
                         sdio_txhdr = (struct aml_sdio_txhdr *)sw_txhdr->skb->data;
                         sdio_txhdr->mpdu_buf_flag = 0;
                         sdio_txhdr->mpdu_buf_flag = HW_FIRST_MPDUBUF_FLAG|HW_LAST_MPDUBUF_FLAG|HW_FIRST_AGG_FLAG|HW_LAST_AGG_FLAG;
@@ -1316,7 +1349,10 @@ int aml_tx_task(void *data)
                             }
                             memset(txamsdu->amsdu_buf, 0, AMSDU_BUF_MAX);
                             memcpy(txamsdu->amsdu_buf, frm, amsdu_len);
+                            /* coverity[NULL_FIELD], INIT_LIST_HEAD(&sw_txhdr->amsdu.hdrs) is done in driver init */
                             list_for_each_entry_safe(amsdu_txhdr, tmp, &sw_txhdr->amsdu.hdrs, list) {
+                                if (!amsdu_txhdr->skb || !amsdu_txhdr->skb->data)
+                                    break;
                                 frm = amsdu_txhdr->skb->data + sizeof(*amsdu_txhdr) + sizeof(struct ethhdr);
                                 memcpy(txamsdu->amsdu_buf + amsdu_len, frm, (amsdu_txhdr->msdu_len + sizeof(struct ethhdr) + amsdu_txhdr->pad));
                                 amsdu_len += (amsdu_txhdr->msdu_len + sizeof(struct ethhdr) + amsdu_txhdr->pad);
@@ -1331,7 +1367,10 @@ int aml_tx_task(void *data)
                                 break;
                             }
                             memcpy(amsdu_dynabuf[dynabuf_id], frm, amsdu_len);
+                            /* coverity[NULL_FIELD], INIT_LIST_HEAD(&sw_txhdr->amsdu.hdrs) is done in driver init */
                             list_for_each_entry_safe(amsdu_txhdr, tmp, &sw_txhdr->amsdu.hdrs, list) {
+                                if (!amsdu_txhdr->skb || !amsdu_txhdr->skb->data)
+                                    break;
                                 frm = amsdu_txhdr->skb->data + sizeof(*amsdu_txhdr) + sizeof(struct ethhdr);
                                 memcpy(amsdu_dynabuf[dynabuf_id] + amsdu_len, frm, (amsdu_txhdr->msdu_len + sizeof(struct ethhdr) + amsdu_txhdr->pad));
                                 amsdu_len += (amsdu_txhdr->msdu_len + sizeof(struct ethhdr) + amsdu_txhdr->pad);
@@ -1354,7 +1393,7 @@ int aml_tx_task(void *data)
                             break;
                         }
                         sdio_txhdr = (struct aml_sdio_txhdr *)sw_txhdr->skb->data;
-                        if (sdio_txhdr->cksum_flag & SDIO_TX_CKSUM_DATA_FLAG) {
+                        if (sdio_txhdr && sdio_txhdr->cksum_flag & SDIO_TX_CKSUM_DATA_FLAG) {
                             sdio_txhdr->mpdu_buf_flag = 0;
                             sdio_txhdr->mpdu_buf_flag = HW_FIRST_MPDUBUF_FLAG|HW_LAST_MPDUBUF_FLAG|HW_FIRST_AGG_FLAG|HW_LAST_AGG_FLAG;
                             sdio_txhdr->mpdu_buf_flag |= HW_MPDU_LEN_SET(frame_tot_len + SDIO_FRAME_TAIL_LEN);
@@ -1395,7 +1434,10 @@ int aml_tx_task(void *data)
                         if (txamsdu != NULL) {
                             memset(txamsdu->amsdu_buf, 0, AMSDU_BUF_MAX);
                             memcpy(txamsdu->amsdu_buf, frm, amsdu_len);
+                            /* coverity[NULL_FIELD], INIT_LIST_HEAD(&sw_txhdr->amsdu.hdrs) is done in driver init */
                             list_for_each_entry_safe(amsdu_txhdr, tmp, &sw_txhdr->amsdu.hdrs, list) {
+                                if (!amsdu_txhdr->skb || !amsdu_txhdr->skb->data)
+                                    break;
                                 msdu_len = amsdu_txhdr->msdu_len + 14 + amsdu_txhdr->pad;
                                 frm = amsdu_txhdr->skb->data + sizeof(*amsdu_txhdr) + sizeof(struct ethhdr);
                                 memcpy(txamsdu->amsdu_buf + amsdu_len, frm, msdu_len);
@@ -1405,8 +1447,10 @@ int aml_tx_task(void *data)
                         } else {
                             amsdu_dynabuf[dynabuf_id] = kzalloc(USB_AMSDU_BUF_LEN, GFP_ATOMIC);
                             memcpy(amsdu_dynabuf[dynabuf_id], frm, amsdu_len);
-
+                            /* coverity[NULL_FIELD], INIT_LIST_HEAD(&sw_txhdr->amsdu.hdrs) is done in driver init */
                             list_for_each_entry_safe(amsdu_txhdr, tmp, &sw_txhdr->amsdu.hdrs, list) {
+                                if (!amsdu_txhdr->skb || !amsdu_txhdr->skb->data)
+                                    break;
                                 msdu_len = amsdu_txhdr->msdu_len + 14 + amsdu_txhdr->pad;
                                 frm = (unsigned char *)amsdu_txhdr->skb->data + sizeof(*amsdu_txhdr) + sizeof(struct ethhdr);
                                 memcpy(amsdu_dynabuf[dynabuf_id] + amsdu_len, frm, msdu_len);
@@ -1553,6 +1597,8 @@ int aml_tx_task(void *data)
 int aml_ipc_msg_push(struct aml_hw *aml_hw, void *msg_buf, uint16_t len)
 {
     int ret;
+    if (!aml_hw->ipc_env)
+        return -1;
 
 #ifdef CONFIG_AML_POWER_SAVE_MODE
     if (aml_bus_type == PCIE_MODE)
@@ -1585,6 +1631,11 @@ static void aml_sdio_ipc_txdesc_push(struct aml_hw *aml_hw, struct aml_sw_txhdr 
                                      struct sk_buff *skb, int hw_queue)
 {
     struct txdesc_host *txdesc_host = &sw_txhdr->desc;
+    if (!aml_hw->ipc_env) {
+        AML_ERR("ipc_env is NULL \n");
+        return;
+    }
+
     txdesc_host->ctrl.hwq = hw_queue;
     txdesc_host->api.host.hostid = ipc_host_tx_host_ptr_to_id(aml_hw->ipc_env, skb);
     txdesc_host->ready = 0xFFFFFFFF;
@@ -1605,6 +1656,8 @@ static void aml_pci_ipc_txdesc_push(struct aml_hw *aml_hw, struct aml_sw_txhdr *
 {
     struct txdesc_host *txdesc_host = &sw_txhdr->desc;
     struct aml_ipc_buf *ipc_desc = &sw_txhdr->ipc_desc;
+    if (!aml_hw->ipc_env)
+        return;
 
     txdesc_host->ctrl.hwq = hw_queue;
     txdesc_host->api.host.hostid = ipc_host_tx_host_ptr_to_id(aml_hw->ipc_env, skb);
@@ -1651,16 +1704,22 @@ struct sk_buff *aml_ipc_get_skb_from_cfm(struct aml_hw *aml_hw,
                                           struct aml_ipc_buf *buf)
 {
     struct sk_buff *skb = NULL;
-    struct tx_cfm_tag *cfm = buf->addr;
+    struct tx_cfm_tag *cfm = NULL;
 
+    if (buf->addr == NULL) {
+        return NULL;
+    }
+
+    cfm = buf->addr;
     /* get ownership of confirmation */
     aml_ipc_buf_e2a_sync(aml_hw, buf, 0);
 
     /* Check host id in the confirmation. */
     /* If 0 it means that this confirmation has not yet been updated by firmware */
     if (cfm->hostid) {
-        skb = ipc_host_tx_host_id_to_ptr(aml_hw->ipc_env, cfm->hostid);
-        if (unlikely(!skb)) {
+        if (aml_hw->ipc_env)
+            skb = ipc_host_tx_host_id_to_ptr(aml_hw->ipc_env, cfm->hostid);
+        if (unlikely(!skb || !skb->data)) {
             AML_ERR("Cannot retrieve skb from cfm=%px/%px, hostid %d in confirmation\n",
                     buf->addr, (void *)buf->dma_addr, cfm->hostid);
         } else {
@@ -1681,12 +1740,14 @@ struct sk_buff *aml_ipc_get_skb_from_cfm(struct aml_hw *aml_hw,
 struct aml_fw_trace_ipc_desc ipc;
 void *aml_usb_ipc_fw_trace_desc_get(struct aml_hw *aml_hw)
 {
-    aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)&ipc, (unsigned char *)&aml_hw->ipc_env->shared->trace_pattern, sizeof(ipc), USB_EP4);
+    if (aml_hw->ipc_env)
+        aml_hw->plat->hif_ops->hi_read_sram((unsigned char *)&ipc, (unsigned char *)&aml_hw->ipc_env->shared->trace_pattern, sizeof(ipc), USB_EP4);
     return (void *)&ipc;
 }
 void *aml_sdio_ipc_fw_trace_desc_get(struct aml_hw *aml_hw)
 {
-    aml_hw->plat->hif_sdio_ops->hi_random_ram_read((unsigned char *)&ipc, (unsigned char *)&aml_hw->ipc_env->shared->trace_pattern, sizeof(ipc));
+    if (aml_hw->ipc_env)
+        aml_hw->plat->hif_sdio_ops->hi_random_ram_read((unsigned char *)&ipc, (unsigned char *)&aml_hw->ipc_env->shared->trace_pattern, sizeof(ipc));
     return (void *)&ipc;
 }
 /**
@@ -1697,7 +1758,10 @@ void *aml_sdio_ipc_fw_trace_desc_get(struct aml_hw *aml_hw)
  */
 void *aml_pci_ipc_fw_trace_desc_get(struct aml_hw *aml_hw)
 {
-    return (void *)&(aml_hw->ipc_env->shared->trace_pattern);
+    if (aml_hw->ipc_env) {
+        return (void *)&(aml_hw->ipc_env->shared->trace_pattern);
+    }
+    return NULL;
 }
 
 void *aml_ipc_fw_trace_desc_get(struct aml_hw *aml_hw)
@@ -1790,6 +1854,8 @@ static u8 aml_msg_process(struct aml_hw *aml_hw, struct ipc_e2a_msg *msg, struct
         aml_get_noparammsg_info(aml_hw, msg);
 #endif
     }
+    if (!aml_hw->ipc_env)
+        return -1;
 
     if (aml_bus_type == PCIE_MODE) {
         /* check msg cnt */
@@ -1837,6 +1903,12 @@ static u8 aml_msgind(void *pthis, void *arg)
     if (aml_hw->cmd_mgr.state == AML_CMD_MGR_STATE_DEINIT) {
         return 0;
     }
+    if (!aml_hw->ipc_env)
+        return -1;
+    if (aml_bus_type == PCIE_MODE) {
+        if (!buf || !buf->addr)
+            return -1;
+    }
 
     if (aml_bus_type == USB_MODE) {
         msg1 = &aml_hw->g_msg1;
@@ -1864,6 +1936,11 @@ static u8 aml_msgind(void *pthis, void *arg)
 #endif
     } else {
         msg1 = buf->addr;
+    }
+
+    if (bus_state_detect.bus_err) {
+        AML_ERR("bus error happen\n");
+        return -1;
     }
 
 #ifndef CONFIG_AML_PLATFORM_ANDROID
@@ -1898,7 +1975,7 @@ static u8 aml_msgind(void *pthis, void *arg)
 #endif
 
     /* Look for pattern which means that this hostbuf has been used for a MSG */
-    if (msg1->pattern == IPC_MSGE2A_VALID_PATTERN) {
+    if (msg1 && msg1->pattern == IPC_MSGE2A_VALID_PATTERN) {
         if (msg1->id != 0)
             ret = aml_msg_process(aml_hw, msg1, buf);
     } else {
@@ -1956,6 +2033,8 @@ static u8 aml_radarind(void *pthis, void *arg)
         pulses = &aml_hw->g_pulses;
         aml_hw->radar_pulse_index = (aml_hw->radar_pulse_index + 1) % RADAR_EVENT_MAX;
     } else {
+        if (!buf->addr)
+            return -1;
         pulses = buf->addr;
     }
 
@@ -1998,7 +2077,8 @@ static u8 aml_radarind(void *pthis, void *arg)
 
     if (aml_bus_type == PCIE_MODE) {
         /* Push back the buffer to the LMAC */
-        ipc_host_radar_push(aml_hw->ipc_env, buf);
+        if (aml_hw->ipc_env)
+            ipc_host_radar_push(aml_hw->ipc_env, buf);
     }
 
 radar_no_push:
@@ -2025,6 +2105,8 @@ static u8 aml_dbgind(void *pthis, void *arg)
     u8 is_assert = 0;
     u8 i = 0;
     char debug_string[60] = "ASSERT (***** assert_err *****: ) at patch_ipc_emb.c";
+    if (!aml_hw->ipc_env)
+        return -1;
 
     if (aml_bus_type == USB_MODE) {
         dbg_msg = &aml_hw->g_dbg_msg;
@@ -2040,6 +2122,8 @@ static u8 aml_dbgind(void *pthis, void *arg)
 #endif
     } else {
         buf = arg;
+        if (!buf->addr)
+            return -1;
         dbg_msg = buf->addr;
     }
 
@@ -2089,9 +2173,9 @@ void aml_get_proc_msg(struct net_device *dev)
     struct aml_vif *aml_vif = netdev_priv(dev);
     struct aml_hw *aml_hw = aml_vif->aml_hw;
     int32_t i = 0;
-
-    AML_INFO("debug_push_idx=%d,msgbuf_idx=%d,debug_proc_idx=%d\n", debug_push_idx,
-        aml_hw->ipc_env->msgbuf_idx, debug_proc_idx);
+    if (aml_hw->ipc_env)
+        AML_INFO("debug_push_idx=%d,msgbuf_idx=%d,debug_proc_idx=%d\n", debug_push_idx,
+                                           aml_hw->ipc_env->msgbuf_idx, debug_proc_idx);
     while (i < DEBUG_MSGE2A_BUF_CNT) {
         AML_INFO("push msgbuf idx=%d,addr=0x%x,next_addr=0x%x,time=%u\n", debug_push_msgbug[i].idx,
             debug_push_msgbug[i].addr, debug_push_msgbug[i].next_addr, debug_push_msgbug[i].time);
@@ -2261,6 +2345,9 @@ err:
  */
 int aml_ipc_rxbuf_init(struct aml_hw *aml_hw, uint32_t rxbuf_sz)
 {
+    if (!aml_hw->ipc_env)
+        return -ENOMEM;
+
     aml_hw->ipc_env->rxbuf_sz = rxbuf_sz;
 #ifdef CONFIG_AML_PREALLOC_BUF_SKB
     aml_prealloc_rxbuf_init(aml_hw, rxbuf_sz);
@@ -2345,7 +2432,8 @@ void aml_ipc_deinit(struct aml_hw *aml_hw)
  */
 void aml_ipc_start(struct aml_hw *aml_hw)
 {
-    ipc_host_enable_irq(aml_hw->ipc_env, IPC_IRQ_E2A_ALL);
+    if (aml_hw->ipc_env)
+        ipc_host_enable_irq(aml_hw->ipc_env, IPC_IRQ_E2A_ALL);
 }
 
 /**
@@ -2355,7 +2443,8 @@ void aml_ipc_start(struct aml_hw *aml_hw)
  */
 void aml_ipc_stop(struct aml_hw *aml_hw)
 {
-    ipc_host_disable_irq(aml_hw->ipc_env, IPC_IRQ_E2A_ALL);
+    if (aml_hw->ipc_env)
+        ipc_host_disable_irq(aml_hw->ipc_env, IPC_IRQ_E2A_ALL);
 }
 
 /**
@@ -2380,18 +2469,18 @@ void aml_ipc_tx_drain(struct aml_hw *aml_hw)
         return;
     }
 
-    while ((skb = ipc_host_tx_flush(aml_hw->ipc_env))) {
+    while ((skb = ipc_host_tx_flush(aml_hw->ipc_env)) && skb->data) {
         struct aml_sw_txhdr *sw_txhdr = ((struct aml_txhdr *)skb->data)->sw_hdr;
         struct aml_hwq *hwq = &aml_hw->hwq[sw_txhdr->hw_queue];
         struct aml_txq *txq = sw_txhdr->txq;
 
-        AML_INFO("tx_free_page_num:%d, hostid:%x, vif_idx:%d, staid:%d\n",
-            aml_hw->g_tx_param.tx_page_free_num, sw_txhdr->desc.api.host.hostid, sw_txhdr->desc.api.host.vif_idx, sw_txhdr->desc.api.host.staid);
-
+        AML_INFO("tx_free_page_num:%d, hostid:%x, vif_idx:%d, staid:%d, host_cfm_idx:%d\n",
+            aml_hw->g_tx_param.tx_page_free_num, sw_txhdr->desc.api.host.hostid, sw_txhdr->desc.api.host.vif_idx, sw_txhdr->desc.api.host.staid, aml_hw->ipc_env->txcfm_idx);
         aml_txq_confirm_any(aml_hw, txq, hwq, sw_txhdr);
 
         if (aml_bus_type != PCIE_MODE) {
             spin_lock_bh(&aml_hw->tx_desc_lock);
+            /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_hw->tx_desc_save) is done in driver init */
             list_for_each_entry_safe(temp, next, &aml_hw->tx_desc_save, list) {
                 if (temp == sw_txhdr) {
                     list_del(&temp->list);
@@ -2405,6 +2494,7 @@ void aml_ipc_tx_drain(struct aml_hw *aml_hw)
 #ifdef CONFIG_AML_AMSDUS_TX
         if (sw_txhdr->desc.api.host.packet_cnt > 1) {
             struct aml_amsdu_txhdr *amsdu_txhdr;
+            /* coverity[NULL_FIELD], INIT_LIST_HEAD(&sw_txhdr->amsdu.hdrs) is done in driver init */
             list_for_each_entry(amsdu_txhdr, &sw_txhdr->amsdu.hdrs, list) {
                 aml_ipc_buf_a2e_release(aml_hw, &amsdu_txhdr->ipc_data);
                 dev_kfree_skb_any(amsdu_txhdr->skb);
@@ -2445,7 +2535,10 @@ void aml_ipc_tx_drain(struct aml_hw *aml_hw)
  */
 bool aml_ipc_tx_pending(struct aml_hw *aml_hw)
 {
-    return ipc_host_tx_frames_pending(aml_hw->ipc_env);
+    if (aml_hw->ipc_env)
+        return ipc_host_tx_frames_pending(aml_hw->ipc_env);
+    else
+        return 0;
 }
 
 /**
@@ -2460,8 +2553,11 @@ bool aml_ipc_tx_pending(struct aml_hw *aml_hw)
 void aml_error_ind(struct aml_hw *aml_hw)
 {
     struct aml_ipc_buf *buf = &aml_hw->dbgdump.buf;
-    struct dbg_debug_dump_tag *dump = buf->addr;
+    struct dbg_debug_dump_tag *dump = NULL;
+    if (!buf->addr)
+        return;
 
+    dump = buf->addr;
     if (aml_bus_type == PCIE_MODE) {
         aml_ipc_buf_e2a_sync(aml_hw, buf, 0);
     } else {
@@ -2493,7 +2589,8 @@ void aml_umh_done(struct aml_hw *aml_hw)
     aml_hw->debugfs.trace_prst = false;
 #endif
     if (aml_bus_type == PCIE_MODE) {
-        ipc_host_dbginfo_push(aml_hw->ipc_env, &aml_hw->dbgdump.buf);
+        if (aml_hw->ipc_env)
+            ipc_host_dbginfo_push(aml_hw->ipc_env, &aml_hw->dbgdump.buf);
     }
 }
 

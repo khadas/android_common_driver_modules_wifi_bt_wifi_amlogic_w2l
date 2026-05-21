@@ -27,8 +27,14 @@ static int aml_sdio_usb_irq_task(struct aml_hw *aml_hw)
         if (aml_hw->aml_irq_task_quit)
             return -1;
 
+        if ((aml_hw->mac_rst_stop_tx) && (status & SDIO_IRQ_E2A_MSG)) {
+            aml_hw->mac_rst_defer_e2a = 1;
+            status = status & ~SDIO_IRQ_E2A_MSG;
+        }
+
         /* process high priority interrupts */
-        ipc_host_irq(aml_hw->ipc_env, status & ~IPC_IRQ_E2A_RXDESC);
+        if (aml_hw->ipc_env)
+            ipc_host_irq(aml_hw->ipc_env, status & ~IPC_IRQ_E2A_RXDESC);
 
         /* process RX interrupt */
         if ((status & IPC_IRQ_E2A_RXDESC) && aml_sdio_usb_rxdataind(&aml_hw->rx) < 0)
@@ -219,17 +225,22 @@ void aml_irq_usb_hdlr(struct urb *urb)
         return;
 
     aml_hw = (struct aml_hw *)(urb->context);
-    bt_rd_ptr = __le32_to_cpu(aml_hw->usb->fw_ptrs[2]);
-    bt_wt_ptr = __le32_to_cpu(aml_hw->usb->fw_ptrs[3]);
+    if (aml_hw->usb)
+    {
+        bt_rd_ptr = __le32_to_cpu(aml_hw->usb->fw_ptrs[2]);
+        bt_wt_ptr = __le32_to_cpu(aml_hw->usb->fw_ptrs[3]);
+    }
 
     urb->status = 0;    /* FIXME: it's dangerous, usb core may still refer to this status */
     up(&aml_hw->aml_irq_sem);
 }
 
+
 /* FIXME: move aml_usb_irq_urb_submit() into w2_usb.c */
 int aml_usb_irq_urb_submit(struct aml_hw *aml_hw)
 {
     struct urb *urb = NULL;
+    struct usb_ctrlrequest *req = NULL;
     int ret = 0;
 
     if (!aml_hw || !aml_hw->usb) {
@@ -246,8 +257,11 @@ int aml_usb_irq_urb_submit(struct aml_hw *aml_hw)
     USB_BEGIN_LOCK();
     if (urb->status != -EINPROGRESS) {
         if (urb->status)
-            AML_NOTICE("need submit urb %d\n", urb->status);
+            AML_NOTICE("urb status %d\n", urb->status);
+
         AML_PROF_CNT(urb_irq, 3);
+        req = (struct usb_ctrlrequest *)aml_hw->usb->urb.setup_packet;
+        req->wIndex++;
         ret = usb_submit_urb(urb, GFP_ATOMIC);
         AML_PROF_CNT(urb_irq, ret ? 1 : 2);
     }
@@ -343,7 +357,8 @@ irqreturn_t aml_irq_pcie_hdlr(int irq, void *dev_id)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0) // template solution for S905L3A
 
 #ifdef CONFIG_AML_USE_TASK
-    up(&aml_hw->irqhdlr->task_sem);
+    if (aml_hw->irqhdlr)
+        up(&aml_hw->irqhdlr->task_sem);
 #else
     tasklet_schedule(&aml_hw->task);
 #endif
@@ -370,7 +385,7 @@ void aml_pcie_task(unsigned long data)
     /* Ack unconditionally in case ipc_host_get_status does not see the irq */
     aml_plat->ack_irq(aml_hw);
 
-    while ((status = ipc_host_get_status(aml_hw->ipc_env))) {
+    while ((aml_hw->ipc_env) && (status = ipc_host_get_status(aml_hw->ipc_env))) {
         /* All kinds of IRQs will be handled in one shot (RX, MSG, DBG, ...)
          * this will ack IPC irqs not the cfpga irqs */
 

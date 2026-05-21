@@ -59,7 +59,7 @@ struct aml_term_stream;
 #include "ipc_shared.h"
 #define aml_cmd_e2amsg ipc_e2a_msg
 #define aml_cmd_a2emsg lmac_msg
-#define AML_CMD_A2EMSG_LEN(m) (sizeof(struct lmac_msg) + m->param_len)
+#define AML_CMD_A2EMSG_LEN(m) (sizeof(struct lmac_msg) + (m? m->param_len : 0))
 #define AML_CMD_E2AMSG_LEN_MAX (IPC_E2A_MSG_PARAM_SIZE * 4)
 
 #endif /* CONFIG_AML_FHOST*/
@@ -110,8 +110,8 @@ struct aml_cmd_mgr {
 #define CMD_PRINT(cmd) do { \
     if (cmd->id != ME_TRAFFIC_IND_REQ) { \
         if (!is_mdnsoffload_msg(cmd->mm_sub_id)) { \
-            AML_INFO("cmd tkn[%d]  flags:%04x  result:%3d  cmd:%4d-%-24s - reqcfm(%4d-%-s)\n", \
-               cmd->tkn, cmd->flags, cmd->result, cmd->id, cmd->id == MM_OTHER_REQ ? AML_MM_OTHER_CMD2STR(cmd) : AML_ID2STR(cmd->id), \
+            AML_INFO("cmd tkn[%d]  flags:%04x  cmd:%4d-%-24s - reqcfm(%4d-%-s)\n", \
+               cmd->tkn, cmd->flags, cmd->id, cmd->id == MM_OTHER_REQ ? AML_MM_OTHER_CMD2STR(cmd) : AML_ID2STR(cmd->id), \
                cmd->reqid, (((cmd->flags & AML_CMD_FLAG_REQ_CFM) && \
                (cmd->reqid != (lmac_msg_id_t)-1)) ? AML_ID2STR(cmd->reqid) : "none")); \
         } \

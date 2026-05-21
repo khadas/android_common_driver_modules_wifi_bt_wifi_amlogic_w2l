@@ -189,10 +189,6 @@ config AML_USB_LARGE_PAGE
 	bool "usb large page"
 	default y
 
-config AML_SDIO_USB_FW_REORDER
-	bool "aml sdio usb fw recovery"
-	default y
-
 config AML_APF
 	bool "aml apf"
 	default y
@@ -218,6 +214,14 @@ config NX_TXQ_CNT
 config AML_NAN_SUPPORT
 	bool "nan support"
 	default n
+
+config AML_WOW_BROADCAST_MAGIC_PACKET_EN
+	bool "Config to enable broadcast_magic wake host"
+	default y
+
+config SCAN_RANDOM_MAC_ADDR
+	bool "Config to enable random mac address for scan"
+	default y
 
 config ACTIVE_PS
 	bool "active powersave mode on"

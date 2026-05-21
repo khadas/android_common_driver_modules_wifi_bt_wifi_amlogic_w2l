@@ -39,9 +39,6 @@ int aml_csi_ready_ind(struct aml_hw *aml_hw, struct aml_cmd *cmd, struct ipc_e2a
 int aml_get_csi_debug_info(struct net_device *dev, union iwreq_data *wrqu, char *extra);
 int aml_get_csi_link_info(struct net_device *dev, union iwreq_data *wrqu);
 
-extern uint32_t g_csi_upload_num;
-extern uint32_t g_abnormal_csi_num;
-extern struct csi_link_info_ind g_csi_link_info;
 extern struct aml_csi_nl_info g_csi_nl_info;
 
 #endif /* _AML_CSI_H_ */

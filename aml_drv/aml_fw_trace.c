@@ -60,7 +60,6 @@ struct log_file_info trace_log_file_info;
 struct aml_trace_nl_info g_trace_nl_info;
 
 extern struct auc_hif_ops g_auc_hif_ops;
-extern struct aml_hw *g_aml_hw;
 extern unsigned int trace_flag;
 
 int aml_send_log_to_user(char *pbuf, int len, int msg_type);
@@ -373,6 +372,12 @@ static int aml_fw_trace_copy(struct aml_fw_trace *trace,
     if (mutex_lock_interruptible(&trace->mutex))
         return 0;
 
+    if (!local_buf)
+        return 0;
+
+    if (!local_buf->data)
+        return 0;
+
     /* reset last_read ptr if shared buffer has been reset */
     if (local_buf->reset_idx != trace_buf->reset_idx) {
         local_buf->show_reset = local_buf->write;
@@ -395,10 +400,16 @@ static int aml_fw_trace_copy(struct aml_fw_trace *trace,
         ptr = trace_buf->data + *trace_buf->start;
     }
 
+    if (!ptr)
+        goto end;
+
     while (1) {
 
-        if ((ptr == ptr_limit) || (*ptr == AML_FW_TRACE_LAST_ENTRY))
-             ptr = trace_buf->data;
+        if ((ptr == ptr_limit) || (*ptr == AML_FW_TRACE_LAST_ENTRY)) {
+            ptr = trace_buf->data;
+            if (!ptr)
+                goto end;
+        }
 
         entry_size = AML_FW_TRACE_ENTRY_SIZE(ptr);
 
@@ -424,6 +435,7 @@ static int aml_fw_trace_copy(struct aml_fw_trace *trace,
                 *local_buf->write = AML_FW_TRACE_LAST_ENTRY;
                 if (local_buf->show_reset == local_buf->write)
                     local_buf->show_reset = local_buf->data;
+
                 local_buf->write = local_buf->data;
                 local_buf->free_space -= contiguous;
                 aml_fw_trace_copy_entry(local_buf, ptr, entry_size);
@@ -471,6 +483,12 @@ static size_t aml_fw_trace_read_local(struct aml_fw_trace_local_buf *local_buf,
     int entry_size;
     size_t res = 0 , remain = size, not_cpy = 0;
     uint32_t len = MAX_PARAM_LEN;
+
+    if (!local_buf)
+        return res;
+
+    if (!local_buf->data)
+        return res;
 
     if (!local_buf->nb_entries) {
         AML_ERR("local_buf->nb_entries null\n");
@@ -1004,7 +1022,6 @@ int aml_trace_buf_init(void)
 
     if (aml_bus_type != PCIE_MODE) {
         if (!isInit) {
-            AML_INFO("trace mutex init");
             mutex_init(&trace_log_file_info.mutex);
             isInit = 1;
         }

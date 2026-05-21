@@ -21,9 +21,16 @@ static ssize_t aml_dbgfs_rhd_read(struct file *file,
                                    char __user *user_buf,
                                    size_t count, loff_t *ppos)
 {
-    struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     ssize_t read;
+    struct dbg_debug_dump_tag *dump = NULL;
+    struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -45,9 +52,16 @@ static ssize_t aml_dbgfs_rbd_read(struct file *file,
                                    char __user *user_buf,
                                    size_t count, loff_t *ppos)
 {
-    struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     ssize_t read;
+    struct dbg_debug_dump_tag *dump = NULL;
+    struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -68,9 +82,16 @@ DEBUGFS_READ_FILE_OPS(rbd);
 static ssize_t aml_dbgfs_thdx_read(struct file *file, char __user *user_buf,
                                     size_t count, loff_t *ppos, int idx)
 {
-    struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     ssize_t read;
+    struct dbg_debug_dump_tag *dump = NULL;
+    struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -132,9 +153,16 @@ static ssize_t aml_dbgfs_mactrace_read(struct file *file,
                                         char __user *user_buf,
                                         size_t count, loff_t *ppos)
 {
-    struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     ssize_t read;
+    struct dbg_debug_dump_tag *dump = NULL;
+    struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -159,9 +187,16 @@ static ssize_t aml_dbgfs_macdiags_read(struct file *file,
                                         char __user *user_buf,
                                         size_t count, loff_t *ppos)
 {
-    struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     ssize_t read;
+    struct dbg_debug_dump_tag *dump = NULL;
+    struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -183,9 +218,16 @@ static ssize_t aml_dbgfs_phydiags_read(struct file *file,
                                         char __user *user_buf,
                                         size_t count, loff_t *ppos)
 {
-    struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     ssize_t read;
+    struct dbg_debug_dump_tag *dump = NULL;
+    struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -207,10 +249,17 @@ static ssize_t aml_dbgfs_hwdiags_read(struct file *file,
                                        char __user *user_buf,
                                        size_t count, loff_t *ppos)
 {
+    struct dbg_debug_dump_tag *dump = NULL;
     struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     char buf[16];
     int ret;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -231,10 +280,17 @@ static ssize_t aml_dbgfs_plfdiags_read(struct file *file,
                                        char __user *user_buf,
                                        size_t count, loff_t *ppos)
 {
+    struct dbg_debug_dump_tag *dump = NULL;
     struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     char buf[16];
     int ret;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -255,9 +311,16 @@ static ssize_t aml_dbgfs_swdiags_read(struct file *file,
                                       char __user *user_buf,
                                       size_t count, loff_t *ppos)
 {
-    struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     ssize_t read;
+    struct dbg_debug_dump_tag *dump = NULL;
+    struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -279,9 +342,16 @@ static ssize_t aml_dbgfs_error_read(struct file *file,
                                      char __user *user_buf,
                                      size_t count, loff_t *ppos)
 {
-    struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     ssize_t read;
+    struct dbg_debug_dump_tag *dump = NULL;
+    struct aml_hw *priv = file->private_data;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -303,11 +373,18 @@ static ssize_t aml_dbgfs_rxdesc_read(struct file *file,
                                       char __user *user_buf,
                                       size_t count, loff_t *ppos)
 {
+    struct dbg_debug_dump_tag *dump = NULL;
     struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     char buf[32];
     int ret;
     ssize_t read;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -330,11 +407,18 @@ static ssize_t aml_dbgfs_txdesc_read(struct file *file,
                                       char __user *user_buf,
                                       size_t count, loff_t *ppos)
 {
+    struct dbg_debug_dump_tag *dump = NULL;
     struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     char buf[64];
     int len = 0;
     int i;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -357,9 +441,16 @@ static ssize_t aml_dbgfs_macrxptr_read(struct file *file,
                                         char __user *user_buf,
                                         size_t count, loff_t *ppos)
 {
+    struct dbg_debug_dump_tag *dump = NULL;
     struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     ssize_t read;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -381,9 +472,16 @@ static ssize_t aml_dbgfs_lamacconf_read(struct file *file,
                                          char __user *user_buf,
                                          size_t count, loff_t *ppos)
 {
+    struct dbg_debug_dump_tag *dump = NULL;
     struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     ssize_t read;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -404,10 +502,17 @@ static ssize_t aml_dbgfs_chaninfo_read(struct file *file,
                                         char __user *user_buf,
                                         size_t count, loff_t *ppos)
 {
+    struct dbg_debug_dump_tag *dump = NULL;
     struct aml_hw *priv = file->private_data;
-    struct dbg_debug_dump_tag *dump = priv->dbgdump.buf.addr;
     char buf[4 * 32];
     int ret;
+
+    if (!priv)
+        return 0;
+
+    dump = priv->dbgdump.buf.addr;
+    if (!dump)
+        return 0;
 
     mutex_lock(&priv->dbgdump.mutex);
     if (!priv->debugfs.trace_prst) {
@@ -436,8 +541,11 @@ static ssize_t aml_dbgfs_um_helper_read(struct file *file,
                                          size_t count, loff_t *ppos)
 {
     struct aml_hw *priv = file->private_data;
-    char buf[sizeof(priv->debugfs.helper_cmd)];
+    char buf[64];
     int ret;
+
+    if (!priv)
+        return 0;
 
     ret = scnprintf(buf, min_t(size_t, sizeof(buf) - 1, count),
                     "%s", priv->debugfs.helper_cmd);
@@ -449,9 +557,13 @@ static ssize_t aml_dbgfs_um_helper_write(struct file *file,
                                           const char __user *user_buf,
                                           size_t count, loff_t *ppos)
 {
+    int eobuf = 0;
     struct aml_hw *priv = file->private_data;
-    int eobuf = min_t(size_t, sizeof(priv->debugfs.helper_cmd) - 1, count);
 
+    if (!priv)
+        return 0;
+
+    eobuf = min_t(size_t, sizeof(priv->debugfs.helper_cmd) - 1, count);
     priv->debugfs.helper_cmd[eobuf] = '\0';
     if (copy_from_user(priv->debugfs.helper_cmd, user_buf, eobuf))
         return -EFAULT;
@@ -540,7 +652,7 @@ int aml_dbgfs_register_fw_dump(struct aml_hw *aml_hw,
     DEBUGFS_ADD_FILE(um_helper, dir_drv, S_IWUSR | S_IRUSR);
 
     aml_debugfs->trace_prst = aml_debugfs->helper_scheduled = false;
-    /* coverity[side_effect_free] - ignore */
+    /* coverity[USELESS_CALL] - ignore */
     spin_lock_init(&aml_debugfs->umh_lock);
     DEBUGFS_ADD_FILE(rhd,       dir_diags, S_IRUSR);
     DEBUGFS_ADD_FILE(rbd,       dir_diags, S_IRUSR);

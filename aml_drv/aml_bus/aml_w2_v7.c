@@ -393,6 +393,7 @@ int aml_v7_platform_init(struct pci_dev *pci_dev, struct aml_plat_pci **aml_plat
   out_enable:
     iounmap(aml_v7->pci_bar0_vaddr);
   out_bar0:
+    /* coverity[USE_AFTER_FREE], not use anymore */
     kfree(*aml_plat_pci);
     return ret;
 #endif

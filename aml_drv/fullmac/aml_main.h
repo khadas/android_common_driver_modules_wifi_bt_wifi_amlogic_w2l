@@ -15,14 +15,21 @@
 #include "aml_tx.h"
 #include "aml_sap.h"
 
-
+#define SUSPEND_TX_REQ_FLUSH_READ   3000000000ULL //3s
 // pmu status
 #define PMU_ACT_MODE      (0x6)
 #define PMU_SLEEP_MODE    (0x8)
 #define AML_MIN_ROC_DUR   102
+#define AML_LONG_ROC_DUR_THRESH   1000  // 1s
 #define EP4_INIT_FLAG_ADDR (0xd2e778)//fw set init flag 0,host no need to set
 #define SUSPEND_TX_REQ_FLUSH_TO   5000000000 //5s
 #define SUSPEND_TX_FLUSH_TO       10000000000 //10s
+
+struct aml_cmd_download_mgr {
+    unsigned char g_cmd_download_ongoing;
+    spinlock_t download_cmd_lock;
+};
+extern struct aml_cmd_download_mgr aml_cmd_download_ctrl;
 
 int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data);
 void aml_cfg80211_deinit(struct aml_hw *aml_hw);
@@ -50,5 +57,6 @@ int aml_change_he_mcs(struct aml_hw *aml_hw, u8 *var_pos, u8 len);
 int aml_sta_rate_info(struct aml_vif *vif, struct aml_sta *sta, u8_l* temp_mcs ,u8_l* temp_nss);
 int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err);
 int aml_show_wifi_info_work(struct aml_hw *aml_hw, void *data, int len);
+void aml_download_cmd_ctrl_init(void);
 
 #endif /* _AML_MAIN_H_ */

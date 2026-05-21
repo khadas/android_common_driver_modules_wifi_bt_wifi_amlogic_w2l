@@ -156,6 +156,9 @@ struct aml_trace_nl_info {
     int fail_count;
 };
 
+extern struct log_file_info trace_log_file_info;
+extern struct aml_trace_nl_info g_trace_nl_info;
+
 int aml_fw_trace_init(struct aml_fw_trace *trace,
                        struct aml_fw_trace_ipc_desc *ipc);
 void aml_fw_trace_deinit(struct aml_fw_trace *trace);

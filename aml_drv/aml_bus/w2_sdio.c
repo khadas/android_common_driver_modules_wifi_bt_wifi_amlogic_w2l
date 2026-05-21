@@ -27,7 +27,6 @@
 uint8_t *g_mmc_misc;
 struct aml_hwif_sdio g_hwif_rx_sdio;
 struct aml_hif_sdio_ops g_hif_sdio_ops;
-extern struct aml_bus_state_detect bus_state_detect;
 extern struct aml_sdio_baddr adio_baddr;
 
 extern unsigned char g_wifi_in_insmod;
@@ -730,7 +729,6 @@ int aml_sdio_scat_req_rw(struct amlw_hif_scatter_req *scat_req)
         mmc_dat.blocks = blk_num;
 
         mmc_cmd.opcode = SD_IO_RW_EXTENDED;
-        /* coverity[overflow_const]*/
         mmc_cmd.arg = (scat_req->req & HIF_WRITE) ? 1 << 31 : 0;
         mmc_cmd.arg |= (func_num & 0x7) << 28;
         /* block basic */
@@ -947,7 +945,6 @@ int aml_sdio_scat_rw(struct scatterlist *sg_list, unsigned int sg_num, unsigned 
     mmc_dat.flags  = write ? MMC_DATA_WRITE : MMC_DATA_READ;
 
     mmc_cmd.opcode = SD_IO_RW_EXTENDED;
-    /* coverity[overflow_const]*/
     mmc_cmd.arg    = write ? 1 << 31 : 0;
     mmc_cmd.arg   |= (func_num & 0x7) << 28;
     mmc_cmd.arg   |= 1 << 27;	/* block basic */
@@ -1115,7 +1112,7 @@ void aml_sdio_calibration(void)
                         //AML_INFO(" error: i:%d, j:%d, k:%d, l:%d\n", i, j, k, l);
 
                     } else {
-                        AML_ERR(" right, use this config: i:%d, j:%d, k:%d, l:%d\n", i, j, k, l);
+                        AML_DBG(" right, use this config: i:%d, j:%d, k:%d, l:%d\n", i, j, k, l);
                         return;
                     }
                 }
@@ -1162,7 +1159,6 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
     unsigned char fw_author_len = 0;
     unsigned char fw_date_len = 0;
 
-    AML_FN_ENTRY();
     err = request_firmware(&fw, firmware_filename, &func->dev);
     if (err) {
         AML_ERR("request firmware fail!\n");
@@ -1193,7 +1189,6 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
     AML_INFO("called efuse init\n");
 #endif
 
-    AML_INFO("img len 0x%x, start download fw\n", len);
     do {
         databyte = (len > SRAM_MAX_LEN) ? SRAM_MAX_LEN : len;
 
@@ -1245,7 +1240,6 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
         src += BYTE_IN_LINE;
     }
 
-    AML_INFO("dccm img len 0x%x, start download dccm\n", len);
     do {
         databyte = (len > SRAM_MAX_LEN) ? SRAM_MAX_LEN : len;
 
@@ -1298,7 +1292,7 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
         src += BYTE_IN_LINE;
     }
 
-    AML_INFO("save rf fw :%08x!\n", *(unsigned int *)&kmalloc_buf[0]);
+    AML_DBG("save rf fw :%08x!\n", *(unsigned int *)&kmalloc_buf[0]);
 
     src = (unsigned char *)fw->data + ((ICCM_ALL_LEN + DCCM_ALL_LEN) / 4) * BYTE_IN_LINE;
     kmalloc_buf += len;
@@ -1309,7 +1303,7 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
         strncpy(tmp_buf, (char *)src, 8);
         if ((err = kstrtouint(tmp_buf, 16, &tmp_val))) {
             release_firmware(fw);
-            AML_INFO("download fail, i:%d, len:%d\n", i, len);
+            AML_ERR("download fail, i:%d, len:%d\n", i, len);
             return err;
         }
         *(unsigned int *)&kmalloc_buf[4 * i] = __swab32(tmp_val);

@@ -332,6 +332,12 @@ typedef struct Cali_Param
     W2_EFUSE_PARAM w2_efuse_param;
 } Cali_Param;
 
+typedef struct Coex_rssi_param
+{
+    int8_t coex_rssi_step1;
+    int8_t coex_rssi_step2;
+} Coex_rssi_param_t;
+
 typedef struct rf_gain_setting_param
 {
     unsigned int g_rf_cfg_type;

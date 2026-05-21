@@ -88,6 +88,8 @@ enum
 #define MDNS_QNAME_LENGTH_MAX       256
 /// The len of a label in mdns name
 #define MDNS_NAME_LABL_LEN_MAX      63
+/// The num of wake ports
+#define MDNS_WAKE_PORT_MAX 16
 
 #define MAX_SCHED_SCAN_PLANS 1
 #define MAX_MATCH_COUNT 2
@@ -436,6 +438,7 @@ enum priv_e2a_tag {
     PRIV_GET_WIFI_INFO_CFM,
     PRIV_MCC_CHECK_NOTIFY,
     PRIV_DPD_INFORM_DRIVER_IND,
+    PRIV_SCANU_SCHED_STOP_CFM,
     PRIV_SUB_E2A_MAX,
 };
 
@@ -534,6 +537,10 @@ enum mm_sub_a2e_tag {
     MM_SUB_SET_2G4_BANDWIDTH,
     MM_SUB_SET_EXTRA_SSID_PARAM,
     MM_SUB_SET_SCAN_PARAM_REQ,
+    MDNS_SET_WAKE_PORTS,
+    MM_SUB_COEX_LEAD_TIME,
+    MM_SUB_COEX_RSSI_STEP,
+    MM_SUB_COEX_SINK_MODE,
     /// the MAX
     MM_SUB_A2E_MAX,
     /// New members cannot be added below
@@ -3265,6 +3272,13 @@ struct scanu_cancel_cfm
     u8_l vif_idx;
 };
 
+struct sched_scan_stop_cfm {
+    /// Status of the request
+    u8_l status;
+    /// VIF Index
+    u8_l vif_idx;
+};
+
 #define IPV6_LEN 16
 #define IPV6_ADDR_BUF_LEN  (IPV6_LEN * 3 + 1)
 
@@ -3452,6 +3466,22 @@ struct coex_cmd_req
     u32_l cmd_txt_2;
 };
 
+struct coex_lead_time
+{
+    u8_l lead_time;
+};
+
+struct coex_sink_mode
+{
+    u8_l coex_sink_mode;
+};
+
+struct Coex_rssi_step
+{
+    int8_t rssi_step1;
+    int8_t rssi_step2;
+};
+
 struct set_pt_calibration
 {
     u32_l pt_cali_cfg;
@@ -3551,7 +3581,13 @@ struct csi_set_runtime_req
     u16_l sample_time_interval;
     u16_l ping_time_interval;
     u32_l time_total;
-    u32_l gateway_ip;
+    u8_l dest_ip[4];/* dest ip */
+    u8_l source_ip[4];/* source ip */
+    u8_l addr1[ETH_ALEN];
+    u8_l addr2[ETH_ALEN];
+    u8_l addr3[ETH_ALEN];
+    u8_l sta_or_sap;//0:sta,2:sap
+    u8_l res;
 };
 
 struct early_bcn
@@ -3679,6 +3715,23 @@ struct mm_mdns_passthrough_list {
     uint8_t qname[MDNS_QNAME_LENGTH_MAX];
 };
 
+/// Structure containing the parameters of the wake_port.
+struct wake_port
+{
+    /// the protocol of wake-up package.
+    uint8_t protocol; //0:tcp;1:udp
+    /// the matching direction of wake port
+    uint8_t matcher; //0:local;1:remote; 0:dest_port, 1:src_port
+    /// the port number
+    uint16_t port;
+};
+
+/// Structure containing the parameters of the @ref MDNS_SET_WAKE_PORTS message.
+struct mm_mdns_set_wake_ports {
+    uint32_t num;
+    struct wake_port list_wake_port[MDNS_WAKE_PORT_MAX];
+};
+
 struct priv_rxfail_cfm
 {
     uint32_t cnt;
@@ -3701,6 +3754,9 @@ struct mm_set_scan_param_req
     u16_l specified_scan_ch_ms;
     u16_l no_sched_scan_ch_ms;
     u16_l other_scan_ch_ms;
+    uint16_t wfd_conn_scan_delay;
+    uint16_t p2p_conn_scan_delay;
+    uint16_t sta_conn_scan_delay;
     u16_l probe_num;
 };
 
@@ -3782,7 +3838,8 @@ struct apf_filter
 struct apf_set_mode_req
 {
     bool apf_mode; // Boolean flag to enable (true) or disable (false) the APF feature
-    u8_l resvd[3];
+    bool broad_magic_wake_bypass; //android 16 need bypass broadcast magic to wake host
+    u8_l resvd[2];
 };
 
 struct apf_get_status_req
@@ -3817,6 +3874,7 @@ static inline int is_mdnsoffload_msg(uint32_t id)
     case MDNS_REMOVE_PASS_LIST:
     case MDNS_RESET_ALL:
     case MDNS_ADD_PROTOCOL_STATUS:
+    case MDNS_SET_WAKE_PORTS:
         return 1;
     default:
         return 0;

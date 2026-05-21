@@ -45,7 +45,6 @@ extern int g_cali_cfg_done;
 extern struct wakeup_source *aml_wifi_wakeup_source;
 extern unsigned int trace_flag;
 extern unsigned char g_wifi_in_insmod;
-extern struct log_file_info trace_log_file_info;
 
 static const char *const aml_recy_reason_code2str[RECY_REASON_CODE_MAX] = {
     [RECY_REASON_CODE_CMD_CRASH]            = "RECY_REASON_CODE_CMD_CRASH",
@@ -79,7 +78,7 @@ void aml_recy_flags_clr(u32 flags)
 bool aml_recy_flags_chk(u32 flags)
 {
     if (!aml_recy) {
-        AML_WARN("Current task: %s, flags(0x%0x)\n", current->comm, flags);
+        AML_DBG("Current task: %s, flags(0x%0x)\n", current->comm, flags);
         return false;
     }
     //AML_DBG("chk flags(0x%0x), original flags(0x%0x)", flags, aml_recy->flags);
@@ -114,7 +113,7 @@ void aml_recy_save_assoc_info(struct cfg80211_connect_params *sme, u8 vif_index)
     aml_recy->assoc_info.key_len = sme->key_len;
 
 #define aml_recy_memcpy(dst, src, len) do { \
-    if (src && len) { \
+    if ((src != NULL) && (len != 0)) { \
         if (dst && (sizeof(*dst) != len)) { kfree(dst); dst = NULL; } \
         if (!dst) { dst = kmalloc(len, GFP_KERNEL); } \
         if (!dst) { AML_DBG("kmalloc failed"); return; } \
@@ -125,7 +124,6 @@ void aml_recy_save_assoc_info(struct cfg80211_connect_params *sme, u8 vif_index)
     if (sme->channel)
         AML_DBG("assoc info chan bw=%d, center freq=%d",
                 sme->channel->band, sme->channel->center_freq);
-    /* coverity[logical_vs_bitwise] - ignore coverity warnings */
     aml_recy_memcpy(aml_recy->assoc_info.chan,
             sme->channel, sizeof(struct ieee80211_channel));
     if (sme->key && sme->key_len)
@@ -170,7 +168,8 @@ void aml_recy_save_ap_info(struct cfg80211_ap_settings *settings)
     AML_DBG("save ap info");
     aml_recy->ap_info.band = settings->chandef.chan->band;
     cfg80211_to_aml_chan(&settings->chandef, &aml_recy->ap_info.chan);
-    memcpy(aml_recy->ap_info.settings, settings, sizeof(struct cfg80211_ap_settings));
+    if (aml_recy->ap_info.settings)
+        memcpy(aml_recy->ap_info.settings, settings, sizeof(struct cfg80211_ap_settings));
     aml_recy_flags_set(AML_RECY_AP_INFO_SAVED);
 }
 
@@ -302,17 +301,15 @@ Try_again:
         AML_DBG("reload usb reason: %d", aml_recy->reason);
         bus_state_detect.bus_reset_ongoing = 1;
 
-        if ((aml_recy->host_recy) || (aml_recy->reason == RECY_REASON_CODE_SUSPEND_FW_CRASH)) {
+        if (aml_recy->host_recy) {
             ret = aml_usb_reset();
-            if (ret) {
-            #ifdef CONFIG_USB_HOTPLUG
+            if (ret && aml_usb_hotplug) {
                 AML_DBG("set aml_usb_reset  fail");
                 bus_state_detect.is_recy_ongoing = 0;
                 aml_recy_flags_clr(AML_RECY_STATE_ONGOING | AML_RECY_FW_ONGOING | AML_RECY_IPC_ONGOING | AML_RECY_USB_SUSPEND);
                 if (bus_state_detect.auc_wifi_disable_func)
                     bus_state_detect.auc_wifi_disable_func();
                 return -EPERM;
-            #endif
             }
         }
         bus_state_detect.bus_reset_ongoing = 0;
@@ -466,6 +463,7 @@ static int aml_recy_fw_reload_for_pcie(struct aml_hw *aml_hw)
     aml_tx_rx_buf_init(aml_hw);
 
     aml_plat_lmac_load(aml_plat);
+    aml_download_cmd_ctrl_init();
 
     ret = aml_ipc_init(aml_hw, (u8 *)AML_ADDR(aml_plat, AML_ADDR_SYSTEM, SHARED_RAM_PCI_START_ADDR),
             (u8 *)AML_ADDR(aml_plat, AML_ADDR_SYSTEM, SHARED_RAM_HOST_RXBUF_ADDR),
@@ -699,7 +697,7 @@ static int aml_recy_vif_restart(struct aml_hw *aml_hw)
         }
 
         /* should keep AP operations after STA mode */
-        if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_AP) {
+        if (AML_VIF_TYPE(aml_vif) == NL80211_IFTYPE_AP && aml_recy_flags_chk(AML_RECY_AP_INFO_SAVED)) {
             aml_cfg80211_change_iface(aml_hw->wiphy, dev, NL80211_IFTYPE_AP,
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)
                                       NULL,
@@ -790,7 +788,6 @@ int aml_recy_doit(struct aml_hw *aml_hw, void *reason, int len)
     scnprintf(fbuf, sizeof(fbuf), "recovery reason: 0x%02x(%s)\n", aml_recy->reason, aml_recy_reason_code2str[aml_recy->reason]);
 
     if (atomic_read(&g_wifi_pm.is_shut_down)) {
-        AML_DBG("system already shut down\n");
         return 0;
     }
 
@@ -895,9 +892,9 @@ out:
     atomic_set(&g_wifi_pm.drv_suspend_cnt, 0);
     atomic_set(&g_wifi_pm.is_shut_down, 0);
     aml_hw->state = WIFI_SUSPEND_STATE_NONE;
-    spin_lock_bh(&aml_recy->aml_hw->cmd_mgr.lock);
+    spin_lock_bh(&aml_hw->cmd_mgr.lock);
     aml_recy->reason = 0;
-    spin_unlock_bh(&aml_recy->aml_hw->cmd_mgr.lock);
+    spin_unlock_bh(&aml_hw->cmd_mgr.lock);
     aml_recy_flags_clr(AML_RECY_STATE_ONGOING | AML_RECY_DROP_XMIT_PKT);
     if (aml_wifi_wakeup_source && aml_wifi_wakeup_source->active) {
         __pm_relax(aml_wifi_wakeup_source);
@@ -947,7 +944,6 @@ static int aml_recy_detection(void)
 
         if (aml_bus_type != PCIE_MODE) {
             if ((!bus_state_detect.bus_reset_ongoing) && (bus_state_detect.bus_err == 1 || bus_state_detect.usb_disconnect == 1)) {
-                AML_INFO("bus err:%d usb disconnect %d\n", bus_state_detect.bus_err, bus_state_detect.usb_disconnect);
                 bus_state_detect.bus_reset_ongoing = 1;
                 aml_recy->reason = RECY_REASON_CODE_BUS_ERR;
                 ret = true;
@@ -970,13 +966,19 @@ static int aml_recy_detection(void)
 
 int aml_recy_connect_retry(void)
 {
-    return aml_wq_do_data(aml_recy_sta_connect, aml_recy->aml_hw, NULL, 0);
+    if (aml_recy->aml_hw) {
+        return aml_wq_do_data(aml_recy_sta_connect, aml_recy->aml_hw, NULL, 0);
+    }
+
+    return 1;
 }
 
 static void aml_recy_timer_cb(struct timer_list *t)
 {
-    if (aml_recy_detection())
-        aml_wq_do_data(aml_recy_doit, aml_recy->aml_hw, NULL, 0);
+    if (aml_recy_detection()) {
+        if (aml_recy->aml_hw)
+            aml_wq_do_data(aml_recy_doit, aml_recy->aml_hw, NULL, 0);
+    }
 
     mod_timer(&aml_recy->timer, jiffies + AML_RECY_MON_INTERVAL);
 }
@@ -999,8 +1001,9 @@ void aml_recy_trigger(struct aml_hw *aml_hw, u8 reason)
         aml_wq_do_data(aml_recy_doit, aml_hw, &reason, sizeof(reason));
 
     } else {
-        if (reason == RECY_REASON_CODE_SUSPEND_FW_CRASH)
+        if (reason == RECY_REASON_CODE_SUSPEND_FW_CRASH) {
             aml_wq_do_data(aml_recy_doit, aml_hw, &reason, sizeof(reason));
+        }
     }
 }
 
@@ -1038,7 +1041,6 @@ void aml_recy_disable(void)
 
 int aml_recy_init(struct aml_hw *aml_hw)
 {
-    AML_DBG("recovery func init");
     aml_recy = kzalloc(sizeof(struct aml_recy), GFP_KERNEL);
     if (!aml_recy) {
         AML_DBG("recy info alloc failed");

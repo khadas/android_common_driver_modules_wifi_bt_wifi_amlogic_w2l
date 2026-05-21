@@ -34,6 +34,7 @@ unsigned char g_usb_after_probe;
 unsigned char g_chip_function_ctrl = 0;
 unsigned int auc_prob_cnt = 0;
 bool suspend_need_fill_urb = false;
+bool usb_host_recy = true;
 
 struct crg_msc_cbw *g_cmd_buf = NULL;
 unsigned char *g_kmalloc_buf = NULL;
@@ -42,7 +43,6 @@ struct mutex auc_usb_mutex;
 struct wakeup_source *aml_wifi_wakeup_source;
 
 extern unsigned char wifi_drv_rmmod_ongoing;
-extern struct aml_bus_state_detect bus_state_detect;
 extern struct aml_pm_type g_wifi_pm;
 extern void auc_w2_ops_init(void);
 /*for bluetooth get read/write point*/
@@ -119,11 +119,15 @@ static int auc_probe(struct usb_interface *interface, const struct usb_device_id
     if ((auc_prob_cnt > 1) && g_usb_urb) {
         AML_INFO("update udev new:%px , old: %px, auc prob cnt %d\n", g_udev, g_usb_urb->dev, auc_prob_cnt);
 
-        if (bus_state_detect.usb_suspend)
+        if (bus_state_detect.usb_suspend) {
             suspend_need_fill_urb = true;
-        else
+        } else {
             /*host recovery set 0, fw recovery set 1.*/
-            bus_state_detect.bus_err = 0;
+            if (usb_host_recy)
+                bus_state_detect.bus_err = 0;
+            else
+                bus_state_detect.bus_err = 1;
+        }
 
         g_usb_urb->dev = g_udev;
     }
@@ -136,11 +140,9 @@ static int auc_probe(struct usb_interface *interface, const struct usb_device_id
     AML_INFO("pid is %04x, function ctrl:%02x\n",
         g_udev->descriptor.idProduct, g_chip_function_ctrl);
 
-#ifdef CONFIG_USB_HOTPLUG
     if (bus_state_detect.auc_wifi_enable_func)
         bus_state_detect.auc_wifi_enable_func();
     bus_state_detect.usb_unplug = 0;
-#endif
 
     return 0;
 }
@@ -156,16 +158,15 @@ static void auc_disconnect(struct usb_interface *interface)
     atomic_set(&g_wifi_pm.drv_suspend_cnt, 0);
     AML_INFO("--------aml_usb:disconnect-------\n");
 
-#ifdef CONFIG_USB_HOTPLUG
     if (bus_state_detect.auc_wifi_disable_func)
         bus_state_detect.auc_wifi_disable_func();
-#endif
 }
 
 #ifdef CONFIG_PM
 static int auc_reset_resume(struct usb_interface *interface)
 {
     int ret = 0;
+    struct usb_ctrlrequest *req = NULL;
     atomic_set(&g_wifi_pm.bus_suspend_cnt, 0);
 
     if (atomic_read(&g_wifi_pm.wifi_enable))
@@ -173,6 +174,8 @@ static int auc_reset_resume(struct usb_interface *interface)
         if (g_usb_urb)
         {
             USB_BEGIN_LOCK();
+            req = (struct usb_ctrlrequest *)g_usb_urb->setup_packet;
+            req->wIndex++;
             ret = usb_submit_urb(g_usb_urb, GFP_ATOMIC);
             USB_END_LOCK();
             if (ret < 0) {
@@ -347,7 +350,8 @@ void aml_usb_set_bus_err(unsigned char bus_err)
         }
     }
 
-    bus_state_detect.bus_err = bus_err;
+    if (usb_host_recy)
+        bus_state_detect.bus_err = bus_err;
 
     if (bus_err)
         AML_ERR("Bus error state updated: %d\n", bus_err);
@@ -432,67 +436,67 @@ try_again:
     aml_wifi_power_on(0);
     auc_prob_cnt = 0;
 
-#ifdef CONFIG_USB_HOTPLUG
-    while ((g_usb_after_probe)) {
-        if (try_cnt >= 2)
-            break;
-        msleep(5);
-        count++;
-        if (count > 100) {
-            count = 0;
-            try_cnt++;
-            aml_wifi_power_on(1);
-            msleep(50);
-            AML_ERR("usb reset fail, try again1(%d)\n", try_cnt);
-            goto try_again;
+    if (aml_usb_hotplug) {
+        while ((g_usb_after_probe)) {
+            if (try_cnt >= 2)
+                break;
+            msleep(5);
+            count++;
+            if (count > 100) {
+                count = 0;
+                try_cnt++;
+                aml_wifi_power_on(1);
+                msleep(50);
+                AML_ERR("usb reset fail, try again1(%d)\n", try_cnt);
+                goto try_again;
+            }
         }
-    }
-    aml_wifi_power_on(1);
+        aml_wifi_power_on(1);
 
-    count = 0;
-    while ((!g_usb_after_probe) && try_cnt < 2) {
-        msleep(5);
-        count++;
-        if (count > 100) {
-            count = 0;
-            try_cnt++;
-            AML_ERR("usb reset fail, try again2(%d)\n", try_cnt);
-            goto try_again;
+        count = 0;
+        while ((!g_usb_after_probe) && try_cnt < 2) {
+            msleep(5);
+            count++;
+            if (count > 100) {
+                count = 0;
+                try_cnt++;
+                AML_ERR("usb reset fail, try again2(%d)\n", try_cnt);
+                goto try_again;
+            }
         }
-    }
 
-    if ((g_usb_after_probe == 0) || (try_cnt >= 2)) {
-        AML_ERR("usb reset fail, usb may be unplug\n");
-        return -ETIMEDOUT;
-    }
-#else
-    while (g_usb_after_probe) {
-        msleep(5);
-        count++;
-        if (count > 40 && try_cnt <= 3) {
-            count = 0;
-            try_cnt++;
-            aml_wifi_power_on(1);
-            msleep(50);
-            AML_ERR("usb reset fail, try again(%d)\n", try_cnt);
-            goto try_again;
+        if ((g_usb_after_probe == 0) || (try_cnt >= 2)) {
+            AML_ERR("usb reset fail, usb may be unplug\n");
+            return -ETIMEDOUT;
         }
-    }
-    aml_wifi_power_on(1);
+    } else {
+        while (g_usb_after_probe) {
+            msleep(5);
+            count++;
+            if (count > 40 && try_cnt <= 3) {
+                count = 0;
+                try_cnt++;
+                aml_wifi_power_on(1);
+                msleep(50);
+                AML_ERR("usb reset fail, try again(%d)\n", try_cnt);
+                goto try_again;
+            }
+        }
+        aml_wifi_power_on(1);
 
-    count = 0;
-    try_cnt = 0;
-    while ((!g_usb_after_probe) && try_cnt <= 3) {
-        msleep(5);
-        count++;
-        if (count > 200) {
-            count = 0;
-            try_cnt++;
-            AML_ERR("usb reset fail, try again(%d)\n", try_cnt);
-            goto try_again;
-        }
-    };
-#endif
+        count = 0;
+        try_cnt = 0;
+        while ((!g_usb_after_probe) && try_cnt <= 3) {
+            msleep(5);
+            count++;
+            if (count > 200) {
+                count = 0;
+                try_cnt++;
+                AML_ERR("usb reset fail, try again(%d)\n", try_cnt);
+                goto try_again;
+            }
+        };
+    }
 
     bus_state_detect.bus_reset_ongoing = 0;
     bus_state_detect.bus_err = 0;

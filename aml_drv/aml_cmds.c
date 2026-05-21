@@ -54,10 +54,18 @@ static void cmd_dump(const struct aml_cmd *cmd)
  */
 static void cmd_complete(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
 {
+    struct aml_cmd *cur, *nxt;
+
     lockdep_assert_held(&cmd_mgr->lock);
 
-    list_del(&cmd->list);
-    cmd_mgr->queue_sz--;
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
+    list_for_each_entry_safe(cur, nxt, &cmd_mgr->cmds, list) {
+        if (cur == cmd) {
+            list_del(&cmd->list);
+            cmd_mgr->queue_sz--;
+            break;
+        }
+    }
 
     //if (aml_cmd_print_subid_filter(cmd->mm_sub_id))
     //    CMD_PRINT(cmd);
@@ -99,6 +107,8 @@ int aml_msg_task(void *data)
 
         spin_lock_bh(&cmd_mgr->lock);
         found = false;
+
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry(cmd, &cmd_mgr->cmds, list) {
             if (cmd->flags & AML_CMD_FLAG_WAIT_PUSH) {
                 found = true;
@@ -109,13 +119,11 @@ int aml_msg_task(void *data)
 
         if (found) {
             int ret;
-            /* coverity[missing_lock] */
             CMD_PRINT(cmd);
             spin_lock_bh(&cmd_mgr->lock);
             cmd->flags &= ~AML_CMD_FLAG_WAIT_PUSH;
             spin_unlock_bh(&cmd_mgr->lock);
             trace_msg_send(cmd->id);
-            /* coverity[missing_lock] - spin_unlock can't sleep */
             ret = aml_ipc_msg_push(aml_hw, cmd, AML_CMD_A2EMSG_LEN(cmd->a2e_msg));
             spin_lock_bh(&cmd_mgr->lock);
             if (cmd->a2e_msg) {
@@ -237,7 +245,6 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
             spin_unlock_bh(&cmd_mgr->lock);
         } else {
             spin_unlock_bh(&cmd_mgr->lock);
-            /* coverity[missing_lock] - spin_unlock can't sleep */
             ret = aml_ipc_msg_push(aml_hw, cmd, AML_CMD_A2EMSG_LEN(cmd->a2e_msg));
             spin_lock_bh(&cmd_mgr->lock);
             if (cmd->a2e_msg) {
@@ -306,14 +313,16 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
             AML_ERR("cmd timed-out\n");
             cmd_dump(cmd);
 
-            aml_get_dbg_trace_data(aml_hw);
-
             spin_lock_bh(&cmd_mgr->lock);
-            cmd_mgr->state = AML_CMD_MGR_STATE_CRASHED;
+            if (cmd_mgr->state == AML_CMD_MGR_STATE_DEINIT) {
+                AML_INFO("cmd mgr state: DEINIT");
 
-            if (!(cmd->flags & AML_CMD_FLAG_DONE)) {
-                cmd->result = -ETIMEDOUT;
-                cmd_complete(cmd_mgr, cmd);
+            } else {
+                cmd_mgr->state = AML_CMD_MGR_STATE_CRASHED;
+                if (!(cmd->flags & AML_CMD_FLAG_DONE)) {
+                    cmd->result = -ETIMEDOUT;
+                    cmd_complete(cmd_mgr, cmd);
+                }
             }
             spin_unlock_bh(&cmd_mgr->lock);
 
@@ -322,6 +331,7 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
                     AML_INFO("fw_pc:%08x\n", (AML_REG_READ(aml_hw->plat, AML_ADDR_MAC_PHY, AML_FW_PC_POINTER) / 0x40));
                     mdelay(50);
                 }
+                aml_get_dbg_trace_data(aml_hw);
             }
 
 #ifdef CONFIG_AML_RECOVERY
@@ -374,7 +384,9 @@ static void cmd_mgr_next_cmd(struct aml_hw *aml_hw, struct aml_cmd_mgr *cmd_mgr,
             cmd->flags &= ~(AML_CMD_FLAG_WAIT_ACK | AML_CMD_FLAG_WAIT_CFM);
             cmd_complete(cmd_mgr, cmd);
             found = false;
+
             /* coverity[unreachable], just loop one time for find next cmd */
+            /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
             list_for_each_entry(cur, &cmd_mgr->cmds, list) {
                 if ((cur->list.next != &cmd_mgr->cmds) && (cur->flags & AML_CMD_FLAG_WAIT_PUSH)) {
                     cmd = cur;
@@ -404,6 +416,8 @@ static int cmd_mgr_llind(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
     //if ((aml_bus_type != USB_MODE) && (aml_cmd_print_subid_filter(cmd->mm_sub_id)))
     //    CMD_PRINT(cmd);
     aml_spin_lock(&cmd_mgr->lock);
+
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(cur, &cmd_mgr->cmds, list) {
         if (!acked) {
             if (cur->tkn == cmd->tkn) {
@@ -546,6 +560,7 @@ static void cmd_mgr_drain(struct aml_cmd_mgr *cmd_mgr)
     AML_DBG(AML_FN_ENTRY_STR);
 
     spin_lock_bh(&cmd_mgr->lock);
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry_safe(cur, nxt, &cmd_mgr->cmds, list) {
         list_del(&cur->list);
 
@@ -575,7 +590,7 @@ void aml_cmd_mgr_init(struct aml_cmd_mgr *cmd_mgr)
 
     INIT_LIST_HEAD(&cmd_mgr->cmds);
 
-    /* coverity[side_effect_free] - standard kernel interface */
+    /* coverity[USELESS_CALL] - standard kernel interface */
     spin_lock_init(&cmd_mgr->lock);
     cmd_mgr->state = AML_CMD_MGR_STATE_INITED;
     cmd_mgr->max_queue_sz = AML_CMD_MAX_QUEUED;

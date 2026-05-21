@@ -8,8 +8,8 @@
 #ifndef _AML_LOG_H_
 #define _AML_LOG_H_
 
-#include <linux/types.h>
 #include <linux/kernel.h>
+#include <linux/net.h>          /* for net_ratelimit() */
 
 #include "aml_prof.h"
 
@@ -35,12 +35,13 @@
 #endif
 
 #define AML_LOG_MODULES \
-        AML_LOG_MODULE(GENERIC,     DEBUG) /* unknown */ \
-        AML_LOG_MODULE(RECOVERY,    DEBUG) \
+        AML_LOG_MODULE(GENERIC,     INFO) /* unknown */ \
+        AML_LOG_MODULE(RECOVERY,    INFO) \
         AML_LOG_MODULE(BA,          NOTICE) \
         AML_LOG_MODULE(REO,         ERR) \
         AML_LOG_MODULE(TX,          WARNING) \
         AML_LOG_MODULE(RX,          INFO) \
+        AML_LOG_MODULE(RX_STATS,    ERR) \
         AML_LOG_MODULE(RX_IRQ,      WARNING) \
         AML_LOG_MODULE(CMD,         INFO) \
         AML_LOG_MODULE(TRACE,       INFO) \
@@ -63,6 +64,7 @@
         AML_LOG_MODULE(TCP,         ERR) \
         AML_LOG_MODULE(RATE,        ERR) \
         AML_LOG_MODULE(PKT,         INFO) \
+        AML_LOG_MODULE(IPC,         INFO) \
 
 enum aml_log_module {
 #define AML_LOG_MODULE(_m, _level)  AML_LOG_MODULE_##_m,
@@ -109,8 +111,10 @@ int aml_name_index(const char *names[], const char *name);
 #define AML_M_INFO(_m, fmt, ...)    _AML_INFO   (_m, true, fmt, ##__VA_ARGS__)
 #define AML_M_DBG(_m, fmt, ...)     _AML_DBG    (_m, true, fmt, ##__VA_ARGS__)
 
-#define AML_FMT_M(_level, _m, fmt)  CONFIG_AML_LOG_PREFIX "[%8s] " fmt, #_m
-
+#define AML_FMT_M(_level, _m, fmt) \
+        CONFIG_AML_LOG_PREFIX "[%8s] " fmt, #_m
+#define AML_FMT_M_FN(_level, _m, fmt) \
+        CONFIG_AML_LOG_PREFIX "[%8s] [%s]" fmt, #_m, __func__
 #define AML_FMT_M_FN_LN(_level, _m, fmt) \
         CONFIG_AML_LOG_PREFIX "[%8s] [%s %d]" fmt, #_m, __func__, __LINE__
 
@@ -127,10 +131,15 @@ int aml_name_index(const char *names[], const char *name);
 #define AML_FN_EXIT()               AML_INFO(AML_FN_EXIT_STR)
 
 /*
+ * exported log API to check the log is enabled or not.
+ */
+#define AML_LOG_EN(_level, _m)      (LOGLEVEL_##_level <= aml_log_m_levels[AML_LOG_MODULE_##_m])
+
+/*
  * the following log APIs should not be used directly.
  */
 #define _AML_LOG(_level, _m, _rlmt, fmt, ...)  do { \
-            if (LOGLEVEL_##_level <= aml_log_m_levels[AML_LOG_MODULE_##_m] && _rlmt) { \
+            if (AML_LOG_EN(_level, _m) && _rlmt) { \
                 printk(AML_FMT(_level, _m, fmt), ##__VA_ARGS__); \
             } \
         } while (0)

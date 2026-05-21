@@ -87,6 +87,7 @@ struct aml_mod_params aml_mod_params = {
     COMMON_PARAM(tx_to_vo, 0, 0)
     COMMON_PARAM(amsdu_tx, 0, 0)
     COMMON_PARAM(cksum_en, false, false)
+    COMMON_PARAM(wfa_en, false, false)
 
     /* SOFTMAC only parameters */
     SOFTMAC_PARAM(mfp_on, false)
@@ -277,6 +278,9 @@ MODULE_PARM_DESC(tx_to_vo,
 
 module_param_named(cksum_en, aml_mod_params.cksum_en, bool, S_IRUGO);
 MODULE_PARM_DESC(cksum_en, "Enable Sdio Tx Checksum (Default: 1-Enabled)");
+
+module_param_named(wfa_en, aml_mod_params.wfa_en, bool, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+MODULE_PARM_DESC(wfa_en, "A string variable to adjust the config of wfa");
 
 /* Regulatory rules */
 static struct ieee80211_regdomain aml_regdom = {
@@ -940,6 +944,9 @@ void aml_set_he_capa(struct aml_hw *aml_hw, struct wiphy *wiphy, int band_2g20m_
         return;
     }
 
+    if (!band_2GHz->iftype_data)
+        return;
+
     he_cap = (struct ieee80211_sta_he_cap *) &band_2GHz->iftype_data[0].he_cap;
     he_cap->has_he = true;
 
@@ -964,8 +971,12 @@ void aml_set_he_capa(struct aml_hw *aml_hw, struct wiphy *wiphy, int band_2g20m_
         aml_hw->mod_params->he_mcs_map = min_t(int, aml_hw->mod_params->he_mcs_map,
                                                 IEEE80211_HE_MCS_SUPPORT_0_9);
     }
-    he_cap->he_cap_elem.phy_cap_info[1] |= IEEE80211_HE_PHY_CAP1_HE_LTF_AND_GI_FOR_HE_PPDUS_0_8US |
-                                           IEEE80211_HE_PHY_CAP1_MIDAMBLE_RX_TX_MAX_NSTS;
+    if (aml_hw->mod_params->wfa_en) {
+        he_cap->he_cap_elem.phy_cap_info[1] |= IEEE80211_HE_PHY_CAP1_MIDAMBLE_RX_TX_MAX_NSTS;
+    } else {
+        he_cap->he_cap_elem.phy_cap_info[1] |= IEEE80211_HE_PHY_CAP1_HE_LTF_AND_GI_FOR_HE_PPDUS_0_8US |
+                                               IEEE80211_HE_PHY_CAP1_MIDAMBLE_RX_TX_MAX_NSTS;
+    }
     he_cap->he_cap_elem.phy_cap_info[2] |= IEEE80211_HE_PHY_CAP2_MIDAMBLE_RX_TX_MAX_NSTS |
                                            IEEE80211_HE_PHY_CAP2_NDP_4x_LTF_AND_3_2US |
                                            IEEE80211_HE_PHY_CAP2_DOPPLER_RX;
@@ -1068,7 +1079,8 @@ void aml_set_he_capa(struct aml_hw *aml_hw, struct wiphy *wiphy, int band_2g20m_
      * whether carry HE capabilities IE in ASSOC request frame or not.
      */
     he_cap->he_cap_elem.mac_cap_info[0] |= IEEE80211_HE_MAC_CAP0_HTC_HE;
-    he_cap->he_cap_elem.mac_cap_info[3] |= IEEE80211_HE_MAC_CAP3_OMI_CONTROL;
+    he_cap->he_cap_elem.mac_cap_info[3] |= IEEE80211_HE_MAC_CAP3_OMI_CONTROL
+        | IEEE80211_HE_MAC_CAP3_MAX_AMPDU_LEN_EXP_MASK;
 #endif // CONFIG_AML_WFA_CERT_MODE
     if (aml_hw->version_cfm.features & BIT(MM_FEAT_TWT_BIT)) {
         aml_hw->ext_capa[9] |= WLAN_EXT_CAPA10_TWT_RESPONDER_SUPPORT;

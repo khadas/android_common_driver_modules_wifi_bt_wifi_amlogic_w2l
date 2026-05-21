@@ -217,11 +217,6 @@ CONFIG_LIGHT_WEIGHT_MEM ?=y
 # active powersave mode on
 CONFIG_AML_ACTIVE_PS ?=y
 
-# usb hotplug on
-ifeq ($(ROKU_PROJECT), y)
-CONFIG_AML_USB_HOTPLUG ?= y
-endif
-
 subdir-ccflags-$(CONFIG_PT_MODE) += -DCONFIG_PT_MODE
 subdir-ccflags-$(CONFIG_AML_PLATFORM_ANDROID) += -DCONFIG_AML_PLATFORM_ANDROID
 subdir-ccflags-$(CONFIG_DEBUG_FS) += -DCONFIG_AML_DEBUGFS
@@ -249,7 +244,6 @@ subdir-ccflags-$(CONFIG_AML_WOW_MAGIC_PACKET_EN) += -DAML_WOW_MAGIC_PACKET_EN
 subdir-ccflags-$(LINUX_UPSTREAM) += -DCONFIG_LINUX_UPSTREAM
 subdir-ccflags-$(CONFIG_LIGHT_WEIGHT_MEM) += -DLIGHT_WEIGHT_MEM
 subdir-ccflags-$(CONFIG_AML_ACTIVE_PS) += -DCONFIG_ACTIVE_PS
-subdir-ccflags-$(CONFIG_AML_USB_HOTPLUG) += -DCONFIG_USB_HOTPLUG
 subdir-ccflags-$(CONFIG_ND_RANDOM_MAC_ADDR) += -DCONFIG_ND_RANDOM_MAC_ADDR
 subdir-ccflags-$(CONFIG_RF_TNUM_CFG) += -DRF_TNUM_1T2R
 
@@ -296,14 +290,6 @@ modules_install:
 	@$(MAKE) INSTALL_MOD_STRIP=1 M=$(M) -C $(KERNEL_SRC) modules_install
 	mkdir -p ${OUT_DIR}/../vendor_lib/modules
 	cd ${OUT_DIR}/$(M)/; find -name "*.ko" -exec cp {} ${OUT_DIR}/../vendor_lib/modules/ \;
-
-generate_build_bazel:
-	@echo "Listing all variables..." > makefile_var
-	@$(foreach var,$(.VARIABLES), \
-		$(if $(filter-out environment% default automatic,$(origin $(var))), \
-			echo '$(var) = $($(var))' >> makefile_var; \
-		) \
-	)
 
 clean-files := aml_version_gen.h
 

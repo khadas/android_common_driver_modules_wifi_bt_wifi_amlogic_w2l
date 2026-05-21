@@ -326,10 +326,12 @@ static void pool_deregister_ref(void)
         struct pri_sequence *ps, *ps0;
         struct pulse_elem *p, *p0;
 
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(p, p0, &pulse_pool, head) {
             list_del(&p->head);
             kfree(p);
         }
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_safe(ps, ps0, &pseq_pool, head) {
             list_del(&ps->head);
             kfree(ps);
@@ -357,6 +359,7 @@ static struct pri_sequence *pool_get_pseq_elem(void)
     struct pri_sequence *pse = NULL;
     spin_lock_bh(&pool_lock);
     if (!list_empty(&pseq_pool)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         pse = list_first_entry(&pseq_pool, struct pri_sequence, head);
         list_del(&pse->head);
     }
@@ -374,6 +377,7 @@ static struct pulse_elem *pool_get_pulse_elem(void)
     struct pulse_elem *pe = NULL;
     spin_lock_bh(&pool_lock);
     if (!list_empty(&pulse_pool)) {
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         pe = list_first_entry(&pulse_pool, struct pulse_elem, head);
         list_del(&pe->head);
     }
@@ -517,6 +521,7 @@ bool pde_short_create_sequences(struct pri_detector *pde,
     struct pulse_elem *p;
     u16 pulse_idx = 0;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(p, &pde->pulses, head) {
         struct pri_sequence ps, *new_ps;
         struct pulse_elem *p2;
@@ -550,6 +555,7 @@ bool pde_short_create_sequences(struct pri_detector *pde,
         else
             min_valid_ts = ts - ps.dur;
         /* check which past pulses are candidates for new sequence */
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry_continue(p2, &pde->pulses, head) {
             u32 factor;
             if (p2->ts < min_valid_ts)
@@ -616,6 +622,7 @@ u32 pde_short_add_to_existing_seqs(struct pri_detector *pde, u64 ts)
 {
     u32 max_count = 0;
     struct pri_sequence *ps, *ps2;
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry_safe(ps, ps2, &pde->sequences, head) {
         u32 delta_ts;
         u32 factor;
@@ -664,6 +671,7 @@ struct pri_sequence * pde_short_check_detection(struct pri_detector *pde)
     if (list_empty(&pde->sequences))
         return NULL;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(ps, &pde->sequences, head) {
         /*
          * we assume to have enough matching confidence if we
@@ -829,6 +837,8 @@ struct pri_sequence *pde_long_add_pulse(struct pri_detector *pde,
         u32 delta_ts;
 
         ps = (struct pri_sequence *)pde->sequences.next;
+        if (!ps)
+            return NULL;
 
         delta_ts = ts - ps->last_ts;
         ps->last_ts = ts;
@@ -945,10 +955,12 @@ void pri_detector_reset(struct pri_detector *pde, u64 ts)
 {
     struct pri_sequence *ps, *ps0;
     struct pulse_elem *p, *p0;
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry_safe(ps, ps0, &pde->sequences, head) {
         list_del_init(&ps->head);
         pool_put_pseq_elem(ps);
     }
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry_safe(p, p0, &pde->pulses, head) {
         list_del_init(&p->head);
         pool_put_pulse_elem(p);
@@ -989,6 +1001,7 @@ static struct pri_detector *
 pri_detector_get(struct dfs_pattern_detector *dpd, u16 freq, u16 radar_type)
 {
     struct pri_detector *pde, *cur = NULL;
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(pde, &dpd->detectors[radar_type], head) {
         if (pde->freq == freq) {
             if (pde->count)
@@ -1024,6 +1037,7 @@ static void dfs_pattern_detector_reset(struct dfs_pattern_detector *dpd)
 
     for (i = 0; i < dpd->num_radar_types; i++) {
         if (!list_empty(&dpd->detectors[i]))
+            /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
             list_for_each_entry(pde, &dpd->detectors[i], head)
                 pri_detector_reset(pde, dpd->last_pulse_ts);
     }
@@ -1044,6 +1058,7 @@ static void dfs_pattern_detector_exit(struct dfs_pattern_detector *dpd)
 
     for (i = 0; i < dpd->num_radar_types; i++) {
         if (!list_empty(&dpd->detectors[i]))
+            /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
             list_for_each_entry_safe(pde, pde0, &dpd->detectors[i], head)
                 pri_detector_exit(pde);
     }
@@ -1063,6 +1078,7 @@ static void dfs_pattern_detector_pri_overflow(struct dfs_pattern_detector *dpd)
 
     for (i = 0; i < dpd->num_radar_types; i++) {
         if (!list_empty(&dpd->detectors[i]))
+            /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
             list_for_each_entry(pde, &dpd->detectors[i], head)
                 if (pde->ops->reset_on_pri_overflow)
                     pri_detector_reset(pde, dpd->last_pulse_ts);
@@ -1199,6 +1215,7 @@ bool dfs_pattern_detector_set_domain(struct dfs_pattern_detector *dpd,
     /* delete all pri detectors for previous DFS domain */
     for (i = 0; i < dpd->num_radar_types; i++) {
         if (!list_empty(&dpd->detectors[i]))
+            /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
             list_for_each_entry_safe(pde, pde0, &dpd->detectors[i], head)
                 pri_detector_exit(pde);
     }
@@ -1481,8 +1498,12 @@ void aml_radar_detection_enable(struct aml_radar *radar, u8 enable, u8 chain)
 
 bool aml_radar_detection_is_enable(struct aml_radar *radar, u8 chain)
 {
-    /* coverity[missing_lock] --ignore */
-    return radar->dpd[chain]->enabled != AML_RADAR_DETECT_DISABLE;
+    bool enabled;
+    spin_lock_bh(&radar->lock);
+    enabled = radar->dpd[chain]->enabled != AML_RADAR_DETECT_DISABLE;
+    spin_unlock_bh(&radar->lock);
+
+    return enabled;
 }
 
 #ifdef CONFIG_AML_FULLMAC
@@ -1529,14 +1550,16 @@ void aml_radar_detection_enable_on_cur_channel(struct aml_hw *aml_hw)
         return;
 
     ctxt = &aml_hw->chanctx_table[aml_hw->cur_chanctx];
-    if (ctxt->chan_def.chan->flags & IEEE80211_CHAN_RADAR) {
-        aml_radar_detection_enable(&aml_hw->radar,
-                                    AML_RADAR_DETECT_REPORT,
-                                    AML_RADAR_RIU);
-    } else {
-        aml_radar_detection_enable(&aml_hw->radar,
-                                    AML_RADAR_DETECT_DISABLE,
-                                    AML_RADAR_RIU);
+    if (ctxt->chan_def.chan) {
+        if (ctxt->chan_def.chan->flags & IEEE80211_CHAN_RADAR) {
+            aml_radar_detection_enable(&aml_hw->radar,
+                                        AML_RADAR_DETECT_REPORT,
+                                        AML_RADAR_RIU);
+        } else {
+            aml_radar_detection_enable(&aml_hw->radar,
+                                        AML_RADAR_DETECT_DISABLE,
+                                        AML_RADAR_RIU);
+        }
     }
 }
 #endif /* CONFIG_AML_FULLMAC */
@@ -1558,6 +1581,7 @@ int aml_radar_dump_pri_detector(char *buf, size_t len,
 
     if (buf == NULL) {
         int nb_seq = 1;
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry(seq, &pde->sequences, head) {
             nb_seq++;
         }
@@ -1573,6 +1597,7 @@ int aml_radar_dump_pri_detector(char *buf, size_t len,
     write += res;
     len -= res;
 
+    /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
     list_for_each_entry(seq, &pde->sequences, head) {
         res = scnprintf(&buf[write], len, " %6.d |   %2.d  |    %.2d \n",
                         seq->pri, seq->count, seq->count_falses);
@@ -1595,6 +1620,7 @@ int aml_radar_dump_pattern_detector(char *buf, size_t len,
         int size_needed = 0;
 
         for (i = 0; i < dpd->num_radar_types; i++) {
+            /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
             list_for_each_entry(pde, &dpd->detectors[i], head) {
                 size_needed += aml_radar_dump_pri_detector(NULL, 0, pde);
             }
@@ -1609,6 +1635,7 @@ int aml_radar_dump_pattern_detector(char *buf, size_t len,
 
         write += res;
         len -= res;
+        /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
         list_for_each_entry(pde, &dpd->detectors[i], head) {
             res = aml_radar_dump_pri_detector(&buf[write], len, pde);
             write += res;

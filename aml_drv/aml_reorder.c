@@ -48,7 +48,7 @@ static inline u32 aml_rx_skb_signature(struct sk_buff *skb)
     if (rxcb->amsdu)
         skb = skb_peek(&rxcb->amsdu->msdus);
 
-    if (!skb)
+    if (!skb || !skb->data)
         return 0;
 
     eth = (struct ethhdr *)skb->data;
@@ -396,7 +396,8 @@ int aml_reo_bar_process(struct aml_rx *rx, struct aml_sta *sta, struct sk_buff *
 
     struct ieee80211_bar *bar = (struct ieee80211_bar *)skb->data;
     int len = skb->len - offsetof(struct ieee80211_bar, start_seq_num);
-
+    if (!bar)
+        return -1;
     if (sta && len >= sizeof(bar->start_seq_num)) {
         struct per_tid *end = (void *)(skb->data + skb->len);
         struct per_tid *per = (void *)&bar->control;    /* if non-MULTI_TID */
@@ -451,7 +452,7 @@ malformed:
 void aml_reo_aging(struct aml_reo_aging *reo_aging, struct sk_buff_head *frames)
 {
     struct aml_reo_session *reo, *next;
-
+    /* coverity[NULL_FIELD], INIT_LIST_HEAD(&reo_aging->list) is done in driver init */
     list_for_each_entry_safe(reo, next, &reo_aging->list, aging_entry) {
         spin_lock(&reo->lock);
         aml_reo_entry_aging(reo, frames);
@@ -506,6 +507,8 @@ void aml_reo_reset_all(struct aml_rx *rx)
     u8 tid;
     struct aml_sta *sta = aml_rx2hw(rx)->sta_table;
 
+    if (!sta)
+        return;
     for (sta_id = 0; sta_id < NX_REMOTE_STA_MAX; sta_id++, sta++) {
         if (!sta->valid)
             continue;
@@ -588,7 +591,7 @@ int aml_reo_session_create(struct aml_rx *rx, struct aml_sta *sta, u8 tid, u16 s
         goto del_ba;
     }
 
-    /* coverity[side_effect_free]-ignore coverity warnings */
+    /* coverity[USELESS_CALL] - ignore */
     spin_lock_init(&reo->lock);
     reo->rx = rx;
     reo->sta_id = sta->sta_idx;

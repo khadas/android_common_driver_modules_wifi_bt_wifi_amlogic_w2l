@@ -8,3 +8,9 @@ enable_2g4_20m=0
 mcc_ratio=2
 scan_abort_enable=0
 scan_interval_thr=22
+active_scan_enable=1
+#coexist_param
+coex_lead_time=4
+coex_rssi_step1=0
+coex_rssi_step2=0
+coex_sink_mode=0

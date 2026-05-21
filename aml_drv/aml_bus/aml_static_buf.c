@@ -50,7 +50,7 @@ void *__aml_mem_prealloc(enum prealloc_buf_type buf_type, size_t req_size, size_
         *actual_size = pre_bufs[buf_type].actual_size;
 
     if (pre_bufs[buf_type].actual_size >= req_size)
-        AML_INFO("PREALLOC_%s req size %d\n", name, (int)req_size);
+        AML_DBG("PREALLOC_%s req size %d\n", name, (int)req_size);
     else if (actual_size)
         AML_WARN("PREALLOC_%s actual size %d < %d\n", name, (int)(*actual_size), (int)req_size);
     else
@@ -84,12 +84,12 @@ int aml_init_wlan_mem(void)
 
     for (i = 0; i < PREALLOC_BUF_TYPE_MAX; i++) {
         size_t size = pre_buf_infos[i].size;
-        void *buf = kzalloc(size, GFP_KERNEL);
+        void *buf = kzalloc(size, GFP_KERNEL | __GFP_NOWARN);
 
         if (!buf && i == PREALLOC_BUF_TYPE_RXBUF) {
             /* after OTA upgrade, large memory may fail, try small one */
             size >>= 1;
-            buf = kzalloc(size, GFP_KERNEL);
+            buf = kzalloc(size, GFP_KERNEL | __GFP_NOWARN);
             if (!buf) {
                 size >>= 1;
                 buf = kzalloc(size, GFP_KERNEL | __GFP_NOFAIL);
@@ -108,6 +108,5 @@ int aml_init_wlan_mem(void)
         pre_bufs[i].actual_size = size;
     }
 
-    AML_INFO("OK\n");
     return 0;
 }

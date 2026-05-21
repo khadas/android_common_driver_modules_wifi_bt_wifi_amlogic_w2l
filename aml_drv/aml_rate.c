@@ -376,13 +376,12 @@ char *print_sta_rate_stats(struct aml_hw *aml_hw, struct aml_sta *sta)
     } else {
         len += scnprintf(&buf[len], bufsz - len, "                         ");
     }
+
     if (nrx > 1) {
-        /* coverity[assigned_value] -- ignore coverity warnings */
-        len += scnprintf(&buf[len], bufsz - len, "       %-4d       %d\n",
+        scnprintf(&buf[len], bufsz - len, "       %-4d       %d\n",
                          last_rx->rssi1, last_rx->rssi1);
     } else {
-        /* coverity[assigned_value] -- ignore coverity warnings */
-        len += scnprintf(&buf[len], bufsz - len, "      %d\n", last_rx->rssi1);
+        scnprintf(&buf[len], bufsz - len, "      %d\n", last_rx->rssi1);
     }
 
     return buf;
@@ -512,8 +511,7 @@ char *print_sta_rc_stats( struct aml_hw *aml_hw, struct aml_sta *sta)
     }
 
     len += scnprintf(&buf[len], bufsz - len, "\n MPDUs AMPDUs AvLen trialP");
-    /* coverity[assigned_value] - len is used */
-    len += scnprintf(&buf[len], bufsz - len, "\n%6u %6u %3d.%1d %6u\n",
+    scnprintf(&buf[len], bufsz - len, "\n%6u %6u %3d.%1d %6u\n",
                      me_rc_stats_cfm.ampdu_len,
                      me_rc_stats_cfm.ampdu_packets,
                      me_rc_stats_cfm.avg_ampdu_len >> 16,
@@ -597,9 +595,6 @@ void aml_rx_statistic(struct aml_hw *aml_hw, struct hw_vect *hwvect)
     unsigned int mpdu = hwvect->mpdu_cnt;
     unsigned int ampdu = hwvect->ampdu_cnt;
     unsigned int mpdu_prev;
-
-    if (ampdu >= AMPDUS_RX_MAP_NUM)
-        return;
 
     mpdu_prev = stats->ampdus_rx_map[ampdu];
 
@@ -919,10 +914,8 @@ static inline void aml_dynamic_snr_probe(struct aml_dyn_snr *dyn_snr, struct aml
     spin_lock_bh(&dyn_snr->lock);
     dyn_snr->cache = dyn_snr->stats;
     dyn_snr->stats = (struct aml_dyn_snr_stats ) { };
-    spin_unlock_bh(&dyn_snr->lock);
 
     /* calculate throughput and save it */
-    /* coverity[missing_lock] - ignore coverity warnings*/
     mbps = div_u64((dyn_snr->cache.bytes >> 17) * HZ, (jiffies - dyn_snr->last_time));
     dyn_snr->rx_tp[dyn_snr->trial_cnt] = mbps;
 
@@ -930,6 +923,7 @@ static inline void aml_dynamic_snr_probe(struct aml_dyn_snr *dyn_snr, struct aml
             dyn_snr->trial_cnt, dyn_snr->cur_snr_cfg,
             mbps, dyn_snr->cache.bytes, jiffies - dyn_snr->last_time);
     dyn_snr->last_time = jiffies;
+    spin_unlock_bh(&dyn_snr->lock);
 
     /* do nothing if rx throughput is pretty low */
     if (mbps < 30) {
@@ -1087,7 +1081,7 @@ int aml_dynamic_snr_init(struct aml_hw *aml_hw)
 
     dyn_snr->aml_hw = aml_hw;
     dyn_snr->last_time = jiffies;
-    /* coverity[side_effect_free] --ignore coverity warnings */
+    /* coverity[USELESS_CALL] - ignore */
     spin_lock_init(&dyn_snr->lock);
     INIT_WORK(&dyn_snr->work, aml_dynamic_snr_work);
     dyn_snr->workqueue = alloc_workqueue("%s.dyn_snr_cfg",

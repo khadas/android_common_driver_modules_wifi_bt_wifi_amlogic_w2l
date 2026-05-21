@@ -15,6 +15,17 @@
 
 #define MAC_RS_LINK_LOSS_DISCONNECT              40
 
+#define COEX_BT_IN_A2DP_STREAM BIT(15)
+#define COEX_BT_ACL_WORK_FLAG  BIT(18)
+#define COEX_BT_IN_SLAVE_MODE  BIT(19)
+#define COEX_BT_IN_ESCO_MODE   BIT(21)
+#define COEX_BT_SINK_FLAG      BIT(22)
+#define COEX_BT_BLE_WORK_FLAG  BIT(25)
+#define COEX_BT_REQ_TDD_FLAG   BIT(26)
+
+#define COEX_15P4_ASSOCIATING  BIT(30)
+#define COEX_15P4_REQ_TDD_FLAG BIT(26)
+
 struct aml_ft_auth_timeout {
     uint8_t vif_idx;
 };

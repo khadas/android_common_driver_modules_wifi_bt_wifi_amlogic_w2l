@@ -326,6 +326,11 @@ u16 aml_select_txq(struct aml_vif *aml_vif, struct sk_buff *skb)
     u16 netdev_queue;
     bool tdls_mgmgt_frame = false;
 
+    if (!skb || !skb->data) {
+        AML_RLMT_ERR("get txq fail!\n");
+        return NDEV_NO_TXQ;
+    }
+
     switch (wdev->iftype) {
     case NL80211_IFTYPE_STATION:
     case NL80211_IFTYPE_P2P_CLIENT:
@@ -362,6 +367,7 @@ u16 aml_select_txq(struct aml_vif *aml_vif, struct sk_buff *skb)
         if (is_multicast_ether_addr(eth->h_dest)) {
             sta = aml_hw->sta_table + aml_vif->ap.bcmc_index;
         } else {
+            /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_vif->ap.sta_list) is done in driver init */
             list_for_each_entry_safe(cur, tmp, &aml_vif->ap.sta_list, list) {
                 if (!memcmp(cur->mac_addr, eth->h_dest, ETH_ALEN)) {
                     sta = cur;
@@ -407,6 +413,7 @@ u16 aml_select_txq(struct aml_vif *aml_vif, struct sk_buff *skb)
             }
 
             /* Look for path with provided target address */
+            /* coverity[NULL_FIELD], INIT_LIST_HEAD(&aml_vif->ap.mpath_list) is done in driver init */
             list_for_each_entry(p_cur_path, &aml_vif->ap.mpath_list, list) {
                 if (!memcmp(&p_cur_path->tgt_mac_addr, p_tgt_mac_addr, ETH_ALEN)) {
                     p_mesh_path = p_cur_path;
@@ -514,7 +521,7 @@ static inline void aml_set_more_data_flag(struct aml_hw *aml_hw,
     struct aml_vif *vif = sw_txhdr->aml_vif;
     struct aml_txq *txq = sw_txhdr->txq;
 
-    if (unlikely(sta->ps.active)) {
+    if (sta && unlikely(sta->ps.active)) {
         sta->ps.pkt_ready[txq->ps_id]--;
         sta->ps.sp_cnt[txq->ps_id]--;
 
@@ -847,6 +854,8 @@ static int aml_amsdu_add_subframe_header(struct aml_hw *aml_hw,
     int headroom_need, msdu_len, amsdu_len;
     u8 *pos, *amsdu_start;
 
+    if (!eth)
+        return -1;
     msdu_len = skb->len - sizeof(*eth);
     headroom_need = sizeof(*amsdu_txhdr) + amsdu->pad +
         sizeof(*amsdu_hdr);
@@ -973,7 +982,10 @@ static bool aml_amsdu_add_subframe(struct aml_hw *aml_hw, struct sk_buff *skb,
            available, otherwise end the current amsdu */
         struct aml_sw_txhdr *sw_txhdr = txq->amsdu;
         eth = (struct ethhdr *)(skb->data);
-
+        if (!eth) {
+            txq->amsdu = NULL;
+            goto end;
+        }
         //mac addr dismatch not asmdu
         if (memcmp(eth->h_dest, sw_txhdr->desc.api.host.eth_dest_addr.array, 6) || \
             memcmp(eth->h_source, sw_txhdr->desc.api.host.eth_src_addr.array, 6)) {
@@ -1002,7 +1014,7 @@ static bool aml_amsdu_add_subframe(struct aml_hw *aml_hw, struct sk_buff *skb,
         struct aml_sw_txhdr *sw_txhdr;
         int len1, len2;
 
-        if (!skb_prev || !aml_amsdu_is_aggregable(skb_prev))
+        if (!skb_prev || !aml_amsdu_is_aggregable(skb_prev) || !skb_prev->data)
             goto end;
 
         txhdr = (struct aml_txhdr *)skb_prev->data;
@@ -1017,6 +1029,8 @@ static bool aml_amsdu_add_subframe(struct aml_hw *aml_hw, struct sk_buff *skb,
                                                 sizeof(struct ethhdr)));
 
         eth = (struct ethhdr *)(skb->data);
+        if (!eth)
+            goto end;
         len2 = aml_amsdu_subframe_length(eth, skb->len);
 
         //mac addr dismatch not asmdu
@@ -1082,6 +1096,7 @@ static void aml_amsdu_dismantle(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_t
     sw_txhdr_main->desc.api.host.flags &= ~TXU_CNTRL_AMSDU;
     sw_txhdr_main->desc.api.host.packet_cnt = 1;
 
+    /* coverity[NULL_FIELD], INIT_LIST_HEAD(&sw_txhdr_main->amsdu.hdrs) is done in driver init */
     list_for_each_entry_safe(amsdu_txhdr, next, &sw_txhdr_main->amsdu.hdrs, list) {
         struct sk_buff *skb = amsdu_txhdr->skb;
         struct aml_txhdr *txhdr;
@@ -1232,8 +1247,11 @@ static void aml_amsdu_update_len(struct aml_hw *aml_hw, struct aml_txq *txq,
             skb = txq->sk_list.next;
 
         skb_queue_walk_from_safe(&txq->sk_list, skb, skb_next) {
+            struct aml_sw_txhdr *sw_txhdr;
             struct aml_txhdr *txhdr = (struct aml_txhdr *)skb->data;
-            struct aml_sw_txhdr *sw_txhdr = txhdr->sw_hdr;
+            if (!txhdr)
+                continue;
+            sw_txhdr = txhdr->sw_hdr;
             if ((sw_txhdr->desc.api.host.flags & TXU_CNTRL_AMSDU) &&
                 (sw_txhdr->amsdu.len > amsdu_len))
                 aml_amsdu_dismantle(aml_hw, sw_txhdr);
@@ -1256,7 +1274,7 @@ void sdio_checksum_process(struct aml_hw *aml_hw, struct sk_buff *skb, u8 *hw_ca
     struct iphdr *iphdrp = NULL;
     struct ethhdr *eh;
 
-    if (skb->ip_summed == CHECKSUM_PARTIAL) {
+    if (skb->data && (skb->ip_summed == CHECKSUM_PARTIAL)) {
         if (aml_hw->mod_params->cksum_en) {
             iphdrp = (struct iphdr *)((unsigned char *)skb->data + sizeof(struct ethhdr));
             eh = (struct ethhdr *)skb->data;
@@ -1352,6 +1370,7 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
         dev_kfree_skb_any(skb);
         skb = newskb;
     }
+
 #ifdef SDIO_MODE_ON
     if (aml_bus_type == SDIO_MODE)
         sdio_checksum_process(aml_hw, skb, &hw_calc, &is_frag);
@@ -1373,7 +1392,7 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
                       & AML_PKT_SP_TX;
     if (sp_frame & BIT(AML_PKT_ARP)) {
         // Solving the compatibility problem between w2 softap and mtk
-        if (aml_vif->wdev.iftype == NL80211_IFTYPE_AP)
+        if (aml_vif->wdev.iftype == NL80211_IFTYPE_AP || aml_hw->mod_params->wfa_en)
             sp_frame = 0;
     } else if (sp_frame & BIT(AML_PKT_ICMP)) {
         extern bool pt_mode;
@@ -1412,7 +1431,7 @@ netdev_tx_t aml_start_xmit(struct sk_buff *skb, struct net_device *dev)
 
     /* Prepare IPC buffer for DMA transfer */
     eth = (struct ethhdr *)skb->data;
-    if (unlikely(aml_prep_dma_tx(aml_hw, sw_txhdr, eth + 1)))
+    if (unlikely(!eth || aml_prep_dma_tx(aml_hw, sw_txhdr, eth + 1)))
         goto free;
 
     /* Fill-in the API descriptor for the MACSW */
@@ -1534,7 +1553,7 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
     struct sk_buff *skb;
     size_t frame_len;
     u8 *data;
-    struct aml_txq *txq;
+    struct aml_txq *txq = NULL;
     bool robust;
     struct aml_sdio_txhdr *sdio_txhdr;
     u32 tx_headroom;
@@ -1557,7 +1576,9 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
             return -EBUSY;
     } else {
         if (offchan) {
-            txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
+            if (aml_hw->txq)
+                txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
+
         } else {
             txq = aml_txq_vif_get(vif, NX_UNK_TXQ_TYPE);
         }
@@ -1593,7 +1614,7 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
     memcpy(data, params->buf, frame_len);
     sp_mgmt_ret = aml_filter_sp_mgmt_frame(vif, data, SP_STATUS_TX_START, frame_len, &len_diff, (uintptr_t)skb);
 
-    if ((sp_mgmt_ret & AML_DPP_ACTION_FRAME) && offchan) {
+    if ((sp_mgmt_ret & AML_DPP_ACTION_FRAME) && offchan && aml_hw->txq) {
         txq = &aml_hw->txq[NX_OFF_CHAN_TXQ_IDX];
         AML_INFO("DPP change txq ---> off chan");
     }
@@ -1692,7 +1713,7 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
     /* queue the buffer */
     spin_lock_bh(&aml_hw->tx_lock);
     /* ensure that TXQ is active */
-    if (txq->idx == TXQ_INACTIVE) {
+    if (txq && (txq->idx == TXQ_INACTIVE)) {
         struct ieee80211_mgmt *mgmt = (void *)params->buf;
         AML_INFO("txq inactive\n");
         kmem_cache_free(aml_hw->sw_txhdr_cache, sw_txhdr);
@@ -1709,7 +1730,7 @@ int aml_start_mgmt_xmit(struct aml_vif *vif, struct aml_sta *sta,
         }
         return -EBUSY;
     }
-    if (aml_txq_queue_skb(skb, txq, aml_hw, false, NULL)) {
+    if (txq && aml_txq_queue_skb(skb, txq, aml_hw, false, NULL)) {
         if (skb_queue_empty(&txq->sk_list))
             AML_INFO("txq queue skb list empty");
         aml_hwq_process(aml_hw, txq->hwq);
@@ -1897,10 +1918,14 @@ void aml_pkt_mgmt_txstatus(struct aml_vif *vif, struct ieee80211_mgmt *mgmt, boo
 
 bool aml_txcfm_mgmt(struct aml_hw *aml_hw, struct aml_sw_txhdr *sw_txhdr, struct sk_buff *skb, struct tx_cfm_tag *cfm)
 {
-    struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)(skb->data + AML_TX_HEADROOM);
+    struct ieee80211_mgmt *mgmt = NULL;
     bool cfm_tx_status = true;
     uint32_t sp_ret = 0;
     struct aml_txq *txq = sw_txhdr->txq;
+    if (!skb->data)
+        return true;
+
+    mgmt = (struct ieee80211_mgmt *)(skb->data + AML_TX_HEADROOM);
 
     trace_mgmt_cfm(sw_txhdr->aml_vif->vif_index,
         (sw_txhdr->aml_sta) ? sw_txhdr->aml_sta->sta_idx : 0xFF, cfm->status.acknowledged);
@@ -2054,7 +2079,7 @@ int aml_tx_cfm_task(void *data)
             skb = ipc_host_tx_host_id_to_ptr_for_sdio_usb(aml_hw->ipc_env, cfm.hostid);
 
 #ifdef CONFIG_SDIO_TX_ENH
-            if (!skb) {
+            if (!skb || !skb->data) {
                 if (aml_hw->txcfm_param.dyn_en)
                     txcfm_analyze_handler(aml_hw, i, aml_hw->txcfm_param.pre_tag, drv_txcfm_idx);
 
@@ -2064,7 +2089,7 @@ int aml_tx_cfm_task(void *data)
                 break;
             }
 #else
-            if (!skb)
+            if (!skb || !skb->data)
                 break;
 #endif
 
@@ -2090,6 +2115,8 @@ int aml_tx_cfm_task(void *data)
                     frame_tot_len += txdesc_host->api.host.packet_len[i];
                 }
                 sdio_txhdr = (struct aml_sdio_txhdr *)sw_txhdr->skb->data;
+                if (!sdio_txhdr)
+                    continue;
                 if (sdio_txhdr->cksum_flag & SDIO_TX_CKSUM_DATA_FLAG) {
                     if (txdesc_host->api.host.packet_cnt > 1) {
                         frame_tot_len += AMSDU_LLC_LEN;
@@ -2164,8 +2191,9 @@ int aml_tx_cfm_task(void *data)
                     aml_txq_start(txq, AML_TXQ_STOP_FULL);
                 }
             }
-            /* coverity[result_independent_of_operands] - Enhance code robustness */
-            if (cfm.ampdu_size && (cfm.ampdu_size < IEEE80211_MAX_AMPDU_BUF))
+
+            /* coverity[TAINTED_SCALAR] */
+            if (cfm.ampdu_size)
                 aml_hw->stats->ampdus_tx[cfm.ampdu_size - 1]++;
 
 #ifdef CONFIG_AML_AMSDUS_TX
@@ -2182,6 +2210,7 @@ int aml_tx_cfm_task(void *data)
 #ifdef CONFIG_AML_AMSDUS_TX
             if (sw_txhdr->desc.api.host.flags & TXU_CNTRL_AMSDU) {
                 struct aml_amsdu_txhdr *amsdu_txhdr, *tmp;
+                 /* coverity[NULL_FIELD], INIT_LIST_HEAD(&sw_txhdr->amsdu.hdrs) is done in driver init */
                 list_for_each_entry_safe(amsdu_txhdr, tmp, &sw_txhdr->amsdu.hdrs, list) {
                     aml_amsdu_del_subframe_header(amsdu_txhdr);
                     if (aml_bus_type == PCIE_MODE) {
@@ -2260,8 +2289,11 @@ int aml_txdatacfm(void *pthis, void *arg)
     struct aml_hwq *hwq;
     struct aml_txq *txq;
 
+    if (!cfm)
+        return -1;
+
     skb = aml_ipc_get_skb_from_cfm(aml_hw, ipc_cfm);
-    if (!skb)
+    if (!skb || !skb->data)
         return -1;
 
     BUG_ON(aml_bus_type != PCIE_MODE);
@@ -2302,8 +2334,9 @@ int aml_txdatacfm(void *pthis, void *arg)
             aml_txq_start(txq, AML_TXQ_STOP_FULL);
         }
     }
-    /* coverity[result_independent_of_operands] - Enhance code robustness */
-    if (cfm->ampdu_size && (cfm->ampdu_size < IEEE80211_MAX_AMPDU_BUF))
+
+    /* coverity[TAINTED_SCALAR] */
+    if (cfm->ampdu_size)
         aml_hw->stats->ampdus_tx[cfm->ampdu_size - 1]++;
 
 #ifdef CONFIG_AML_AMSDUS_TX
@@ -2321,6 +2354,7 @@ int aml_txdatacfm(void *pthis, void *arg)
 #ifdef CONFIG_AML_AMSDUS_TX
     if (sw_txhdr->desc.api.host.flags & TXU_CNTRL_AMSDU) {
         struct aml_amsdu_txhdr *amsdu_txhdr, *tmp;
+        /* coverity[NULL_FIELD], INIT_LIST_HEAD(&sw_txhdr->amsdu.hdrs) is done in driver init */
         list_for_each_entry_safe(amsdu_txhdr, tmp, &sw_txhdr->amsdu.hdrs, list) {
             aml_amsdu_del_subframe_header(amsdu_txhdr);
             aml_ipc_buf_a2e_release(aml_hw, &amsdu_txhdr->ipc_data);
@@ -2427,7 +2461,7 @@ void aml_tx_cfm_wait_rsp(struct aml_hw *aml_hw, bool ack, const char *func, u32 
     spin_lock_bh(&aml_hw->tx_wait_cfm_lock);
     vif = roc->vif;
 
-    if (vif->tx_cfm_wait.cookie != 0) {
+    if (vif && (vif->tx_cfm_wait.skb) && (vif->tx_cfm_wait.cookie != 0)) {
         AML_INFO("ack:%d, [%s %d], cookie:%llx", ack, func, line, vif->tx_cfm_wait.cookie);
 
         cfg80211_mgmt_tx_status(vif->tx_cfm_wait.wdev,

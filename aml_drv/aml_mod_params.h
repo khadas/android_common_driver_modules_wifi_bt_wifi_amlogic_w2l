@@ -58,6 +58,7 @@ struct aml_mod_params {
     int tx_to_vo;
     int amsdu_tx;
     bool cksum_en;
+    bool wfa_en;
 #ifdef CONFIG_AML_SOFTMAC
     bool mfp_on;
     bool gf_on;

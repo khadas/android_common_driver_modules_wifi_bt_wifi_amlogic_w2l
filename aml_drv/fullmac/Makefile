@@ -41,29 +41,16 @@ CONFIG_AML_LA ?= y
 #usb large page
 CONFIG_AML_USB_LARGE_PAGE ?= y
 
+#random mac address scan support
+CONFIG_SCAN_RANDOM_MAC_ADDR ?= y
+
 #nan support
 CONFIG_AML_NAN_SUPPORT ?= n
 
-#
-# For PCIE:
-#  * firmware reorder is the only way.
-#
-# For SDIO/USB:
-#  * host reorder is mandatory.
-#  * firmware reorder is for internal test.
-#  If driver is built with CONFIG_AML_SDIO_USB_FW_REORDER=y, then it supports both of them.
-#  that's to say, the driver follows firmware's setting.
-#
-#  PS: To enable firmware reorder, build SDIO/USB firmware with FW_REORDER=y
-#      (e.g. make PROJ=SDIO FW_REORDER=y),
-#      by default, SDIO/USB firmware supports host reorder. (e.g. make PROJ=USB)
-#
-# FIXME: remove CONFIG_AML_SDIO_USB_FW_REORDER and related code in the future
-#
-CONFIG_AML_SDIO_USB_FW_REORDER ?= n
-
 #Enable APF (Android Packet Filter)
 ifeq ($(CONFIG_AML_ANDROID),16)
+# Config to enable broadcast_magic wake host
+CONFIG_AML_WOW_BROADCAST_MAGIC_PACKET_EN ?= y
 CONFIG_AML_APF ?= y
 endif
 obj-m := w2l.o
@@ -173,8 +160,9 @@ ccflags-$(CONFIG_AML_SUSPEND) += -DCONFIG_AML_SUSPEND
 ccflags-$(CONFIG_AML_LA) += -DCONFIG_AML_LA
 ccflags-$(CONFIG_AML_USB_LARGE_PAGE) += -DCONFIG_AML_USB_LARGE_PAGE
 ccflags-$(CONFIG_AML_NAN_SUPPORT) += -DCONFIG_AML_NAN_SUPPORT
-ccflags-$(CONFIG_AML_SDIO_USB_FW_REORDER) += -DCONFIG_AML_SDIO_USB_FW_REORDER
+ccflags-$(CONFIG_SCAN_RANDOM_MAC_ADDR) += -DCONFIG_SCAN_RANDOM_MAC_ADDR
 ccflags-$(CONFIG_AML_APF) += -DCONFIG_AML_APF
+ccflags-$(CONFIG_AML_WOW_BROADCAST_MAGIC_PACKET_EN) += -DCONFIG_AML_WOW_BROADCAST_MAGIC_PACKET_EN
 
 ifeq ($(CONFIG_AML_MUMIMO_TX), y)
 ccflags-y += -DCONFIG_USER_MAX=2
@@ -242,11 +230,3 @@ $(obj)/aml_version_gen.h: $(addprefix $(obj)/,$(filter-out aml_main.o, $(aml_fdr
 	$(call cmd,genvers)
 
 clean-files := aml_version_gen.h
-
-generate_build_bazel:
-	@echo "Listing all variables..." > makefile_var
-	@$(foreach var,$(.VARIABLES), \
-		$(if $(filter-out environment% default automatic,$(origin $(var))), \
-			echo '$(var) = $($(var))' >> makefile_var; \
-		) \
-	)

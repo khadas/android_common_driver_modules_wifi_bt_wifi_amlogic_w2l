@@ -18,6 +18,11 @@
 #include "aml_prealloc.h"
 #include "wifi_top_addr.h"
 
+#define AML_RX_MON_SHOW_INTERVAL    (60 * USEC_PER_SEC)
+
+#define AML_RX_MON_IDLE_THRESHOLD   (1 * USEC_PER_SEC)
+#define AML_RX_MON_CHECK_INTERVAL   (AML_RX_MON_IDLE_THRESHOLD / 8 / USEC_PER_MSEC)
+
 #define AML_RX_WRAP_FLAG            RX_WRAP_FLAG
 
 /* FIXME: UNWRAP_SIZE is too long, but need cover aml_rhd_ext at least */
@@ -69,18 +74,10 @@ struct rx_hd   /* = f/w: struct rxdesc_new */
     u8 payl_offset;
     u8 status;
     u16 hostid;             /* for SDIO/USB: = SN + 1 */
-    struct {
-        uint16_t hostid;
-        u8 len;
-        u8 tid:3;
-        u8 pad:4;
-        u8 valid:1;         /* SDIO_RX_REORDER_FlG */
-    } reorder;
 #else
     uint32_t tsflo;
-    uint32_t tsfhi;
 #endif
-
+    uint32_t tsfhi;
     struct rx_vector_1 rx_vec_1;
 #ifdef AML_FW_PATCHED
     /* struct rx_info { */
@@ -128,23 +125,15 @@ struct rx_hd
     uint32_t            first_pbd_ptr;
     /// Pointer to the SW descriptor associated with this HW descriptor
     addr32_t            rxdesc;
-#ifdef AML_FW_PATCHED
-    struct {
-        u16 hostid;
-        u16 pad;
-
-        u8 len;
-        u8 tid;
-        u16 reserved;
-    } reorder;
-    u8 payl_offset;
-    u8 status;
-    u16 hostid;
-#else
     /// Pointer to the address in buffer where the hardware should start writing the data
     uint32_t            datastartptr;
     /// Pointer to the address in buffer where the hardware should stop writing data
     uint32_t            dataendptr;
+#ifdef AML_FW_PATCHED
+    u8 payl_offset;
+    u8 status;
+    u16 hostid;
+#else
     /// Header control information. Except for a single bit which is used for enabling the
     /// Interrupt for receive DMA rest of the fields are reserved
     uint32_t            headerctrlinfo;
@@ -235,113 +224,20 @@ static inline uint32_t *aml_rx_desc_next_ptr(void *_rxdesc)
 #endif
 }
 
-#ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-
-#define RX_DATA_MAX_CNT (512 + 128)
-
-static inline void aml_sdio_usb_fw_reo_enqueue(struct aml_rx *rx, struct sk_buff *skb)
+static inline struct hw_rxhdr *aml_rhd(struct rxdesc *rxdesc)
 {
-    int qlen = skb_queue_len(&rx->fw_reo.list);
-
-    if (qlen > RX_DATA_MAX_CNT)
-        AML_WARN("TODO: f/w reorder buffered too many frames (%d)!\n", qlen);
-
-    skb_queue_tail(&rx->fw_reo.list, skb);
+    return (struct hw_rxhdr *)&rxdesc->dma_hdrdesc.hd.frmlen;
 }
 
-static void aml_sdio_usb_fw_reo_dequeue(struct aml_rx *rx,
-                                        struct sk_buff_head *frames,
-                                        struct fw_reo_inst *inst)
+static inline struct sk_buff *aml_rx_alloc_skb(int headroom, int len)
 {
-    struct sk_buff_head *mpdus = &rx->fw_reo.list;
-    u16 hostid = ieee80211_sn_add(inst->hostid, 0); /* truncated to 12-bit */
-    int i;
+    struct sk_buff *skb = __netdev_alloc_skb(NULL, headroom + len, GFP_KERNEL);
 
-    spin_lock_bh(&mpdus->lock);
-    for (i = 0; i < inst->len && !skb_queue_empty(mpdus); ++i) {
-        struct sk_buff *skb;
-
-        skb_queue_walk(mpdus, skb) {
-            struct aml_skb_rxcb *cb = AML_SKB_RXCB(skb);
-
-            /* rhd_ext.sn is host id (sn + 1), and truncated to 12-bit */
-            if (cb->tid == inst->tid && cb->rhd_ext.sn == hostid) {
-                __skb_unlink(skb, mpdus);
-                __skb_queue_tail(frames, skb);
-                break;
-            }
-        }
-        hostid = ieee80211_sn_inc(hostid);
-    }
-    spin_unlock_bh(&mpdus->lock);
+    BUG_ON(in_atomic());
+    if (skb)
+        skb_reserve(skb, headroom);
+    return skb;
 }
-
-static void aml_sdio_usb_fw_reo_inst_handle(struct aml_rx *rx, struct fw_reo_inst *embedded)
-{
-    int i;
-    struct sk_buff_head frames;
-
-    __skb_queue_head_init(&frames);
-
-    /*
-     * NB: handle the reorder instruction embedded in rxdesc, or received by e2a msg.
-     * but the handling sequence can't be guaranteed same as it's generated in firmware.
-     * it introduces the out-of-order issue.
-     *
-     * Therefore, host reorder is preferred for USB/SDIO,
-     * firmware reorder is just for internal test.
-     */
-
-    /* handle the f/w reorder instruction embedded in rxdesc */
-    if (embedded->len) {
-        aml_sdio_usb_fw_reo_dequeue(rx, &frames, embedded);
-    }
-
-    /* handle the f/w reorder (timeout) instructions sent by e2a msg */
-    for (i = 0; i < IEEE80211_NUM_UPS; i++) {
-        struct fw_reo_inst *inst = &rx->fw_reo.instructions[i];
-
-        if (inst->len) {
-            aml_sdio_usb_fw_reo_dequeue(rx, &frames, inst);
-            inst->len = 0;
-        }
-    }
-
-    aml_reo_forward(rx, &frames);
-}
-
-int aml_sdio_usb_fw_reo_inst_save(struct aml_rx *rx, struct fw_reo_inst *reo_inst)
-{
-    u8 tid = reo_inst->tid;
-
-    if (reo_inst->len == 0)
-        return 0;
-
-    if (WARN_ON(tid >= ARRAY_SIZE(rx->fw_reo.instructions))) {
-        AML_INFO("tid %u >= 8!\n", tid);
-        return -1;
-    }
-    /* host id = sn + 1 */
-    if (WARN_ON(reo_inst->hostid == 0 || reo_inst->hostid > IEEE80211_SN_MODULO)) {
-        AML_INFO("invalid host id %u!\n", reo_inst->hostid);
-        return -1;
-    }
-
-    spin_lock_bh(&rx->fw_reo.list.lock);
-    rx->fw_reo.instructions[tid] = *reo_inst;
-    spin_unlock_bh(&rx->fw_reo.list.lock);
-    return 0;
-}
-
-static inline void aml_sdio_usb_fw_reo_clean(struct aml_rx *rx)
-{
-    struct sk_buff *skb;
-
-    while ((skb = skb_dequeue(&rx->fw_reo.list)))
-        aml_mpdu_free(skb);
-}
-
-#endif
 
 struct aml_frag {
     const u8 *data;
@@ -351,6 +247,8 @@ struct aml_frag {
 static inline void aml_frags_copy(const struct aml_frag frags[2], int offset, void *dest, int len)
 {
     int end = offset + len;
+    if (!frags[0].data)
+        return;
 
     if (end <= frags[0].len) {
         memcpy(dest, frags[0].data + offset, len);
@@ -416,17 +314,19 @@ static void aml_amsdu_to_msdu(struct sk_buff_head *msdus,
             continue;
         }
 
-        frame = dev_alloc_skb(hlen + len);
+        frame = aml_rx_alloc_skb(hlen, len);
         if (!frame)
             goto purge;
 
-        skb_reserve(frame, hlen);
         aml_frags_copy(amsdu_frags, offset, skb_put(frame, len), len);
         offset += len + padding;
 
         if (len >= ETH_ALEN + 2) {
             const u8 *payload = frame->data;
-            u16 ethertype = (payload[6] << 8) | payload[7];
+            u16 ethertype;
+            if (!payload)
+                break;
+            ethertype = (payload[6] << 8) | payload[7];
 
             if (likely((ether_addr_equal(payload, rfc1042_header) &&
                        ethertype != ETH_P_AARP && ethertype != ETH_P_IPX) ||
@@ -451,6 +351,104 @@ purge:
     __skb_queue_purge(msdus);
 }
 
+#ifdef AML_RX_DEBUG
+#undef AML_FMT
+#define AML_FMT  AML_FMT_M
+static inline void aml_rx_ts_set(struct hw_rxhdr *rhd, ktime_t ts)
+{
+    if (!rhd->flags_is_80211_mpdu)
+        *(ktime_t *)&rhd->phy_info = ts;
+}
+
+static inline ktime_t aml_rx_ts_get(struct hw_rxhdr *rhd)
+{
+    BUG_ON(rhd->flags_is_80211_mpdu);
+    return *(ktime_t *)&rhd->phy_info;
+}
+
+static inline ktime_t __aml_rx_dur_update(struct aml_rx *rx, enum aml_rx_dur_id id, ktime_t prior)
+{
+    static const char *names[AML_RX_DUR_LAST] = { "FORM", "REO", "FWD", "NAPI", };
+    struct aml_rx_dur *dur = &rx->durs[id];
+    ktime_t now = ktime_get_boottime();
+    uint32_t us = ktime_us_delta(now, prior);
+
+    dur->last = now;
+    if (ktime_compare(now, dur->show) >= 0) {
+        if (dur->cnt)
+            AML_M_NOTICE(RX_STATS, "RX DUR %4s: [%6u, %6u, %6u] x %6u\n",
+                         names[id], dur->min, (int)do_div(dur->sum, dur->cnt), dur->max, dur->cnt);
+        *dur = (struct aml_rx_dur) {
+                    .show = ktime_add_us(now, USEC_PER_SEC),
+                    .last = now,
+                    .min = ~0,
+                };
+    }
+
+    if (dur->min > us)
+        dur->min = us;
+    if (dur->max < us)
+        dur->max = us;
+    dur->sum += us;
+    ++dur->cnt;
+
+    return now;
+}
+
+static inline ktime_t aml_rx_dur_update(struct aml_rx *rx, enum aml_rx_dur_id id, ktime_t prior)
+{
+    if (AML_LOG_EN(NOTICE, RX_STATS))
+        return __aml_rx_dur_update(rx, id, prior);
+    return ns_to_ktime(0);
+}
+
+static inline void aml_rx_idle_exit(struct aml_rx *rx)
+{
+    ktime_t now = ktime_get_boottime();
+
+    if (test_and_clear_bit(AML_RX_STATE_IDLE, &rx->state))
+        AML_ERR("RX IDLE %llu us\n", ktime_us_delta(now, rx->ts.indicate));
+    rx->ts.indicate = now;
+}
+
+static void aml_rx_idle_enter(struct aml_rx *rx)
+{
+    ktime_t now = ktime_get_boottime();
+    int show = ktime_compare(now, rx->ts.show) >= 0;
+
+    if (show || !test_bit(AML_RX_STATE_IDLE, &rx->state)) {
+        uint32_t indicate = ktime_us_delta(now, rx->ts.indicate);
+        struct aml_plat *plat;
+
+        if (indicate > AML_RX_MON_IDLE_THRESHOLD)
+            set_bit(AML_RX_STATE_IDLE, &rx->state);
+        else if (!show)
+            return;
+
+        plat = aml_rx2hw(rx)->plat;
+        AML_ERR("RX IDLE: indicate/fetch/confirm %6u/%6u/%6u [%x, %x] confirm %x\n",
+                indicate,
+                (uint32_t)ktime_us_delta(now, rx->ts.fetch),
+                (uint32_t)ktime_us_delta(now, rx->ts.confirm),
+                rx->fw.tail, rx->fw.head, rx->fw.confirm.last);
+        AML_ERR("RX IDLE: [%x, %x] [%x, %x]\n",
+                AML_REG_READ(plat, 0, 0x60b081d0),
+                AML_REG_READ(plat, 0, 0x60b081d4),
+                AML_REG_READ(plat, 0, RG_WIFI_IF_FW2HST_IRQ_CFG),
+                AML_REG_READ(plat, 0, CMD_DOWN_FIFO_FDH_ADDR + 4));
+        rx->ts.show = ktime_add_us(now, AML_RX_MON_SHOW_INTERVAL);
+    }
+}
+#undef AML_FMT
+#define AML_FMT  AML_FMT_M_FN_LN
+
+#else
+
+static inline void aml_rx_idle_exit(struct aml_rx *rx) {}
+static inline void aml_rx_idle_enter(struct aml_rx *rx) {}
+
+#endif  // AML_RX_DEBUG
+
 static int aml_sdio_usb_rx_napi_poll(struct napi_struct *napi, int budget)
 {
     struct aml_rx *rx = container_of(napi, struct aml_rx, napi);
@@ -460,6 +458,10 @@ static int aml_sdio_usb_rx_napi_poll(struct napi_struct *napi, int budget)
     struct sk_buff *skb;
     bool sap = false;
     int done = 0;
+
+#ifdef AML_RX_DEBUG
+    aml_rx_dur_update(rx, AML_RX_DUR_NAPI, rx->durs[AML_RX_DUR_NAPI].last);
+#endif
 
     spin_lock(&rx->napi_preq.lock);
     AML_DBG("pending q: +%d msdus\n", skb_queue_len(&rx->napi_preq));
@@ -478,7 +480,7 @@ static int aml_sdio_usb_rx_napi_poll(struct napi_struct *napi, int budget)
         if (!aml_vif || !sta || sta->sta_idx != rxcb->sta_idx) {
             sta = aml_sta_get(aml_hw, rxcb->sta_idx);
             aml_vif = aml_rx_get_vif(aml_hw, sta ? sta->vlan_idx : rxcb->vif);
-            if (!aml_vif) {
+            if (!aml_vif || !aml_vif->ndev) {
                 AML_RLMT_ERR("Frame received but no active vif (%d)", rxcb->vif);
                 dev_kfree_skb(skb);
                 continue;
@@ -558,11 +560,7 @@ static int aml_sdio_usb_rx_napi_poll(struct napi_struct *napi, int budget)
         }
 
         /* forward */
-        if (!rxcb->amsdu
-#ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-                && rx->host_reorder /* firmware reorder has checked/dumped special frame */
-#endif
-            )
+        if (!rxcb->amsdu)
             aml_filter_sp_data_frame((u8 *)eth_hdr(skb), skb->len, aml_vif, SP_STATUS_RX);
 
         skb->protocol = eth_type_trans(skb, aml_vif->ndev);
@@ -571,6 +569,10 @@ static int aml_sdio_usb_rx_napi_poll(struct napi_struct *napi, int budget)
         /* Update statistics */
         aml_vif->net_stats.rx_packets++;
         aml_vif->net_stats.rx_bytes += skb->len;
+
+#ifdef AML_RX_DEBUG
+        aml_rx_dur_update(rx, AML_RX_DUR_FWD, skb_get_ktime(skb));
+#endif
 
         if (aml_hw->gro_enable) {
             AML_PROF_CNT(gro_rx, skb->len);
@@ -605,9 +607,21 @@ static void aml_sdio_usb_rx_napi_preq_append(struct aml_rx *rx, struct sk_buff_h
     while ((skb = __skb_dequeue(frames))) {
         struct aml_skb_rxcb *rxcb = AML_SKB_RXCB(skb);
 
+#ifdef AML_RX_DEBUG
+        skb->tstamp = aml_rx_dur_update(rx, AML_RX_DUR_REO, skb_get_ktime(skb));
+#endif
         AML_DBG("%s(%4d): %32ph\n", rxcb->amsdu ? "amsdu's last": "msdu", skb->len, skb->data);
-        if (rxcb->amsdu)
+        if (rxcb->amsdu) {
+#ifdef AML_RX_DEBUG
+            if (AML_LOG_EN(NOTICE, RX_STATS)) {
+                struct sk_buff *msdu;
+
+                skb_queue_walk(&rxcb->amsdu->msdus, msdu)
+                    msdu->tstamp = skb->tstamp;
+            }
+#endif
             skb_queue_splice_tail_init(&rxcb->amsdu->msdus, &msdus);
+        }
         __skb_queue_tail(&msdus, skb);
     }
     AML_DBG("preq: +%d msdus\n", skb_queue_len(&msdus));
@@ -650,15 +664,6 @@ static inline struct aml_skb_rxcb_frag *AML_SKB_RXCB_FRAG(struct sk_buff *skb)
     return (struct aml_skb_rxcb_frag *)skb->cb;
 }
 
-static inline struct sk_buff *aml_rx_alloc_skb(struct aml_rx *rx, int len)
-{
-    struct sk_buff *skb = dev_alloc_skb(rx->skb_head_room + len);
-
-    if (skb)
-        skb_reserve(skb, rx->skb_head_room);
-    return skb;
-}
-
 static inline int aml_frag_skb_append(struct sk_buff *skb, struct aml_frag frags[2])
 {
     /* skip ethernet header if not first fragment */
@@ -690,7 +695,7 @@ static inline struct sk_buff *aml_defrag_handle(struct aml_rx *rx,
 
     if (rhd_ext->fn == 0) { /* the first fragment */
         if (!skb) {
-            skb = aml_rx_alloc_skb(rx, DEFRAG_MAX_PAYLOAD_SIZE);
+            skb = aml_rx_alloc_skb(rx->skb_head_room, DEFRAG_MAX_PAYLOAD_SIZE);
             if (!skb) {
                 AML_RLMT_ERR("no skb for fragment %d.%d: %*ph\n",
                              rhd_ext->sn, rhd_ext->fn, frags[0].len, frags[0].data);
@@ -793,7 +798,7 @@ static struct sk_buff *aml_sdio_usb_rx_desc_to_mpdu(struct aml_rx *rx,
         mpdu = __skb_dequeue_tail(&msdus);
         count = skb_queue_len(&msdus);
     } else if (frmlen <= IEEE80211_MAX_DATA_LEN) {
-        mpdu = aml_rx_alloc_skb(rx, frmlen);
+        mpdu = aml_rx_alloc_skb(rx->skb_head_room + rhd_hw->flags_is_80211_mpdu ? 0 : 2, frmlen);
         if (mpdu)
             aml_frags_copy(frags, 0, skb_put(mpdu, frmlen), frmlen);
         else
@@ -810,6 +815,11 @@ static struct sk_buff *aml_sdio_usb_rx_desc_to_mpdu(struct aml_rx *rx,
             aml_hw->stats->amsdus_rx[ARRAY_SIZE(aml_hw->stats->amsdus_rx) - 1]++;
         else
             aml_hw->stats->amsdus_rx[count]++;
+#ifdef AML_RX_DEBUG
+        mpdu->tstamp = aml_rx_dur_update(rx, AML_RX_DUR_FORM, aml_rx_ts_get(rhd_hw));
+    } else if (AML_LOG_EN(NOTICE, RX_STATS)) {
+        rx->durs[AML_RX_DUR_FORM].last = ktime_get_boottime();
+#endif
     }
 
     rxcb = AML_SKB_RXCB(mpdu);
@@ -872,17 +882,6 @@ static inline int aml_sdio_usb_rx_desc_handle(struct aml_rx *rx,
         return 0;
     }
 
-#ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-    /* auto-learning, if firmware is configured to reorder in host */
-    if (rhd->status == RX_STAT_HOST_REO)
-        aml_sdio_usb_host_reo_detected(rx);
-#else
-    if (rhd->status == RX_STAT_ALLOC) {
-        AML_ERR("SDIO/USB firmware reorder is enabled, but driver doesn't support!");
-        return 0;
-    }
-#endif
-
     skb = aml_sdio_usb_rx_desc_to_mpdu(rx, rxdesc, frag0);
     if (!skb)
         return 0;
@@ -890,7 +889,8 @@ static inline int aml_sdio_usb_rx_desc_handle(struct aml_rx *rx,
     rxcb = AML_SKB_RXCB(skb);
     if (rxcb->is_mpdu) {  /* management / control frame */
         struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)skb->data;
-
+        if (!mgmt)
+            return 0;
         /* actually BAR is a control frame */
         if (ieee80211_is_back_req(mgmt->frame_control))
             aml_reo_bar_process(rx, aml_sta_get(aml_hw, rxcb->sta_idx), skb);
@@ -899,32 +899,6 @@ static inline int aml_sdio_usb_rx_desc_handle(struct aml_rx *rx,
             aml_scan_rx(aml_hw, hw_rxhdr, skb);   /* FIXME: skb_clone() while aml_scan_rx() */
         /* coverity[TAINTED_SCALAR] */
         aml_rx_mgmt_any(aml_hw, skb, hw_rxhdr);
-#ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-    } else if (!rx->host_reorder) {
-        if (!rxcb->amsdu &&
-                (aml_filter_sp_data_frame((void *)(rhd + 1), skb->len - sizeof(*rhd),
-                                          NULL, SP_STATUS_RX) & AML_PKT_SP_RX)) {
-            /* WAR: bypass special frames for firmware reorder */
-            __skb_queue_tail(frames, skb);
-        } else if (rhd->status == RX_STAT_ALLOC) {
-            /* for f/w reorder, tid and sn is embedded in rhd */
-            rxcb->tid = rhd->reorder.tid;
-            rxcb->rhd_ext.sn = rhd->reorder.hostid; /* actually it's sn + 1 */
-
-            aml_sdio_usb_fw_reo_enqueue(rx, skb);
-        } else {
-            BUG_ON(!(rhd->status & RX_STAT_FORWARD));
-            __skb_queue_tail(frames, skb);
-        }
-
-        /* handle reorder instruction from firmware */
-        aml_sdio_usb_fw_reo_inst_handle(rx,
-                &(struct fw_reo_inst) {
-                    .hostid = rhd->reorder.hostid,
-                    .tid = rhd->reorder.tid,
-                    .len = rhd->reorder.len,
-                });
-#endif
     } else {
         struct aml_reo_session *reo = NULL;
 
@@ -990,6 +964,10 @@ static inline int aml_sdio_usb_rx_buf_put(struct aml_rx *rx, struct sk_buff_head
     int done = 0;
     int frag0 = 0;
     struct rxdesc *rxdesc = (struct rxdesc *)(rx->buf + rx->tail);
+    if (!rx->buf) {
+        AML_ERR("rx->buf is NULL\n");
+        return 0;
+    }
 
     AML_PROF_HI(rx_buf_put);
 
@@ -1084,6 +1062,10 @@ static inline void __aml_sdio_usb_rx_confirm(struct aml_rx *rx, addr32_t confirm
     AML_PROF_HI(rx_cfm);
     hi_sram_write(aml_rx2hw(rx), CMD_DOWN_FIFO_FDH_ADDR, cmd, sizeof(cmd));
     AML_PROF_LO(rx_cfm);
+
+#ifdef AML_RX_DEBUG
+    rx->ts.confirm = ktime_get_boottime();
+#endif
 }
 
 int aml_sdio_usb_fw_rx_head_ind(struct aml_rx *rx, addr32_t fw_rx_head)
@@ -1103,7 +1085,11 @@ int aml_sdio_usb_fw_rx_head_ind(struct aml_rx *rx, addr32_t fw_rx_head)
 
     if (fw_rx_head & RX_WRAP_TEMP_FLAG)
         head |= AML_RX_WRAP_FLAG;
-    rx->fw.head = head;
+
+    if (rx->fw.head != head) {
+        aml_rx_idle_exit(rx);
+        rx->fw.head = head;
+    }
 
     if (fw_rx_head & FW_BUFFER_ERROR) {
         set_bit(AML_RX_STATE_RESET, &rx->state);
@@ -1142,11 +1128,6 @@ static void aml_sdio_usb_rx_confirm(struct aml_rx *rx, uint32_t received)
     u32 flags = rx->fw.confirm.flags;
     u32 state = rx->fw.state | flags;
     addr32_t confirm;
-
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 20, 0) && LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 39))
-    struct timespec ts;
-    get_monotonic_boottime(&ts);
-#endif
 
     switch (state) {
     case FW_BUFFER_NARROW: {
@@ -1203,12 +1184,6 @@ static void aml_sdio_usb_rx_confirm(struct aml_rx *rx, uint32_t received)
     if ((rx->fw.confirm.last ^ confirm) & (AML_RX_BUF_FW_FLAGS | AML_RX_BUF_HOST_FLAGS))
         AML_NOTICE("RX confirm %x last %x\n", confirm, rx->fw.confirm.last);
     rx->fw.confirm.last = confirm;
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0))
-    rx->confirm_stamp = ktime_to_us(ktime_get_boottime());
-#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 39))
-    rx->confirm_stamp = ((u64)ts.tv_sec * 1000000) + ts.tv_nsec / 1000;
-#endif
 
     if (aml_bus_type == USB_MODE) {
         if (state || flags || received >= ((rx->fw.end - RXBUF_START_ADDR) / 4)
@@ -1293,6 +1268,11 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
                 rx->tail, rx->head, rx->fw.tail, rx->fw.head, fw_pos, len, frag0);
         return 0;               /* host rx buffer is not enough */
     }
+    if (!rx->buf) {
+        AML_ERR("rx->buf is NULL\n");
+        return 0;
+    }
+
 
     AML_DBG("===\n");
     AML_DBG("fw [%x, %x) fw_pos %x | last %d pos %d len %d, frag0 %d\n",
@@ -1332,6 +1312,9 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
     }
 
     //AML_PROF_CNT(read, len);
+#ifdef AML_RX_DEBUG
+    rx->ts.fetch = ktime_get_boottime();
+#endif
     received = hi_rx_buffer_read(aml_rx2hw(rx), rx->buf + pos, fw_pos, len);
     //AML_PROF_CNT(read, 0);
     if (received <= 0) {
@@ -1355,7 +1338,7 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
      */
     pos0 = pos < 0 ? rx->head : pos;
     rxdesc = (struct rxdesc *)(rx->buf + pos0);
-    while (len > 0) {
+    while (len > 0 && rxdesc) {
         struct rx_hd *rhd = &rxdesc->dma_hdrdesc.hd;
         int pkt_len = rhd->payl_offset + rhd->frmlen;   /* only RX desc + payload */
         int tot_len;                                    /* RX desc + payload + trailer */
@@ -1410,7 +1393,7 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
                 len = RX_DESC_SIZE + RX_PD_LEN;
             } else {
                 rx->fw.skip = RX_PD_LEN;
-                if (len > pkt_len + sizeof(u64) + sizeof(u32)) {    /* pkt_len + icv + fcs */
+                if (len > pkt_len + 16 + sizeof(u32)) {    /* pkt_len + icv(GCMP_TAIL_LEN=16) + fcs */
                     AML_ERR("new frag0/skip: %d/%d, pkt len %d, fw pos %x next %x\n",
                             len, rx->fw.skip, pkt_len, fw_pos, next_pos);
                     goto error;
@@ -1449,6 +1432,10 @@ static int aml_sdio_usb_rx_desc_fetch(struct aml_rx *rx, addr32_t fw_pos, int le
             AML_ERR("pos %d fw_pos %x tot_len %d len %d\n", pos, fw_pos, tot_len, len);
             goto error;
         }
+
+#ifdef AML_RX_DEBUG
+        aml_rx_ts_set(aml_rhd(rxdesc), rx->ts.fetch);
+#endif
 
         rxdesc = (struct rxdesc *)(rx->buf + pos);
     }
@@ -1497,18 +1484,8 @@ int aml_sdio_usb_rxdataind(struct aml_rx *rx)
     addr32_t rx_head = rx->fw.head & ~AML_RX_WRAP_FLAG;
     addr32_t rx_tail = rx->fw.tail & ~AML_RX_WRAP_FLAG;
     int received = 0;
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 20, 0) && LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 39))
-    struct timespec ts;
-    get_monotonic_boottime(&ts);
-#endif
 
     rx->irq_pending = 0;
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0))
-    rx->read_stamp = ktime_to_us(ktime_get_boottime());
-#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 39))
-    rx->read_stamp = ((u64)ts.tv_sec * 1000000) + ts.tv_nsec / 1000;
-#endif
 
     if (bus_state_detect.bus_err || bus_state_detect.usb_disconnect
 #ifdef CONFIG_AML_RECOVERY
@@ -1695,7 +1672,10 @@ static inline int aml_sdio_usb_rx_msdu_has_pending(struct aml_rx *rx)
 
 static inline int aml_sdio_usb_rx_desc_has_pending(struct aml_rx *rx)
 {
-    int pos = *aml_rx_desc_next_ptr(rx->buf + rx->tail) & ~AML_RX_WRAP_FLAG;
+    int pos = 0;
+    if (!rx->buf)
+        return 0;
+    pos = *aml_rx_desc_next_ptr(rx->buf + rx->tail) & ~AML_RX_WRAP_FLAG;
 
     return (pos >= 0 && pos < rx->buf_sz);
 }
@@ -1750,8 +1730,7 @@ int aml_sdio_usb_rx_stop(struct aml_rx *rx)
     aml_sdio_usb_rx_drain_check(rx, "reading", aml_sdio_usb_rx_reading);
     aml_sdio_usb_rx_drain_check(rx, "desc", aml_sdio_usb_rx_desc_has_pending);
 
-    if (aml_sdio_usb_host_reo_enabled(rx))
-        aml_reo_reset_all(rx);
+    aml_reo_reset_all(rx);
 
     aml_sdio_usb_rx_napi_disable(rx);
     aml_sdio_usb_rx_drain_check(rx, "msdu", aml_sdio_usb_rx_msdu_has_pending);
@@ -1768,6 +1747,29 @@ void aml_sdio_usb_rx_restart(struct aml_rx *rx)
         return;
 
     aml_shared_mem_layout_appy(rx, AML_RX_BUF_EXPAND);
+}
+
+static void aml_rx_status_mon(struct aml_rx *rx)
+{
+    aml_rx_idle_enter(rx);
+}
+
+static void aml_rx_status_mon_work(struct work_struct *work)
+{
+    struct aml_rx *rx = container_of(work, struct aml_rx, status_mon.work);
+    unsigned int msecs = AML_RX_MON_CHECK_INTERVAL;
+
+    msleep(2000);
+    while (!test_bit(AML_RX_STATE_DEINIT, &rx->state)) {
+        if ((msecs = msleep_interruptible(msecs))) {
+            AML_ERR("msleep_interruptible exit\n");
+            continue;
+        }
+
+        if (aml_rx2hw(rx)->state == WIFI_SUSPEND_STATE_NONE)
+            aml_rx_status_mon(rx);
+        msecs = AML_RX_MON_CHECK_INTERVAL;
+    }
 }
 
 int aml_sdio_usb_rx_init(struct aml_rx *rx)
@@ -1801,9 +1803,6 @@ int aml_sdio_usb_rx_init(struct aml_rx *rx)
     *aml_rx_desc_next_ptr(rx->buf + rx->last) = RXBUF_START_ADDR;
 
     INIT_LIST_HEAD(&rx->reo_aging.list);
-#ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-    skb_queue_head_init(&rx->fw_reo.list);
-#endif
 
     /* initialize NAPI */
     skb_queue_head_init(&rx->napi_preq);
@@ -1812,14 +1811,24 @@ int aml_sdio_usb_rx_init(struct aml_rx *rx)
     netif_napi_add_weight(&rx->napi_dev, &rx->napi,
                           aml_sdio_usb_rx_napi_poll, NAPI_POLL_WEIGHT);
 
+    INIT_WORK(&rx->status_mon.work, aml_rx_status_mon_work);
+    rx->status_mon.workqueue = alloc_workqueue("aml_rx_st_mon", WQ_UNBOUND | WQ_MEM_RECLAIM, 1);
+    if (!rx->status_mon.workqueue) {
+        AML_ERR("failed to initial rx status monitor!\n");
+        return -1;
+    }
+
+    clear_bit(AML_RX_STATE_DEINIT, &rx->state);
+    queue_work(rx->status_mon.workqueue, &rx->status_mon.work);
+
     return 0;
 }
 
 void aml_sdio_usb_rx_deinit(struct aml_rx *rx)
 {
-#ifdef CONFIG_AML_SDIO_USB_FW_REORDER
-    aml_sdio_usb_fw_reo_clean(rx);
-#endif
+    set_bit(AML_RX_STATE_DEINIT, &rx->state);
+    cancel_work_sync(&rx->status_mon.work);
+    destroy_workqueue(rx->status_mon.workqueue);
 
     __skb_queue_purge(&rx->napi_preq);
     __skb_queue_purge(&rx->napi_pending);
