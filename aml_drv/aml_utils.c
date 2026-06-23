@@ -1187,13 +1187,12 @@ int aml_tx_task(void *data)
     int addr = 0;
 #endif
 
-    if ((amsdu_dynabuf = vmalloc(sizeof(uint8_t *) * 256)) == NULL) {
+    if ((amsdu_dynabuf = kzalloc(sizeof(uint8_t *) * 256, GFP_KERNEL)) == NULL) {
         while (!kthread_should_stop()) {
             msleep(50);
         }
         return -1;
     }
-    memset(amsdu_dynabuf, 0, sizeof(uint8_t *) * 256);
 
     aml_sched_rt_set(SCHED_FIFO, AML_TASK_PRI);
     while (!aml_hw->aml_tx_task_quit) {
