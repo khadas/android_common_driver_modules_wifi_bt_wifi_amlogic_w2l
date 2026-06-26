@@ -1178,6 +1178,7 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
         strncpy(tmp_buf, (char *)src, 8);
         if ((err = kstrtouint(tmp_buf, 16, &tmp_val))) {
             release_firmware(fw);
+            AML_ERR("kstrtouint1 fail\n");
             return err;
         }
         *(unsigned int *)&kmalloc_buf[4 * i] = __swab32(tmp_val);
@@ -1186,7 +1187,6 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
 
 #ifdef EFUSE_ENABLE
     efuse_init();
-    AML_INFO("called efuse init\n");
 #endif
 
     do {
@@ -1234,6 +1234,7 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
         strncpy(tmp_buf, (char *)src, 8);
         if ((err = kstrtouint(tmp_buf, 16, &tmp_val))) {
             release_firmware(fw);
+            AML_ERR("kstrtouint2 fail\n");
             return err;
         }
         *(unsigned int *)&kmalloc_buf[4 * i] = __swab32(tmp_val);
@@ -1286,6 +1287,7 @@ unsigned char aml_download_wifi_fw_img(char *firmware_filename)
         strncpy(tmp_buf, (char *)src, 8);
         if ((err = kstrtouint(tmp_buf, 16, &tmp_val))) {
             release_firmware(fw);
+            AML_ERR("kstrtouint3 fail\n");
             return err;
         }
         *(unsigned int *)&kmalloc_buf[4 * i] = __swab32(tmp_val);

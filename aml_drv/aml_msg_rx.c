@@ -1001,8 +1001,6 @@ static inline int aml_rx_scanu_start_cfm(struct aml_hw *aml_hw,
     };
 #endif
 
-    AML_INFO("cur_chan:%d", aml_hw->cur_chanctx);
-
     aml_ipc_buf_dealloc(aml_hw, &aml_hw->scan_ie);
 
     spin_lock_bh(&aml_hw->scan_req_lock);
@@ -1023,7 +1021,8 @@ static inline int aml_rx_scanu_start_cfm(struct aml_hw *aml_hw,
     spin_unlock_bh(&aml_hw->scan_req_lock);
 #ifdef CONFIG_AML_RECOVERY
     if (aml_recy != NULL) {
-        AML_INFO("scan result cnt:%d\n", aml_recy->link_loss.scan_result_cnt);
+        AML_INFO("cur_chan:%d, scan result cnt:%d\n",
+            aml_hw->cur_chanctx, aml_recy->link_loss.scan_result_cnt);
         if (aml_recy && aml_recy->link_loss.is_enabled
             && aml_recy->link_loss.is_happened
             && !aml_recy->link_loss.scan_result_cnt) {
@@ -1312,7 +1311,7 @@ static inline int aml_rx_me_tkip_mic_failure_ind(struct aml_hw *aml_hw,
     struct net_device *dev = aml_vif->ndev;
 
     if (ind->vif_idx > NX_ITF_MAX) {
-        AML_INFO("vif_idx:%d\n", ind->vif_idx);
+        AML_INFO("tkip_mic vif_idx:%d\n", ind->vif_idx);
         return 0;
     }
 
@@ -2567,7 +2566,7 @@ static inline int aml_mcc_check_notify_handler(struct aml_hw *aml_hw,
                                               struct ipc_e2a_msg *msg)
 {
     struct chan_conn_prot_ind *chan_msg = (struct chan_conn_prot_ind *)msg->param;
-    AML_WARN("vif_idx:%d", chan_msg->vif_idx);
+    AML_WARN("mcc notify vif_idx:%d", chan_msg->vif_idx);
 #ifdef SCC_STA_SOFTAP
     aml_check_scc(aml_hw);
 #endif

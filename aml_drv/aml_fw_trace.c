@@ -1247,12 +1247,12 @@ static void aml_recv_netlink(struct sk_buff *skb)
     struct nlmsghdr *nlh;
     struct log_nl_msg_info * nl_log_info = NULL;
     nlh = nlmsg_hdr(skb); // get msg body
-    AML_INFO("kernel rcv msg type: %d, pid: %d, len: %d, flag: %d, seq: %d\n",
-        nlh->nlmsg_type, nlh->nlmsg_pid, nlh->nlmsg_len, nlh->nlmsg_flags, nlh->nlmsg_seq);
-    AML_INFO("receive data from user process: %s\n", (char *)NLMSG_DATA(nlh));
 
     nl_log_info = (struct log_nl_msg_info*)NLMSG_DATA(nlh);
-    AML_INFO("msg type:%d\n", nl_log_info->msg_type);
+    AML_INFO("kernel rcv msg type: %d, pid: %d, len: %d, flag: %d, seq: %d, %s,msg type:%d\n",
+        nlh->nlmsg_type, nlh->nlmsg_pid, nlh->nlmsg_len, nlh->nlmsg_flags, nlh->nlmsg_seq,
+        (char *)NLMSG_DATA(nlh), nl_log_info->msg_type);
+
     switch (nl_log_info->msg_type) {
         case AML_TRACE_FW_LOG_START:
             g_trace_nl_info.user_pid = nlh->nlmsg_pid;
@@ -1261,7 +1261,7 @@ static void aml_recv_netlink(struct sk_buff *skb)
                 aml_send_fwlog_cmd(aml_hw, 1);
                 trace_flag = 1;
             }
-            AML_INFO("user space process (pid: %d) start recv fw log !!!!\n", g_trace_nl_info.user_pid);
+            AML_DBG("user space process (pid: %d) start recv fw log !!!!\n", g_trace_nl_info.user_pid);
             break;
         case AML_TRACE_FW_LOG_STOP:
             g_trace_nl_info.enable = 0;
@@ -1269,14 +1269,14 @@ static void aml_recv_netlink(struct sk_buff *skb)
                 aml_send_fwlog_cmd(aml_hw, 0);
                 trace_flag = 0;
             }
-            AML_INFO("user space process (pid: %d) stop recv fw log !!!!\n", g_trace_nl_info.user_pid);
+            AML_DBG("user space process (pid: %d) stop recv fw log !!!!\n", g_trace_nl_info.user_pid);
             break;
         case AML_UART_LOG_START:
             aml_send_fwlog_cmd(aml_hw, 0);
-            AML_INFO("user space process (pid: %d) use uart print log !!!!\n", g_trace_nl_info.user_pid);
+            AML_DBG("user space process (pid: %d) use uart print log !!!!\n", g_trace_nl_info.user_pid);
             break;
         default:
-            AML_INFO("unknown msg (0x%x) from user space process (pid: %d), ignore !!!!\n",
+            AML_WARN("unknown msg (0x%x) from user space process (pid: %d), ignore !!!!\n",
                 nl_log_info->msg_type, g_trace_nl_info.user_pid);
             break;
     }
@@ -1297,7 +1297,6 @@ int aml_log_nl_init(void)
         return -1;
     }
 
-    AML_INFO("aml trace netlink init OK!\n");
     return 0;
 }
 void aml_log_nl_destroy(void)

@@ -662,9 +662,6 @@ static inline int __aml_sched_rt_set(struct task_struct *p, int policy, int prio
             .sched_priority = rt_priority,
         };
 
-        pr_notice("%15s: policy %d ==> %d, rt_priority %d ==> %d (%d)\n",
-                  p->comm, p->policy, policy, p->rt_priority, rt_priority, prio);
-
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0)
         return sched_setattr_nocheck(p, &attr);
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)

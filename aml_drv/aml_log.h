@@ -119,7 +119,7 @@ int aml_name_index(const char *names[], const char *name);
         CONFIG_AML_LOG_PREFIX "[%8s] [%s %d]" fmt, #_m, __func__, __LINE__
 
 #ifndef AML_FMT
-#define AML_FMT                     AML_FMT_M_FN_LN
+#define AML_FMT                     AML_FMT_M
 #endif
 
 #define AML_FMT_NONE(_level, _m, fmt)    fmt

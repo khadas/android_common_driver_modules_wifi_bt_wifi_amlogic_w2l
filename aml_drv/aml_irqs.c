@@ -229,6 +229,10 @@ void aml_irq_usb_hdlr(struct urb *urb)
     {
         bt_rd_ptr = __le32_to_cpu(aml_hw->usb->fw_ptrs[2]);
         bt_wt_ptr = __le32_to_cpu(aml_hw->usb->fw_ptrs[3]);
+#ifdef AML_MSG_DEBUG
+        g_debug_msg.usbirq = ktime_get_boottime();
+        g_debug_msg.irq_status = __le32_to_cpu(aml_hw->usb->fw_ptrs[1]);
+#endif
     }
 
     urb->status = 0;    /* FIXME: it's dangerous, usb core may still refer to this status */

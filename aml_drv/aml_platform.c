@@ -2177,6 +2177,10 @@ int aml_platform_register_usb_drv(void)
     aml_plat->ack_irq = aml_usb_ack_irq;
 
     ret = aml_platform_init(aml_plat, &drv_data);
+    if (ret) {
+        AML_ERR("aml_platform_init fail ret:%d\n", ret);
+        return ret;
+    }
     dev_set_drvdata(&g_udev->dev, drv_data);
     register_reboot_notifier(&wifinotifier);
     // if usb disconnect, system can't get @drv_data from dev, so we save it
@@ -2295,14 +2299,13 @@ int aml_platform_register_sdio_drv(void)
     if (ret) {
         aml_platform_init_ok = 0;
         kfree(aml_plat);
-#ifdef CONFIG_PT_MODE
-        return ret;
-#endif
+#ifndef CONFIG_PT_MODE
         if (!bus_state_detect.is_load_by_timer && !bus_state_detect.bus_reset_ongoing) {
             bus_state_detect.bus_err = 2;
         }
         AML_INFO("aml_platform_init error, ret: %d !!!\n", ret);
-        return 0;
+#endif
+        return ret;
     }
     dev_set_drvdata(&func->dev, drv_data);
     g_aml_hw = drv_data;

@@ -573,6 +573,9 @@ static int aml_send_msg(struct aml_hw *aml_hw, const void *msg_params,
         kfree(msg);
         return -ENOMEM;
     }
+    #ifdef AML_MSG_DEBUG
+    g_debug_msg.sendmsg = ktime_get_boottime();
+    #endif
     memset(cmd, 0, sizeof(struct aml_cmd));
 
     cmd->result  = 0;
@@ -788,7 +791,7 @@ int aml_send_remove_if(struct aml_hw *aml_hw, u8 vif_index)
 {
     struct mm_remove_if_req *remove_if_req;
 
-    AML_INFO("vif:%d", vif_index);
+    AML_INFO("remove interface vif:%d", vif_index);
 
     /* Build the MM_REMOVE_IF_REQ message */
     remove_if_req = aml_msg_zalloc(MM_REMOVE_IF_REQ, TASK_MM, DRV_TASK_ID,
@@ -891,8 +894,6 @@ int aml_send_key_add(struct aml_hw *aml_hw, u8 vif_idx, u8 sta_idx, bool pairwis
 int aml_send_key_del(struct aml_hw *aml_hw, uint8_t hw_key_idx)
 {
     struct mm_key_del_req *key_del_req;
-
-    AML_DBG(AML_FN_ENTRY_STR);
 
     /* Build the MM_KEY_DEL_REQ message */
     key_del_req = aml_msg_zalloc(MM_KEY_DEL_REQ, TASK_MM, DRV_TASK_ID,
@@ -2458,7 +2459,7 @@ int aml_send_sm_disconnect_req(struct aml_hw *aml_hw,
     struct sm_disconnect_req *req;
     int ret;
 
-    AML_INFO("vif:%d",aml_vif->vif_index);
+    AML_INFO("disconnect vif:%d",aml_vif->vif_index);
 
     /* Build the SM_DISCONNECT_REQ message */
     req = aml_msg_zalloc(SM_DISCONNECT_REQ, TASK_SM, DRV_TASK_ID,
@@ -3826,7 +3827,6 @@ unsigned int aml_efuse_read(struct aml_hw *aml_hw, u32 addr)
     if (ind.addr != addr) {
          AML_ERR("read_efuse:%x erro!\n", ind.addr);
     }
-    AML_INFO("read_efuse:value = %x\n", ind.value);
     /* coverity[leaked_storage] - req will be freed later */
     return ind.value;
 }
@@ -4148,7 +4148,7 @@ int aml_set_rf_gain_setting_param_req(struct aml_hw *aml_hw, rf_gain_setting_par
     if (!req)
         return -ENOMEM;
 
-    AML_INFO("aml_set_rf_gain_setting_param_req size: 0x%08x\n", sizeof(rf_gain_setting_param_t));
+    AML_M_DBG(GENERIC, "aml_set_rf_gain_setting_param_req size: 0x%08x\n", sizeof(rf_gain_setting_param_t));
 
     memcpy(req, rf_gain_setting, sizeof(rf_gain_setting_param_t));
 

@@ -266,9 +266,9 @@ static int aml_cfg_to_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct fi
 {
     u8 vif0_mac[ETH_ALEN] = { 0x1c, 0xa4, 0x10, 0x11, 0x22, 0x33 };
     u8 vif1_mac[ETH_ALEN] = { 0x1e, 0xa4, 0x10, 0x11, 0x22, 0x33 };
-    u8 vif2_mac[ETH_ALEN] = { 0x1e, 0xa4, 0x10, 0x11, 0x22, 0x32 };
+    u8 vif2_mac[ETH_ALEN] = { 0x1a, 0xa4, 0x10, 0x11, 0x22, 0x33 };
 #ifdef CONFIG_AML_NAN_SUPPORT
-    u8 vif3_mac[ETH_ALEN] = { 0x1e, 0xa4, 0x10, 0x11, 0x22, 0x32 };
+    u8 vif3_mac[ETH_ALEN] = { 0x1a, 0xa4, 0x10, 0x11, 0x22, 0x33 };
 #endif
 
     if (!aml_hw || !cfg)
@@ -321,12 +321,12 @@ static int aml_cfg_to_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct fi
 
     /* locally administered for vif1_mac */
     ether_addr_copy(vif1_mac, vif0_mac);
-    vif1_mac[0] |= BIT(1);
+    vif1_mac[3] ^= BIT(0);
     ether_addr_copy(vif2_mac, vif1_mac);
-    vif2_mac[5] ^= BIT(0);
+    vif2_mac[3] ^= BIT(1);
 #ifdef CONFIG_AML_NAN_SUPPORT
     ether_addr_copy(vif3_mac, vif2_mac);
-    vif3_mac[5] ^= BIT(1);
+    vif3_mac[3] ^= BIT(2);
 #endif
 
     /* update mac address to cfg->vifx_mac */
@@ -394,12 +394,12 @@ static int aml_cfg_from_file(struct aml_hw *aml_hw, struct aml_cfg *cfg, struct 
         aml_cfg_check_macaddr(cfg->vif0_mac, 0);
         /* locally administered for vif1_mac and vif2_mac */
         ether_addr_copy(cfg->vif1_mac, cfg->vif0_mac);
-        cfg->vif1_mac[0] |= BIT(1);
+        cfg->vif1_mac[3] ^= BIT(0);
         ether_addr_copy(cfg->vif2_mac, cfg->vif1_mac);
-        cfg->vif2_mac[5] ^= BIT(0);
+        cfg->vif2_mac[3] ^= BIT(1);
 #ifdef CONFIG_AML_NAN_SUPPORT
         ether_addr_copy(cfg->vif3_mac, cfg->vif2_mac);
-        cfg->vif3_mac[5] ^= BIT(1);
+        cfg->vif3_mac[3] ^= BIT(2);
 #endif
         AML_INFO("vif0 mac address:%pM, vif1 mac address: %pM, vif2 mac address: %pM\n",
                 cfg->vif0_mac, cfg->vif1_mac, cfg->vif2_mac);

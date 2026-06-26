@@ -1193,6 +1193,7 @@ int aml_tx_task(void *data)
         }
         return -1;
     }
+    memset(amsdu_dynabuf, 0, sizeof(uint8_t *) * 256);
 
     aml_sched_rt_set(SCHED_FIFO, AML_TASK_PRI);
     while (!aml_hw->aml_tx_task_quit) {
@@ -2460,6 +2461,7 @@ void aml_ipc_tx_drain(struct aml_hw *aml_hw)
 {
     struct sk_buff *skb;
     struct aml_sw_txhdr *temp, *next;
+    int drain_cnt = 0;
 
     AML_DBG(AML_FN_ENTRY_STR);
 
@@ -2473,8 +2475,9 @@ void aml_ipc_tx_drain(struct aml_hw *aml_hw)
         struct aml_hwq *hwq = &aml_hw->hwq[sw_txhdr->hw_queue];
         struct aml_txq *txq = sw_txhdr->txq;
 
-        AML_INFO("tx_free_page_num:%d, hostid:%x, vif_idx:%d, staid:%d, host_cfm_idx:%d\n",
+        AML_M_INFO(TX, "tx_free_page_num:%d, hostid:%x, vif_idx:%d, staid:%d, host_cfm_idx:%d\n",
             aml_hw->g_tx_param.tx_page_free_num, sw_txhdr->desc.api.host.hostid, sw_txhdr->desc.api.host.vif_idx, sw_txhdr->desc.api.host.staid, aml_hw->ipc_env->txcfm_idx);
+        drain_cnt++;
         aml_txq_confirm_any(aml_hw, txq, hwq, sw_txhdr);
 
         if (aml_bus_type != PCIE_MODE) {
@@ -2525,6 +2528,7 @@ void aml_ipc_tx_drain(struct aml_hw *aml_hw)
 
         kmem_cache_free(aml_hw->sw_txhdr_cache, sw_txhdr);
     }
+    AML_M_INFO(UTILS, "drain_cnt:%d\n", drain_cnt);
 }
 
 /**

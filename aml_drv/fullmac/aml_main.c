@@ -881,10 +881,10 @@ void aml_chanctx_link(struct aml_vif *vif, u8 ch_idx, struct cfg80211_chan_def *
         return;
     }
 
-    AML_INFO("vif index:%d ch idx:%d", vif->vif_index, ch_idx);
     vif->ch_index = ch_idx;
     ctxt = &vif->aml_hw->chanctx_table[ch_idx];
     ctxt->count++;
+    AML_INFO("link vif index:%d ch idx:%d,cnt:%d\n", vif->vif_index, ch_idx, ctxt->count);
 
     // For now chandef is NULL for STATION interface
     if (chandef && chandef->chan) {
@@ -927,9 +927,9 @@ void aml_chanctx_unlink(struct aml_vif *vif)
     if (vif->ch_index == AML_CH_NOT_SET)
         return;
 
-    AML_INFO("vif index:%d", vif->vif_index);
-
     ctxt = &vif->aml_hw->chanctx_table[vif->ch_index];
+
+    AML_INFO("unlink vif index:%d, cnt:%d\n", vif->vif_index, ctxt->count);
 
     if (ctxt->count == 0) {
         AML_ERR("Chan ctxt ref count is already 0");
@@ -1857,7 +1857,6 @@ struct wireless_dev *aml_interface_add(struct aml_hw *aml_hw,
     if (vif_idx < 0)
         return NULL;
 
-    AML_INFO("vif index=%d, type=%d\n", vif_idx, type);
 #ifndef CONFIG_AML_MON_DATA
     list_for_each_entry(vif, &aml_hw->vifs, list) {
         // Check if monitor interface already exists or type is monitor
@@ -2235,7 +2234,8 @@ static int aml_cfg80211_scan(struct wiphy *wiphy,
     struct aml_roc *roc;
     unsigned long last_time = 0;
 
-    AML_INFO("n_channels:%d,iftype:%d",request->n_channels,request->wdev->iftype);
+    AML_INFO("n_channels:%d,iftype:%d,vif:%d,ssid num %d\n",request->n_channels,
+             request->wdev->iftype, aml_vif->vif_index, request->n_ssids);
     last_time = last_scan_time;
     last_scan_time = jiffies;
 
@@ -2485,7 +2485,7 @@ static int aml_cfg80211_del_key(struct wiphy *wiphy, struct net_device *netdev,
     struct aml_key *aml_key;
     UNUSED_LINK_ID(link_id);
 
-    AML_INFO("vif_idx:%d", vif->vif_index);
+    AML_M_DBG(GENERIC, "vif_idx:%d", vif->vif_index);
 
 #ifdef CONFIG_AML_RECOVERY
     if (aml_recy != NULL && aml_recy_flags_chk(AML_RECY_STATE_ONGOING)) {
@@ -2554,13 +2554,13 @@ static int aml_cfg80211_set_default_mgmt_key(struct wiphy *wiphy,
 void aml_connect_flags_set(struct aml_vif *aml_vif, u32 flags)
 {
     aml_vif->sta.connect_flags |= flags;
-    AML_INFO("current flags 0x%08x, set 0x%08x\n", aml_vif->sta.connect_flags, flags);
+    AML_INFO("connect_flags:0x%08x, set 0x%08x\n", aml_vif->sta.connect_flags, flags);
 }
 
 void aml_connect_flags_clr(struct aml_vif *aml_vif, u32 flags)
 {
     aml_vif->sta.connect_flags &= ~(flags);
-    AML_INFO("current flags 0x%08x, clear 0x%08x\n", aml_vif->sta.connect_flags, flags);
+    AML_INFO("connect_flags:0x%08x, clear 0x%08x\n", aml_vif->sta.connect_flags, flags);
 }
 
 bool aml_connect_flags_chk(struct aml_vif *aml_vif, u32 flags)
@@ -2777,13 +2777,13 @@ static int aml_cfg80211_disconnect(struct wiphy *wiphy, struct net_device *dev,
     else if (wdev->current_bss || wdev->ssid_len)
 #endif
     {
-        AML_INFO("wifi is disconnect, and state mismatch with upper layer, need disconnect to kernel\n");
+        AML_NOTICE("wifi is disconnect, and state mismatch with upper layer, need disconnect to kernel\n");
         cfg80211_disconnected(dev, 0, NULL, 0,false, GFP_KERNEL);
     }
 
     aml_set_scan_hang(aml_vif, 0, (u8 *)__func__, __LINE__);
     aml_connect_flags_set(aml_vif, AML_DISCONNECT);
-    AML_INFO("vif_idx:%d \n", aml_vif->vif_index);
+    AML_M_DBG(GENERIC, "vif_idx:%d \n", aml_vif->vif_index);
     return rtn;
 }
 
@@ -6519,7 +6519,7 @@ int aml_ps_wow_resume(struct aml_hw *aml_hw, bool wifi_suspend_err)
     error = aml_send_suspend_req(aml_hw, 0, WIFI_SUSPEND_STATE_NONE);
     if (error) {
         aml_hw->state = WIFI_SUSPEND_STATE_NONE;
-        AML_ERR("%s return error:%d\n", (u8 *)__func__, error);
+        AML_ERR("aml_ps_wow_resume return error:%d\n", error);
         return error;
     }
     aml_hw->resume_cnt++;
@@ -6815,7 +6815,7 @@ static int aml_cfg80211_resume(struct wiphy *wiphy)
 
     error = aml_ps_wow_resume(aml_hw, false);
     if (error) {
-        AML_INFO("%s,%d, resume is fail return 0\n", (u8 *)__func__, __LINE__);
+        AML_INFO("resume is fail return 0\n");
         return 0;
     }
 
@@ -7216,9 +7216,9 @@ unsigned char aml_parse_country_pwr_limit(char *varbuf, int len, struct COUNTRY_
     aml_get_s8_item(varbuf, len, "version", &country_pwr_limit_cfg->version);
     aml_get_s8_item(varbuf, len, "country_pwr_limit_en", &country_pwr_limit_cfg->country_pwr_limit_en);
 
-    AML_INFO("======>>>>>> version = 0x%x\n", country_pwr_limit_cfg->version);
-    AML_INFO("======>>>>>> country_pwr_limit_en = 0x%x\n", country_pwr_limit_cfg->country_pwr_limit_en);
-    AML_INFO("======>>>>>> regdom_code = 0x%x\n", country_pwr_limit_cfg->regdom_code);
+    AML_INFO("version:0x%x, country_pwr_limit_en = 0x%x, regdom_code = 0x%x\n",
+        country_pwr_limit_cfg->version, country_pwr_limit_cfg->country_pwr_limit_en,
+        country_pwr_limit_cfg->regdom_code);
 
     if (country_pwr_limit_cfg->country_pwr_limit_en == 1)
     {
@@ -7588,22 +7588,19 @@ static int aml_get_cali_param(struct aml_hw *aml_hw, struct Cali_Param *cali_par
     rf_cfg_type = aml_efuse_read(aml_hw, 0x7);
     rf_cfg_type = ((rf_cfg_type >> 26) & 0x3);
 
-
-    AML_INFO("default rf_type value is  %d ", rf_type);
-    AML_INFO("rf_tnum_type value is  %d", rf_tnum_type);
+    AML_INFO("aml_get_cali_param:rf_type:%d, rf_tnum_type:%d, %sT2R, rf version:%s, rf_cfg_type:%d\n",
+             rf_type, rf_tnum_type, (rf_tnum_type == 1) ? "1" : "2", WIFI_CALI_FILENAME,
+             rf_cfg_type);
 
     if (rf_tnum_type == 1)
     {
         g_rf_cali_setting_param.g_rf_tnum_cfg = RF_1T2R;
-        AML_INFO("rf tnum cfg is 1T2R");
     }
     else
     {
         g_rf_cali_setting_param.g_rf_tnum_cfg = RF_2T2R;
-        AML_INFO("rf tnum cfg is 2T2R");
     }
 
-    AML_INFO("rf version to get %s ", WIFI_CALI_FILENAME);
     // check for rf efuse type
     if (rf_cfg_type == 1)
     {
@@ -7612,17 +7609,16 @@ static int aml_get_cali_param(struct aml_hw *aml_hw, struct Cali_Param *cali_par
     }
     else
     {
-        AML_INFO("rf efuse type is high performance type! ");
         // check for insmod para rf type
         if (rf_type == 1)
         {
             g_rf_cfg_type = RF_TYPE_LOW_POWER;
-            AML_INFO("insmod para rf type is low power type! ");
+            AML_INFO("insmod para rf type is high performance low power type! ");
         }
         else
         {
             g_rf_cfg_type = RF_TYPE_HIGH_PERFORMANCE;
-            AML_INFO("insmod para rf type is high power type! ");
+            AML_INFO("insmod para rf type is high performance high power type! ");
         }
     }
 
@@ -7665,9 +7661,8 @@ static int aml_get_cali_param(struct aml_hw *aml_hw, struct Cali_Param *cali_par
             return ret;
         }
     } else {
-        AML_INFO("vendor customized %s config loaded:", vendor_rf);
-        AML_INFO("product id:%s, vendor sn:%s ver:%02x",
-                aml_product_id2str(product_id),
+        AML_INFO("vendor customized %s config loaded, product id:%s, vendor sn:%s ver:%02x",
+                vendor_rf, aml_product_id2str(product_id),
                 aml_vendor_sn2str(vendor_sn),
                 vendor_sn & 0xff);
     }
@@ -7698,8 +7693,6 @@ static int aml_get_country_pwr_limit(struct aml_hw *aml_hw, struct COUNTRY_PWR_L
     if (ret != 0) {
         AML_INFO("failed to get %s (%d)", WIFI_COUNTRY_PWR_LIMIT, ret);
         return ret;
-    } else {
-        AML_INFO("vendor customized %s config loaded:", vendor_rf);
     }
 
     len = aml_process_cali_content((char *)cfg_fw->data, cfg_fw->size);
@@ -7805,7 +7798,7 @@ int aml_config_cali_param(struct aml_hw *aml_hw)
 
     } else {
          //g_cali_cfg_done = 1;
-        AML_INFO("set rf gain setting param req pass");
+        AML_M_DBG(GENERIC, "set rf gain setting param req pass");
     }
 
     if (g_rf_cfg_type == RF_TYPE_LOW_POWER) //LP mode
@@ -7830,7 +7823,7 @@ int aml_config_cali_param(struct aml_hw *aml_hw)
 
     } else {
          //g_cali_cfg_done = 1;
-        AML_INFO("set rf cali setting param req pass");
+        AML_M_DBG(GENERIC, "set rf cali setting param req pass");
     }
 
     if (aml_partner_cust == TCL_TV_VER) {
@@ -8566,7 +8559,7 @@ static int aml_interface_add_all(struct aml_hw *aml_hw, bool custchan)
             AML_ERR("add interface %s failed\n", aml_intf_name[i]);
             return -ENOMEM;
         }
-        AML_INFO("new interface create %s success\n", wdev->netdev->name);
+        AML_M_DBG(GENERIC, "new interface create %s success\n", wdev->netdev->name);
 #ifdef CONFIG_AML_NAPI
         if (i == AML_IFTYPE_STA) {
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 1, 0)
@@ -9436,22 +9429,28 @@ int aml_cfg80211_init(struct aml_plat *aml_plat, void **platform_data)
     return 0;
 
 err_add_interface:
+    aml_wiphy_addresses_free(wiphy);
 err_config:
     customer_dbgfs_unregister(aml_hw);
 err_customer_init:
     aml_dbgfs_unregister(aml_hw);
 err_debugfs:
+    aml_dynamic_snr_deinit(aml_hw);
 #ifndef CONFIG_PT_MODE
     aml_sync_trace_deinit(aml_hw);
-    aml_wq_deinit(aml_hw);
 #endif
     wiphy_unregister(aml_hw->wiphy);
 err_register_wiphy:
+#ifndef CONFIG_PT_MODE
+    aml_wq_deinit(aml_hw);
+#endif
+    aml_radar_detection_deinit(&aml_hw->radar);
 err_lmac_reqs:
+    aml_fw_trace_dump(aml_hw);
+    aml_trace_buf_deinit();
 #ifdef CONFIG_AML_RECOVERY
     aml_recy_deinit();
 #endif
-    aml_fw_trace_dump(aml_hw);
     aml_platform_off(aml_hw, NULL);
 err_platon:
     kmem_cache_destroy(aml_hw->sw_txhdr_cache);

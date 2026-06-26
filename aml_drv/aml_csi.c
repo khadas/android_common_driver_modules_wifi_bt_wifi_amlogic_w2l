@@ -275,7 +275,6 @@ int aml_csi_nl_init(void)
         return -1;
     }
 
-    AML_INFO("aml csi netlink init OK!\n");
     return 0;
 }
 

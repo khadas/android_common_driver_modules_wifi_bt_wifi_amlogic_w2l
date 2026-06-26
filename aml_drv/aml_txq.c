@@ -329,7 +329,7 @@ static void aml_txq_deinit(struct aml_hw *aml_hw, struct aml_txq *txq)
         spin_unlock_bh(&aml_hw->tx_lock);
         return;
     }
-    AML_INFO("txq deinit, txq idx=%d, vif_idx=%d\n",
+    AML_M_INFO(TX, "txq deinit, txq idx=%d, vif_idx=%d\n",
             txq->idx, txq->sta == NULL ? 0xff : txq->sta->vif_idx);
     aml_txq_del_from_hw_list(txq);
     aml_txq_flush(aml_hw, txq);

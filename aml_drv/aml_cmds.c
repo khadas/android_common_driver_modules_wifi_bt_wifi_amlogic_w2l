@@ -105,6 +105,10 @@ int aml_msg_task(void *data)
             break;
         }
 
+        #ifdef AML_MSG_DEBUG
+        g_debug_msg.msgtask = ktime_get_boottime();
+        #endif
+
         spin_lock_bh(&cmd_mgr->lock);
         found = false;
 
@@ -163,6 +167,7 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
     unsigned long tout = msecs_to_jiffies(AML_80211_CMD_TIMEOUT_MS * (cmd_mgr->queue_sz + 1));
 #endif
     long ret;
+    struct aml_cmd *cur = NULL;
 
     trace_msg_send(cmd->id);
 
@@ -241,6 +246,9 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
         spin_lock_bh(&cmd_mgr->lock);
         if ((aml_bus_type != PCIE_MODE) && (cmd->flags & AML_CMD_FLAG_CALL_THREAD)) {
             cmd->flags |= AML_CMD_FLAG_WAIT_PUSH;
+            #ifdef AML_MSG_DEBUG
+            g_debug_msg.uptask = ktime_get_boottime();
+            #endif
             up(&aml_hw->aml_msg_sem);
             spin_unlock_bh(&cmd_mgr->lock);
         } else {
@@ -294,6 +302,9 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
 
         if (!ret || tout/5 == 0) {
             u32 i;
+            #ifdef AML_MSG_DEBUG
+            ktime_t now;
+            #endif
             struct aml_vif *vif = NULL;
             for (i = 0; i < NX_VIRT_DEV_MAX; i++) {
                 if (aml_hw->vif_table[i] != NULL) {
@@ -308,9 +319,20 @@ static int cmd_mgr_queue(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
                 AML_INFO("cmd_mgr->cmds is null");
                 return 0;
             }
-            spin_unlock_bh(&cmd_mgr->lock);
 
+            AML_ERR("size %d\n",cmd_mgr->queue_sz);
+            list_for_each_entry(cur, &cmd_mgr->cmds, list) {
+                cmd_dump(cur);
+            }
+            spin_unlock_bh(&cmd_mgr->lock);
+            #ifdef AML_MSG_DEBUG
+            now = ktime_get_boottime();
+            AML_ERR("cmd timed-out msgack[%6u]msgind[%6u]msgtask[%6u]sendmsg[%6u]uptask[%6u]irq[%6u][%x]\n",(uint32_t)ktime_us_delta(now, g_debug_msg.msgack), (uint32_t)ktime_us_delta(now, g_debug_msg.msgind),
+                (uint32_t)ktime_us_delta(now, g_debug_msg.msgtask), (uint32_t)ktime_us_delta(now, g_debug_msg.sendmsg),
+                (uint32_t)ktime_us_delta(now, g_debug_msg.uptask),(uint32_t)ktime_us_delta(now, g_debug_msg.usbirq), g_debug_msg.irq_status);
+            #else
             AML_ERR("cmd timed-out\n");
+            #endif
             cmd_dump(cmd);
 
             spin_lock_bh(&cmd_mgr->lock);
@@ -445,6 +467,9 @@ static int cmd_mgr_llind(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd *cmd)
 
     if (next && !defer_push) {
        if (aml_bus_type != PCIE_MODE) {
+           #ifdef AML_MSG_DEBUG
+           g_debug_msg.uptask = ktime_get_boottime();
+           #endif
            up(&aml_hw->aml_msg_sem);
        } else {
            cmd_mgr_next_cmd(aml_hw, cmd_mgr, next);
@@ -518,6 +543,9 @@ static int cmd_mgr_msgind(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd_e2amsg *ms
             cmd_mgr_next_cmd(aml_hw, cmd_mgr, next);
         }
         else {
+            #ifdef AML_MSG_DEBUG
+            g_debug_msg.uptask = ktime_get_boottime();
+            #endif
             up(&aml_hw->aml_msg_sem);
         }
     }

@@ -923,8 +923,7 @@ static void aml_usb_sg_cancel(struct usb_sg_request *io)
             && retval != -ENODEV
             && retval != -EBUSY
             && retval != -EIDRM)
-            dev_warn(&io->dev->dev, "%s, unlink --> %d\n",
-                 __func__, retval);
+            dev_warn(&io->dev->dev, "aml_usb_sg_cancel, unlink --> %d\n", retval);
     }
 
     spin_lock_irqsave(&io->lock, flags);

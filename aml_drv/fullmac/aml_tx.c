@@ -2486,12 +2486,12 @@ int aml_send_deauth(struct aml_vif *vif, const u8 *peer, u16 reason)
     int ret;
 
     if (!vif) {
-        AML_ERR("vif is null\n");
+        AML_ERR("deauth vif null\n");
         return -1;
     }
 
     if (!peer) {
-        AML_ERR("mac is null\n");
+        AML_ERR("deauth mac null\n");
         return -1;
     }
 
@@ -2528,12 +2528,12 @@ int aml_send_disassoc(struct aml_vif *vif, const u8 *peer, u16 reason)
     int ret;
 
     if (!vif) {
-        AML_ERR("vif is null\n");
+        AML_ERR("disassoc vif null\n");
         return -1;
     }
 
     if (!peer) {
-        AML_ERR("mac is null\n");
+        AML_ERR("disassoc mac null\n");
         return -1;
     }
 

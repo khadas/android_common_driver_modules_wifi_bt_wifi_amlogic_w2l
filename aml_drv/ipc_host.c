@@ -1262,6 +1262,10 @@ void aml_sdio_usb_extend_irq_handle(struct aml_hw *aml_hw)
     }
 }
 
+#ifdef AML_MSG_DEBUG
+    struct msg_debug g_debug_msg = {0};
+#endif
+
 /**
  ******************************************************************************
  */
@@ -1282,11 +1286,17 @@ void ipc_host_irq(struct ipc_host_env_tag *env, uint32_t status)
     }
     if (status & IPC_IRQ_E2A_MSG_ACK)
     {
+        #ifdef AML_MSG_DEBUG
+        g_debug_msg.msgack = ktime_get_boottime();
+        #endif
         ipc_host_msgack_handler(env);
     }
     if (((status & IPC_IRQ_E2A_MSG) && (aml_bus_type == PCIE_MODE))
         || ((status & SDIO_IRQ_E2A_MSG) && (aml_bus_type != PCIE_MODE)))
     {
+        #ifdef AML_MSG_DEBUG
+        g_debug_msg.msgind = ktime_get_boottime();
+        #endif
         ipc_host_msg_handler(env);
     }
     if (status & IPC_IRQ_E2A_TXCFM)

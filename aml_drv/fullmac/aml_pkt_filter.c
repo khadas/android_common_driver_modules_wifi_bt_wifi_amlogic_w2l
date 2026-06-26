@@ -475,7 +475,7 @@ u32 aml_filter_sp_data_frame(const u8 *frame, int len, const struct aml_vif *aml
         if (aml_vif == &vif_dummy || sp_status != SP_STATUS_RX ||
                 aml_vif->vif_index != AML_STA_VIF_IDX ||
                 memcmp(ar->tip, &aml_vif->ipv4_addr, IPV4_ADDR_LEN) == 0) {
-            AML_WARN("%s[%d] ARP %s(0x%x) sender:[%pM %pI4] receiver:[%pM %pI4]\n",
+            AML_RLMT_WARN("%s[%d] ARP %s(0x%x) sender:[%pM %pI4] receiver:[%pM %pI4]\n",
                      sp_frame_status_trace[sp_status], aml_vif->vif_index, op_name, op,
                      ar->sha, ar->sip, ar->tha, ar->tip);
         }

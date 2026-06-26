@@ -139,7 +139,6 @@ void aml_task_init(struct aml_hw *aml_hw)
     if (aml_bus_type != PCIE_MODE)
         return;
 
-    AML_INFO("aml task init");
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0) // template solution for S905L3A
     /* coverity[USELESS_CALL] - ignore */
     AML_TASK_INIT(aml_hw, irqhdlr);
@@ -154,7 +153,6 @@ void aml_task_deinit(struct aml_hw *aml_hw)
     if (aml_bus_type != PCIE_MODE)
         return;
 
-    AML_INFO("aml task deinit");
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0) // template solution for S905L3A
     AML_TASK_DEINIT(aml_hw, irqhdlr);
 #else

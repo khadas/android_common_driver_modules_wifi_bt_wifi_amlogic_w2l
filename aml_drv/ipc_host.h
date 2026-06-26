@@ -20,6 +20,19 @@
 #include "ipc_compat.h"
 
 struct aml_hw;
+#define AML_MSG_DEBUG
+#ifdef AML_MSG_DEBUG
+    struct msg_debug {
+        ktime_t msgack;
+        ktime_t sendmsg;
+        ktime_t msgind;
+        ktime_t uptask;
+        ktime_t msgtask;
+        ktime_t usbirq;
+        u32 irq_status;
+    };
+    extern struct msg_debug g_debug_msg;
+#endif
 
 /*
  * ENUMERATION
