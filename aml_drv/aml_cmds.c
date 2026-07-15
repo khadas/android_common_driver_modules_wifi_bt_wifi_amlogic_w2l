@@ -123,23 +123,44 @@ int aml_msg_task(void *data)
 
         if (found) {
             int ret;
+            struct aml_cmd_a2emsg *tmp_a2e_msg = NULL;
+            struct aml_cmd *cmd_chk = NULL;
             CMD_PRINT(cmd);
             spin_lock_bh(&cmd_mgr->lock);
             cmd->flags &= ~AML_CMD_FLAG_WAIT_PUSH;
             spin_unlock_bh(&cmd_mgr->lock);
             trace_msg_send(cmd->id);
+            tmp_a2e_msg = cmd->a2e_msg;
             ret = aml_ipc_msg_push(aml_hw, cmd, AML_CMD_A2EMSG_LEN(cmd->a2e_msg));
             spin_lock_bh(&cmd_mgr->lock);
-            if (cmd->a2e_msg) {
-                kfree(cmd->a2e_msg);
-                cmd->a2e_msg = NULL;
-            }
-            if (ret) {
-                cmd->flags &= ~(AML_CMD_FLAG_WAIT_ACK | AML_CMD_FLAG_WAIT_CFM);
-                cmd_complete(cmd_mgr, cmd);
 
-                if (cmd_mgr->queue_sz > 0)
-                    up(&aml_hw->aml_msg_sem);
+            found = false;
+            /* coverity[NULL_FIELD], list initialized by INIT_LIST_HEAD */
+            list_for_each_entry(cmd_chk, &cmd_mgr->cmds, list) {
+                if (cmd_chk == cmd) {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (found) {
+                if (cmd->a2e_msg) {
+                    kfree(cmd->a2e_msg);
+                    cmd->a2e_msg = NULL;
+                }
+
+                if (ret) {
+                    cmd->flags &= ~(AML_CMD_FLAG_WAIT_ACK | AML_CMD_FLAG_WAIT_CFM);
+                    cmd_complete(cmd_mgr, cmd);
+
+                    if (cmd_mgr->queue_sz > 0)
+                        up(&aml_hw->aml_msg_sem);
+                }
+
+            } else {
+                kfree(tmp_a2e_msg);
+                tmp_a2e_msg = NULL;
+                AML_ERR("cmd freed\n");
             }
             spin_unlock_bh(&cmd_mgr->lock);
             found = false;
@@ -529,6 +550,7 @@ static int cmd_mgr_msgind(struct aml_cmd_mgr *cmd_mgr, struct aml_cmd_e2amsg *ms
                     if (cmd->list.next != &cmd_mgr->cmds) {
                         next = (struct aml_cmd *)cmd->list.next;
                         AML_INFO("next %px \n", next);
+                        CMD_PRINT(next);
                     }
                     cmd_complete(cmd_mgr, cmd);
                 }

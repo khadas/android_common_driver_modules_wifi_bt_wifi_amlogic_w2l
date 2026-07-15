@@ -1578,7 +1578,7 @@ int aml_tx_task(void *data)
             aml_hw->g_tx_param.tot_page_num = 0;
         }
     }
-    vfree(amsdu_dynabuf);
+    kfree(amsdu_dynabuf);
 
     while (!kthread_should_stop()) {
         msleep(10);

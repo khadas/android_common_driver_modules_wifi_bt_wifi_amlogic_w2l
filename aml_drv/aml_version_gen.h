@@ -1,6 +1,6 @@
 #define AML_VERS_REV "24800b870"
-#define AML_VERS_MOD "v1.3.3-r3.2.1_2026-06.26-w2l driver:24800b870 - fw:)"
-#define AML_VERS_BANNER "v1.3.3-r3.2.1_2026-06.26-w2l driver:24800b870 - fw:)"
+#define AML_VERS_MOD "v1.3.4-r3.2.1_2026-07.15-w2l driver:24800b870+715723 - fw:)"
+#define AML_VERS_BANNER "v1.3.4-r3.2.1_2026-07.15-w2l driver:24800b870+715723 - fw:)"
 #define AML_DRIVER_COMPILE_INFO "driver compile date: W2l.2026.W25.05,driver hash: 24800b870824c2de9f83804e7a380a0b028795ad"
 #define FIRMWARE_INFO "fw compile date: 2026-06-26 16:53:33,fw hash: 24800b870824c2de9f83804e7a380a0b028795ad,fw size: 1046100"
 #define COMMON_INFO "common: last commit: 2026/May/1 10:38:40  hash: 62784aa01cd4b7df3b5cf0ead66d427896ae0c6e"
