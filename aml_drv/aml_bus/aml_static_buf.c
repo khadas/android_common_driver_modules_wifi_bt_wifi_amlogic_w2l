@@ -37,6 +37,7 @@ static struct {
 void *__aml_mem_prealloc(enum prealloc_buf_type buf_type, size_t req_size, size_t *actual_size)
 {
     void *buf = NULL;
+    void *pre_buf = NULL;
     const char *name;
 
     if (buf_type >= PREALLOC_BUF_TYPE_MAX) {
@@ -50,12 +51,21 @@ void *__aml_mem_prealloc(enum prealloc_buf_type buf_type, size_t req_size, size_
         *actual_size = pre_bufs[buf_type].actual_size;
 
     if (pre_bufs[buf_type].actual_size >= req_size)
-        AML_DBG("PREALLOC_%s req size %d\n", name, (int)req_size);
+        AML_ERR("PREALLOC_%s req size %d\n", name, (int)req_size);
     else if (actual_size)
         AML_WARN("PREALLOC_%s actual size %d < %d\n", name, (int)(*actual_size), (int)req_size);
-    else
-        buf = NULL;
-
+    else {
+        AML_ERR("the memory of PREALLOC_%s size(%d) is smaller than req_size %d\n",
+            name,pre_bufs[buf_type].actual_size, (int)req_size);
+        buf = kzalloc(req_size, GFP_KERNEL | __GFP_NOFAIL);
+        pre_buf = pre_bufs[buf_type].buf;
+        if (pre_buf)
+            kfree(pre_buf);
+        if (buf) {
+            pre_bufs[buf_type].buf = buf;
+            pre_bufs[buf_type].actual_size = req_size;
+        }
+    }
     if (!buf)
         AML_ERR("PREALLOC_%s req size %d: no memory!\n", name, (int)req_size);
     return buf;
