@@ -554,7 +554,8 @@ static int aml_rx_rate_stats_init(struct aml_hw *aml_hw, struct aml_rx_rate_stat
     rate_stats->cpt = 0;
     rate_stats->rate_cnt = 0;
     rate_stats->table = kzalloc(nb_rx_rate * sizeof(rate_stats->table[0]),
-                                in_atomic() ? GFP_ATOMIC : GFP_KERNEL);
+                  (in_atomic() || rcu_preempt_depth() > 0) ? GFP_ATOMIC : GFP_KERNEL);
+
     if (!rate_stats->table)
         return -1;
     rate_stats->size = nb_rx_rate;
