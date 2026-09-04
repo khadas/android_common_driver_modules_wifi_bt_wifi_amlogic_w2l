@@ -1187,7 +1187,7 @@ int aml_tx_task(void *data)
     int addr = 0;
 #endif
 
-    if ((amsdu_dynabuf = kzalloc(sizeof(uint8_t *) * 256, GFP_KERNEL)) == NULL) {
+    if ((amsdu_dynabuf = vmalloc(sizeof(uint8_t *) * 256)) == NULL) {
         while (!kthread_should_stop()) {
             msleep(50);
         }
@@ -1578,7 +1578,7 @@ int aml_tx_task(void *data)
             aml_hw->g_tx_param.tot_page_num = 0;
         }
     }
-    kfree(amsdu_dynabuf);
+    vfree(amsdu_dynabuf);
 
     while (!kthread_should_stop()) {
         msleep(10);

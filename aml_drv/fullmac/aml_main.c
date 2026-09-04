@@ -99,16 +99,6 @@ extern int aml_unregister_netdevice_sysfs(struct net_device *ndev, enum nl80211_
 extern int customer_dbgfs_register(struct aml_hw *aml_hw, const char *name);
 extern int notify_bt_event(int event);
 
-enum aml_intf_type {
-    AML_IFTYPE_STA,
-    AML_IFTYPE_P2P,
-    AML_IFTYPE_SAP,
-#ifdef CONFIG_AML_NAN_SUPPORT
-    AML_IFTYPE_NAN,
-#endif
-    AML_IFTYPE_MAX,
-};
-
 #define AML_IFNAME_STA  "wlan%d"
 #define AML_IFNAME_P2P  "p2p%d"
 #define AML_IFNAME_SAP  "ap%d"
@@ -392,6 +382,28 @@ static struct ieee80211_supported_band aml_band_5GHz = {
 #endif
 };
 
+#ifdef CONFIG_AMLOGIC_PREEMPT_RT
+static struct ieee80211_iface_limit aml_limits[] = {
+    {
+        .max = 1,
+        .types = BIT(NL80211_IFTYPE_STATION)
+    },
+    {
+        .max = 1,
+        .types = BIT(NL80211_IFTYPE_P2P_CLIENT)
+    },
+    {
+        .max = 1,
+        .types =  BIT(NL80211_IFTYPE_P2P_GO) | BIT(NL80211_IFTYPE_AP)
+    }
+#ifdef CONFIG_AML_NAN_SUPPORT
+    {
+        .max = 1,
+        .types =  BIT(NL80211_IFTYPE_NAN)
+    }
+#endif
+};
+#else
 static struct ieee80211_iface_limit aml_limits[] = {
     {
         .max = NX_VIRT_DEV_MAX,
@@ -402,6 +414,7 @@ static struct ieee80211_iface_limit aml_limits[] = {
         .types = BIT(NL80211_IFTYPE_P2P_CLIENT) | BIT(NL80211_IFTYPE_P2P_GO)
     }
 };
+#endif
 
 static struct ieee80211_iface_limit aml_limits_dfs[] = {
     { .max = NX_VIRT_DEV_MAX, .types = BIT(NL80211_IFTYPE_AP)}
@@ -416,7 +429,15 @@ static const struct ieee80211_iface_combination aml_combinations[] = {
 #else
         .num_different_channels = NX_CHAN_CTXT_CNT,
 #endif
+#ifdef CONFIG_AMLOGIC_PREEMPT_RT
+#ifdef CONFIG_AML_NAN_SUPPORT
+        .max_interfaces         = 4,
+#else
+        .max_interfaces         = 3,
+#endif
+#else
         .max_interfaces         = NX_VIRT_DEV_MAX,
+#endif
     },
     /* Keep this combination as the last one */
     {
@@ -7032,7 +7053,7 @@ unsigned char aml_parse_cali_param(char *varbuf, int len, struct Cali_Param *cal
 
     aml_get_s32_item(varbuf, len, "version", &version);
     ret = aml_get_s16_item(varbuf, len, "cali_config", &cali_config, 1);
-    if (ret == 0) {
+    if (ret) {
         AML_INFO("cali_config is not exist");
     }
     aml_get_s8_item(varbuf, len, "freq_offset", &cali_param->freq_offset);
@@ -7044,7 +7065,7 @@ unsigned char aml_parse_cali_param(char *varbuf, int len, struct Cali_Param *cal
     aml_get_s8_item(varbuf, len, "tssi_5g_offset_5800", &cali_param->tssi_5g_offset[3]);
     aml_get_s8_item(varbuf, len, "wf2g_spur_rmen", &cali_param->wf2g_spur_rmen);
     ret = aml_get_s16_item(varbuf, len, "spur_freq", &cali_param->spur_freq, 1);
-    if (ret == 0) {
+    if (ret) {
         AML_INFO("spur_freq is not exist");
     }
     aml_get_s8_item(varbuf, len, "rf_count", &cali_param->rf_num);
@@ -8539,6 +8560,17 @@ const struct wiphy_vendor_command aml_wiphy_vendor_commands[] =
 #endif /* CONFIG_AML_APF */
 };
 
+#ifdef CONFIG_AMLOGIC_PREEMPT_RT
+enum nl80211_iftype aml_intf_types[] = {
+    [AML_IFTYPE_STA] = NL80211_IFTYPE_STATION,
+    [AML_IFTYPE_P2P] = NL80211_IFTYPE_P2P_DEVICE,
+    [AML_IFTYPE_SAP] = NL80211_IFTYPE_AP,
+#ifdef CONFIG_AML_NAN_SUPPORT
+    [AML_IFTYPE_NAN] = NL80211_IFTYPE_NAN
+#endif
+};
+#endif
+
 static int aml_interface_add_all(struct aml_hw *aml_hw, bool custchan)
 {
     struct wireless_dev *wdev;
@@ -8546,13 +8578,21 @@ static int aml_interface_add_all(struct aml_hw *aml_hw, bool custchan)
     int i;
 
     for (i = 0; i < AML_IFTYPE_MAX; i++) {
-        rtnl_lock();
+#ifdef CONFIG_AMLOGIC_PREEMPT_RT
+        iftype = (custchan && (i == AML_IFTYPE_STA)) ? NL80211_IFTYPE_MONITOR : aml_intf_types[i];
+        // debian do not suppoert ap now
+        if (i == AML_IFTYPE_SAP) {
+            continue;
+        }
+#else
         iftype = (custchan && (i == AML_IFTYPE_STA)) ? NL80211_IFTYPE_MONITOR : NL80211_IFTYPE_STATION;
 #ifdef CONFIG_AML_NAN_SUPPORT
         if (i == AML_IFTYPE_NAN) {
             iftype = NL80211_IFTYPE_NAN;
         }
 #endif
+#endif
+        rtnl_lock();
         wdev = aml_interface_add(aml_hw, aml_intf_name[i], NET_NAME_UNKNOWN, iftype, NULL);
         rtnl_unlock();
         if (!wdev) {

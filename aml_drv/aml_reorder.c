@@ -13,7 +13,6 @@
 #include <linux/bitmap.h>
 #include <linux/ieee80211.h>
 #include <net/ip.h>
-#include <linux/rcupdate.h>
 
 #include "aml_defs.h"
 #include "aml_utils.h"
@@ -586,7 +585,7 @@ int aml_reo_session_create(struct aml_rx *rx, struct aml_sta *sta, u8 tid, u16 s
     reo = kzalloc(sizeof(struct aml_reo_session)
                   + sizeof(reo->buf[0]) * win_size
                   + sizeof(reo->delivered[0]) * BITS_TO_LONGS(win_size),
-                  (in_atomic() || rcu_preempt_depth() > 0) ? GFP_ATOMIC: GFP_KERNEL);
+                   (in_atomic() || rcu_preempt_depth() > 0) ? GFP_ATOMIC: GFP_KERNEL);
     if (!reo) {
         AML_RLMT_ERR("no memory for reo_session (buffer size %d)!\n", sz);
         goto del_ba;

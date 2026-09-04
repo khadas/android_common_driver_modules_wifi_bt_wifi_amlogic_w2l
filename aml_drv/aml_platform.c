@@ -1445,7 +1445,7 @@ static int __aml_cpufreq_boost_remove(struct aml_hw *aml_hw)
 
 int aml_cpufreq_boost_update(struct aml_hw *aml_hw)
 {
-    if (in_atomic())
+    if (in_atomic() || (rcu_preempt_depth() > 0))
         return aml_wq_do(__aml_cpufreq_boost_update, aml_hw);
     else
         return __aml_cpufreq_boost_update(aml_hw);
@@ -1453,7 +1453,7 @@ int aml_cpufreq_boost_update(struct aml_hw *aml_hw)
 
 int aml_cpufreq_boost_remove(struct aml_hw *aml_hw)
 {
-    if (in_atomic())
+    if (in_atomic() || (rcu_preempt_depth() > 0))
         return aml_wq_do(__aml_cpufreq_boost_remove, aml_hw);
     else
         return __aml_cpufreq_boost_remove(aml_hw);
@@ -2290,7 +2290,6 @@ int aml_platform_register_sdio_drv(void)
 
     aml_plat->dev = &func->dev;
     aml_plat->hif_sdio_ops = &g_hif_sdio_ops;
-    bus_state_detect.insmod_drv = aml_platform_register_sdio_drv;
 
     ipc_basic_address = (u8 *)IPC_BASIC_ADDRESS;
     aml_plat->get_address = aml_get_address;
@@ -2307,6 +2306,7 @@ int aml_platform_register_sdio_drv(void)
 #endif
         return ret;
     }
+    bus_state_detect.insmod_drv = aml_platform_register_sdio_drv;
     dev_set_drvdata(&func->dev, drv_data);
     g_aml_hw = drv_data;
 

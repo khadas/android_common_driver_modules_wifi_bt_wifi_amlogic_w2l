@@ -632,7 +632,7 @@ void _aml_fw_trace_dump(struct aml_fw_trace_buf *trace_buf)
     int buf_size = 1824;
     size_t size;
 
-    if ((buf = kzalloc(buf_size, GFP_KERNEL)) == NULL)
+    if ((buf = vmalloc(buf_size)) == NULL)
         return;
 
     if (!trace_buf->data || aml_fw_trace_empty(trace_buf)) {

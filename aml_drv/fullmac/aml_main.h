@@ -25,6 +25,16 @@
 #define SUSPEND_TX_REQ_FLUSH_TO   5000000000 //5s
 #define SUSPEND_TX_FLUSH_TO       10000000000 //10s
 
+enum aml_intf_type {
+    AML_IFTYPE_STA,
+    AML_IFTYPE_P2P,
+    AML_IFTYPE_SAP,
+#ifdef CONFIG_AML_NAN_SUPPORT
+    AML_IFTYPE_NAN,
+#endif
+    AML_IFTYPE_MAX,
+};
+
 struct aml_cmd_download_mgr {
     unsigned char g_cmd_download_ongoing;
     spinlock_t download_cmd_lock;

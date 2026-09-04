@@ -3659,7 +3659,12 @@ int aml_send_cfg_rssi_req(struct aml_hw *aml_hw, u8 vif_index, int rssi_thold, u
 {
     struct mm_cfg_rssi_req *req;
 
-    AML_DBG(AML_FN_ENTRY_STR);
+    if (vif_index != AML_IFTYPE_STA) {
+        AML_ERR("cfg_rssi in sta mode only, vif_index:%d\n", vif_index);
+        return 0;
+    }
+
+    AML_ERR("vif_index:%d", vif_index);
 
     /* Build the MM_CFG_RSSI_REQ message */
     req = aml_msg_zalloc(MM_CFG_RSSI_REQ, TASK_MM, DRV_TASK_ID,

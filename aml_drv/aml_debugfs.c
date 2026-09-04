@@ -576,7 +576,7 @@ static ssize_t aml_dbgfs_acsinfo_read(struct file *file,
     if (!priv)
         return 0;
 
-    if ((buf = kzalloc(buf_size, GFP_KERNEL)) == NULL)
+    if ((buf = vmalloc(buf_size)) == NULL)
         return -1;
 
     #ifdef CONFIG_AML_SOFTMAC
